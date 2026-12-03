@@ -1,0 +1,272 @@
+// Voice playback: the hero's battle cries and the townspeople's lines. The recordings (tools/voice) live in src/assets/voice as
+// mp3 clips plus manifest.json; a clip is found by role + a hash of the line's exact text, so any line that has a recording just
+// speaks and the rest of the dialogue keeps the typing blips. The hero's barks are picked by kind (attack, hurt, victory ...).
+import type { SoundManager } from './SoundManager';
+
+export interface VoiceClip {
+  /** file under assets/voice */
+  f: string;
+  /** seconds */
+  d: number;
+}
+interface Manifest {
+  v: number;
+  hero: Record<string, VoiceClip[]>;
+  npc: Record<string, Record<string, VoiceClip>>;
+  /** humanoid foe barks: foe[voice m|f][kind] = takes (data/foeBarks.ts) */
+  foe?: Record<string, Record<string, VoiceClip[]>>;
+  /** Sovereign lines: boss[island][hash of the exact text] (data/bossLines.ts) */
+  boss?: Record<string, Record<string, VoiceClip>>;
+}
+
+const FILES = import.meta.glob('../assets/voice/**/*.mp3', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
+// the dev server hands over a URL (fetched fresh, so a re-recorded session shows up on the next page load); a production build bundles the JSON itself
+const MANIFEST_SRC = Object.values(import.meta.glob('../assets/voice/manifest.json', { query: '?url', import: 'default', eager: true }))[0] as unknown;
+
+/** FNV-1a over the UTF-8 bytes of the whitespace-normalised text (the same function builds the manifest in tools/voice) */
+export function lineHash(text: string): string {
+  let h = 0x811c9dc5;
+  for (const b of new TextEncoder().encode(text.split(/\s+/).filter(Boolean).join(' '))) {
+    h ^= b;
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}
+
+/** how often the hero shouts for each kind of moment, and how much it matters (a louder moment cuts a quieter shout) */
+const HERO: Record<string, { chance: number; prio: number }> = {
+  atk: { chance: 0.4, prio: 0 },
+  heavy: { chance: 0.6, prio: 1 },
+  crit: { chance: 0.7, prio: 1 },
+  hurt: { chance: 0.55, prio: 1 },
+  dodge: { chance: 0.6, prio: 1 },
+  heal: { chance: 0.6, prio: 1 },
+  parry: { chance: 0.85, prio: 2 },
+  gbreak: { chance: 0.9, prio: 2 },
+  capture: { chance: 0.9, prio: 2 },
+  low: { chance: 1, prio: 3 },
+  win: { chance: 1, prio: 3 },
+  chest: { chance: 1, prio: 3 },
+  ascend: { chance: 1, prio: 3 },
+  ally: { chance: 0.5, prio: 1 },
+  tame: { chance: 1, prio: 3 },
+  ult: { chance: 1, prio: 4 },
+  unseal: { chance: 1, prio: 4 },
+};
+
+/** how often a foe shouts for each kind of moment, and how much it matters on the foes' channel */
+const FOE: Record<string, { chance: number; prio: number }> = {
+  notice: { chance: 0.75, prio: 0 },
+  spot: { chance: 1, prio: 1 },
+  engage: { chance: 1, prio: 1 },
+  atk: { chance: 0.3, prio: 0 },
+  heavy: { chance: 0.55, prio: 1 },
+  hurt: { chance: 0.45, prio: 0 },
+  crit: { chance: 0.7, prio: 1 },
+  dodge: { chance: 0.5, prio: 1 },
+  parried: { chance: 0.85, prio: 1 },
+  low: { chance: 1, prio: 2 },
+  heal: { chance: 1, prio: 2 },
+  win: { chance: 1, prio: 3 },
+  die: { chance: 1, prio: 3 },
+};
+
+export class VoiceBank {
+  public enabled = true;
+  /** the last clip that was started (QA) */
+  public last = '';
+  private man: Manifest | null = null;
+  private readonly loading: Promise<void>;
+  private readonly raw = new Map<string, Promise<ArrayBuffer>>();
+  private readonly bufs = new Map<string, Promise<AudioBuffer | null>>();
+  private cur: { stop: () => void; prio: number; until: number } | null = null;
+  private token = 0;
+  private heroFree = 0;
+  private readonly lastPick = new Map<string, number>();
+  /** the foes' channel: a foe or a Sovereign can speak over the hero's shout */
+  private fcur: { stop: () => void; prio: number; until: number } | null = null;
+  private ftoken = 0;
+  private foeFree = 0;
+
+  constructor(private readonly sound: SoundManager) {
+    if (typeof MANIFEST_SRC === 'string') {
+      this.loading = fetch(MANIFEST_SRC)
+        .then((r) => r.json())
+        .then((m: Manifest) => {
+          this.man = m;
+        })
+        .catch(() => undefined);
+    } else {
+      if (MANIFEST_SRC && typeof MANIFEST_SRC === 'object') this.man = MANIFEST_SRC as Manifest;
+      this.loading = Promise.resolve();
+    }
+  }
+
+  /** true when recordings were shipped with the build */
+  public get ready(): boolean {
+    return !!this.man;
+  }
+
+  /** fetch the hero's clips ahead of the first fight (bytes only: a clip is decoded the first time it is spoken) */
+  public warm(): void {
+    void this.loading.then(() => {
+      if (!this.man) return;
+      for (const list of Object.values(this.man.hero)) for (const c of list) void this.bytes(c.f).catch(() => undefined);
+    });
+  }
+
+  private bytes(f: string): Promise<ArrayBuffer> {
+    let p = this.raw.get(f);
+    if (!p) {
+      const url = FILES['../assets/voice/' + f];
+      p = url ? fetch(url).then((r) => r.arrayBuffer()) : Promise.reject(new Error('no clip ' + f));
+      this.raw.set(f, p);
+    }
+    return p;
+  }
+
+  private buffer(f: string): Promise<AudioBuffer | null> {
+    let p = this.bufs.get(f);
+    if (!p) {
+      p = this.bytes(f)
+        .then((ab) => this.sound.decodeVoice(ab.slice(0)) ?? null)
+        .catch(() => null);
+      this.bufs.set(f, p);
+      // the cache keeps the latest few dozen clips (a decoded line is about half a megabyte)
+      while (this.bufs.size > 64) {
+        const oldest = this.bufs.keys().next().value as string;
+        this.bufs.delete(oldest);
+      }
+      // a failed decode (muted, no audio context yet) must not stick
+      void p.then((b) => {
+        if (!b) this.bufs.delete(f);
+      });
+    }
+    return p;
+  }
+
+  /** the hero's pitch (the start screen's Voice option): playback rate of the hero's own clips */
+  private heroRate = 1;
+  public setHeroRate(r: number): void {
+    this.heroRate = Math.max(0.7, Math.min(1.4, r));
+  }
+
+  private play(clip: VoiceClip, prio: number, delay = 0, gain = 1, rate = 1): number {
+    const now = performance.now();
+    if (this.cur && now < this.cur.until && this.cur.prio > prio) return 0;
+    this.stop();
+    const tok = ++this.token;
+    this.cur = { stop: () => undefined, prio, until: now + (delay + clip.d / rate) * 1000 };
+    const go = (): void => {
+      if (tok !== this.token) return;
+      void this.buffer(clip.f).then((buf) => {
+        if (!buf || tok !== this.token) return;
+        const h = this.sound.playVoiceBuffer(buf, { gain, rate });
+        if (h && this.cur) this.cur.stop = h.stop;
+      });
+    };
+    if (delay > 0) window.setTimeout(go, delay * 1000);
+    else go();
+    this.last = clip.f;
+    return clip.d / rate;
+  }
+
+  /** the hero shouts: `kind` picks the set, `chance` the odds (default per kind), `force` ignores the odds and the quiet beat between shouts */
+  public hero(kind: string, o: { chance?: number; delay?: number; force?: boolean } = {}): number {
+    if (!this.enabled || !this.man) return 0;
+    const list = this.man.hero[kind];
+    if (!list || !list.length) return 0;
+    const r = HERO[kind] ?? { chance: 1, prio: 4 };
+    const now = performance.now();
+    if (!o.force) {
+      if (Math.random() > (o.chance ?? r.chance)) return 0;
+      if (now < this.heroFree) return 0;
+    }
+    // never the same take twice in a row
+    let i = Math.floor(Math.random() * list.length);
+    if (list.length > 1 && i === this.lastPick.get(kind)) i = (i + 1) % list.length;
+    const d = this.play(list[i], r.prio, o.delay ?? 0, 1, this.heroRate);
+    if (d > 0) {
+      this.lastPick.set(kind, i);
+      this.heroFree = now + ((o.delay ?? 0) + d) * 1000 + 700;
+    }
+    return d;
+  }
+
+  private playFoe(clip: VoiceClip, prio: number, delay: number, gain: number, rate: number): number {
+    const now = performance.now();
+    const dur = clip.d / rate;
+    if (this.fcur && now < this.fcur.until && this.fcur.prio > prio) return 0;
+    this.stopFoe();
+    const tok = ++this.ftoken;
+    this.fcur = { stop: () => undefined, prio, until: now + (delay + dur) * 1000 };
+    const go = (): void => {
+      if (tok !== this.ftoken) return;
+      void this.buffer(clip.f).then((buf) => {
+        if (!buf || tok !== this.ftoken) return;
+        const h = this.sound.playVoiceBuffer(buf, { gain, rate });
+        if (h && this.fcur) this.fcur.stop = h.stop;
+      });
+    };
+    if (delay > 0) window.setTimeout(go, delay * 1000);
+    else go();
+    this.last = clip.f;
+    return dur;
+  }
+
+  /** a humanoid foe shouts: `tag` m / f picks the recording, `kind` the set, `rate` shifts its pitch; returns the length in seconds */
+  public foe(tag: string, kind: string, o: { rate?: number; chance?: number; delay?: number; force?: boolean } = {}): number {
+    if (!this.enabled || !this.man?.foe) return 0;
+    const list = this.man.foe[tag]?.[kind];
+    if (!list || !list.length) return 0;
+    const r = FOE[kind] ?? { chance: 1, prio: 1 };
+    const now = performance.now();
+    if (!o.force) {
+      if (Math.random() > (o.chance ?? r.chance)) return 0;
+      if (now < this.foeFree) return 0;
+    }
+    const k = `${tag}:${kind}`;
+    let i = Math.floor(Math.random() * list.length);
+    if (list.length > 1 && i === this.lastPick.get(k)) i = (i + 1) % list.length;
+    const d = this.playFoe(list[i], r.prio, o.delay ?? 0, 1, o.rate ?? 1);
+    if (d > 0) {
+      this.lastPick.set(k, i);
+      this.foeFree = now + ((o.delay ?? 0) + d) * 1000 + 450;
+    }
+    return d;
+  }
+
+  /** a Sovereign speaks one of its scripted lines (found by the exact text): returns its length (0 = no recording) */
+  public boss(island: number, text: string, delay = 0): number {
+    const clip = this.enabled ? this.man?.boss?.[String(island)]?.[lineHash(text)] : undefined;
+    if (!clip) return 0;
+    return this.playFoe(clip, 9, delay, 1.05, 1);
+  }
+
+  private stopFoe(): void {
+    this.ftoken++;
+    this.fcur?.stop();
+    this.fcur = null;
+  }
+
+  /** a townsperson speaks a line: returns its length in seconds (0 = no recording, the dialogue keeps its blips) */
+  public npc(role: string, text: string): number {
+    const clip = this.enabled ? this.man?.npc[role]?.[lineHash(text)] : undefined;
+    if (!clip) {
+      this.stop();
+      return 0;
+    }
+    return this.play(clip, 9, 0.04);
+  }
+
+  public stop(): void {
+    this.token++;
+    this.cur?.stop();
+    this.cur = null;
+  }
+
+  /** the fight is over: a foe's last shout does not run on into the next scene */
+  public stopFoes(): void {
+    this.stopFoe();
+  }
+}

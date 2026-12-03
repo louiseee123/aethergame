@@ -1,0 +1,182 @@
+[
+ {
+  "key": "atk",
+  "text": "Hah!",
+  "sent": 1
+ },
+ {
+  "key": "atk",
+  "text": "Yaah!",
+  "sent": 1
+ },
+ {
+  "key": "atk",
+  "text": "Take this!",
+  "sent": 1
+ },
+ {
+  "key": "atk",
+  "text": "Here I come!",
+  "sent": 1
+ },
+ {
+  "key": "atk",
+  "text": "Hyaah!",
+  "sent": 1
+ },
+ {
+  "key": "heavy",
+  "text": "Feel the iron!",
+  "sent": 1
+ },
+ {
+  "key": "heavy",
+  "text": "Break!",
+  "sent": 1
+ },
+ {
+  "key": "heavy",
+  "text": "This ends now!",
+  "sent": 1
+ },
+ {
+  "key": "crit",
+  "text": "Right through!",
+  "sent": 1
+ },
+ {
+  "key": "crit",
+  "text": "Found the gap!",
+  "sent": 1
+ },
+ {
+  "key": "hurt",
+  "text": "Ugh!",
+  "sent": 1
+ },
+ {
+  "key": "hurt",
+  "text": "Not bad.",
+  "sent": 1
+ },
+ {
+  "key": "hurt",
+  "text": "Argh! Is that all you have?",
+  "sent": 2
+ },
+ {
+  "key": "dodge",
+  "text": "Too slow!",
+  "sent": 1
+ },
+ {
+  "key": "dodge",
+  "text": "Nice try.",
+  "sent": 1
+ },
+ {
+  "key": "dodge",
+  "text": "I see you!",
+  "sent": 1
+ },
+ {
+  "key": "parry",
+  "text": "Not today!",
+  "sent": 1
+ },
+ {
+  "key": "parry",
+  "text": "Got it!",
+  "sent": 1
+ },
+ {
+  "key": "gbreak",
+  "text": "Your guard is gone!",
+  "sent": 1
+ },
+ {
+  "key": "win",
+  "text": "Another fight won.",
+  "sent": 1
+ },
+ {
+  "key": "win",
+  "text": "It is over. Rest easy.",
+  "sent": 2
+ },
+ {
+  "key": "win",
+  "text": "One step closer.",
+  "sent": 1
+ },
+ {
+  "key": "low",
+  "text": "I am not done yet!",
+  "sent": 1
+ },
+ {
+  "key": "low",
+  "text": "Still standing!",
+  "sent": 1
+ },
+ {
+  "key": "ult",
+  "text": "Aether, answer me!",
+  "sent": 1
+ },
+ {
+  "key": "ult",
+  "text": "Overdrive!",
+  "sent": 1
+ },
+ {
+  "key": "combo_wolf",
+  "text": "Together! Moonfang Rush!",
+  "sent": 2
+ },
+ {
+  "key": "combo_hawk",
+  "text": "Together! Skyfall Volley!",
+  "sent": 2
+ },
+ {
+  "key": "combo_lynx",
+  "text": "Together! Cinder Fury!",
+  "sent": 2
+ },
+ {
+  "key": "combo_bear",
+  "text": "Together! Earthbreaker!",
+  "sent": 2
+ },
+ {
+  "key": "combo_stag",
+  "text": "Together! Aether Stampede!",
+  "sent": 2
+ },
+ {
+  "key": "unseal",
+  "text": "By the Sovereign's key... open!",
+  "sent": 1
+ },
+ {
+  "key": "chest",
+  "text": "Now that is treasure.",
+  "sent": 1
+ },
+ {
+  "key": "capture",
+  "text": "Easy now, friend.",
+  "sent": 1
+ },
+ {
+  "key": "ascend",
+  "text": "Onward!",
+  "sent": 1
+ },
+ {
+  "key": "heal",
+  "text": "That helps.",
+  "sent": 1
+ }
+]

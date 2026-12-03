@@ -1,0 +1,50 @@
+// The land BEHIND the village (+z): the plaza, hall and houses face the highway and the citadel, but the back garden used to be
+// empty apart from the monster's den. These extra patrols and roaming wild beasts fill it. Positions are chosen to stay clear of
+//   - the safe zone round the plaza (r 17.5 at (0, 8)),
+//   - the monster dens (r 17 round data/monsters.ts: den.at) and
+//   - water (Game skips a spawn whose waypoints are wet on that island).
+// The scenery keeps a small circle round every waypoint free of trees and rocks (WorldEnvironment.buildIslandBiome).
+import type { EnemySpawnConfig } from '../systems/EnemyAIController';
+import { EXTRA_COMPANION_IDS } from './companionsExtra';
+
+export const BACKYARD_SPAWNS: EnemySpawnConfig[] = [
+  // ---- roaming wild beasts (tamable; teal sight cones) ----
+  { instanceId: 'wild_wolf_back_w', definitionId: 'wild_timber_wolf', waypoints: [[-34, 36], [-26, 30], [-40, 44]], detectionRadius: 11.5 },
+  { instanceId: 'wild_wolf_back_e', definitionId: 'wild_timber_wolf', waypoints: [[34, 44], [42, 36], [28, 38]], detectionRadius: 11.5 },
+  { instanceId: 'wild_stag_back', definitionId: 'wild_aether_stag', waypoints: [[-27, 52], [-22, 44], [-33, 58]], detectionRadius: 11.5 },
+  { instanceId: 'wild_lynx_back', definitionId: 'wild_cinder_lynx', waypoints: [[46, 30], [54, 38], [48, 24]], detectionRadius: 12 },
+  { instanceId: 'wild_hawk_back', definitionId: 'wild_stormhawk', waypoints: [[-38, 66], [-46, 72], [-30, 72]], detectionRadius: 12 },
+  { instanceId: 'wild_bear_back', definitionId: 'wild_ironhide_bear', waypoints: [[48, 62], [56, 56], [54, 68]], detectionRadius: 12 },
+
+  // ---- foes lurking behind the houses and past the den (amber sight cones) ----
+  { instanceId: 'enemy_back_scav_w', definitionId: 'highway_scavenger', waypoints: [[-30, 28], [-22, 34]], detectionRadius: 12.5, fovDegrees: 84 },
+  { instanceId: 'enemy_back_scav_e', definitionId: 'highway_scavenger', waypoints: [[32, 34], [40, 28]], detectionRadius: 12.5, fovDegrees: 84 },
+  { instanceId: 'enemy_back_raider', definitionId: 'berserk_raider', waypoints: [[40, 54], [48, 48]], detectionRadius: 13 },
+  { instanceId: 'enemy_back_warden', definitionId: 'ironclad_warden', waypoints: [[-48, 54], [-56, 46]], detectionRadius: 12.5 },
+  { instanceId: 'enemy_back_marksman', definitionId: 'clockwork_marksman', waypoints: [[24, 78], [32, 72]], detectionRadius: 14 },
+  { instanceId: 'enemy_back_ronin', definitionId: 'ronin_duelist', waypoints: [[-26, 78], [-18, 84]], detectionRadius: 13.5 },
+];
+
+// ---- the extra beasts (data/companionsExtra.ts): five roaming slots round the village; each island fields a different set ----
+// Slots keep clear of the plaza safe zone, the front road and the monster den (x within 27 of the middle, z 43..77).
+export const ISLAND_BEAST_SLOTS: [number, number][][] = [
+  [[-50, 10], [-44, 2], [-54, 18]],
+  [[50, 8], [58, 0], [56, 16]],
+  [[-20, -64], [-12, -72], [-28, -70]],
+  [[24, -66], [32, -74], [16, -74]],
+  [[-62, 34], [-56, 26], [-64, 42]],
+];
+
+/** which extra beast lives in each slot of an island: every island a different five, all eight appear across the realm */
+export function islandBeastId(island: number, slot: number): string {
+  return EXTRA_COMPANION_IDS[(island + slot * 3) % EXTRA_COMPANION_IDS.length];
+}
+
+export function islandBeastSpawns(island: number): EnemySpawnConfig[] {
+  return ISLAND_BEAST_SLOTS.map((waypoints, k) => ({
+    instanceId: `wild_new_${k}`,
+    definitionId: `wild_${islandBeastId(island, k)}`,
+    waypoints,
+    detectionRadius: 12,
+  }));
+}

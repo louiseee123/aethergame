@@ -1,0 +1,573 @@
+import * as THREE from 'three';
+
+interface BladeTrail {
+  mesh: THREE.Mesh;
+  geo: THREE.BufferGeometry;
+  tip: THREE.Object3D;
+  base: THREE.Object3D;
+  samples: THREE.Vector3[];
+  color: THREE.Color;
+  active: number;
+  fade: number;
+}
+
+export interface ActiveVfx {
+  mesh: THREE.Object3D;
+  life: number;
+  maxLife: number;
+  velocity?: THREE.Vector3;
+  scaleGrow?: number;
+  /** custom per-frame driver (k = remaining life 1 -> 0); when given the generic opacity fade is skipped */
+  tick?: (dt: number, k: number) => void;
+  /** free the geometry / materials of the mesh tree when the effect ends (effects that own unique buffers) */
+  dispose?: boolean;
+}
+
+export class CombatVFX {
+  private group: THREE.Group = new THREE.Group();
+  private effects: ActiveVfx[] = [];
+  private trails: BladeTrail[] = [];
+
+  constructor(scene: THREE.Scene) {
+    scene.add(this.group);
+  }
+
+  /** `tint` + `kind`: a bow's thin streak or a staff's orb-bolt in the weapon's own colour (null = a firearm) */
+  public spawnMuzzleFlashAndTracer(from: THREE.Vector3, to: THREE.Vector3, isCrit = false, tint: number | null = null, kind: 'bow' | 'staff' | null = null): void {
+    const own = tint !== null;
+    const flashR = kind === 'bow' ? 0.11 : kind === 'staff' ? 0.21 : 0.26;
+    const flashCol = own ? new THREE.Color(tint!).lerp(new THREE.Color(0xffffff), 0.5).getHex() : isCrit ? 0xf5d0fe : 0xffd166;
+    const ringCol = own ? tint! : isCrit ? 0xe879f9 : 0x38bdf8;
+    const lineCol = own ? tint! : isCrit ? 0xe879f9 : 0xfef08a;
+    const lineR = kind === 'bow' ? (isCrit ? 0.038 : 0.026) : kind === 'staff' ? (isCrit ? 0.09 : 0.062) : isCrit ? 0.055 : 0.036;
+    // Multi-layered muzzle flare + shockwave ring!
+    const flash = new THREE.Mesh(
+      new THREE.SphereGeometry(flashR, 16, 14),
+      new THREE.MeshBasicMaterial({ color: flashCol, transparent: true, opacity: 0.95 })
+    );
+    flash.position.copy(from);
+    this.group.add(flash);
+    this.effects.push({ mesh: flash, life: 0.16, maxLife: 0.16, scaleGrow: 4.0 });
+
+    const shockRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.2, 0.035, 12, 28),
+      new THREE.MeshBasicMaterial({ color: ringCol, transparent: true, opacity: 0.9 })
+    );
+    shockRing.position.copy(from);
+    shockRing.lookAt(to);
+    this.group.add(shockRing);
+    this.effects.push({ mesh: shockRing, life: 0.22, maxLife: 0.22, scaleGrow: 4.5 });
+
+    const dist = from.distanceTo(to);
+    const tracerGeo = new THREE.CylinderGeometry(lineR, lineR, dist, 12);
+    tracerGeo.rotateX(Math.PI / 2);
+    const tracerMat = new THREE.MeshBasicMaterial({
+      color: lineCol,
+      transparent: true,
+      opacity: 0.94,
+    });
+    const tracer = new THREE.Mesh(tracerGeo, tracerMat);
+    tracer.position.copy(from).lerp(to, 0.5);
+    tracer.lookAt(to);
+    this.group.add(tracer);
+    this.effects.push({ mesh: tracer, life: 0.22, maxLife: 0.22 });
+    if (own) {
+      // a white-hot core inside the streak; an arrowhead at the end of a bow shot; a burst orb where a bolt lands
+      const coreGeo = new THREE.CylinderGeometry(lineR * 0.38, lineR * 0.38, dist, 8);
+      coreGeo.rotateX(Math.PI / 2);
+      const core = new THREE.Mesh(coreGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95 }));
+      core.position.copy(tracer.position);
+      core.lookAt(to);
+      this.group.add(core);
+      this.effects.push({ mesh: core, life: 0.2, maxLife: 0.2 });
+      if (kind === 'bow') {
+        const head = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.24, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95 }));
+        head.geometry.rotateX(Math.PI / 2);
+        head.position.copy(to);
+        head.lookAt(from);
+        head.rotateY(Math.PI);
+        this.group.add(head);
+        this.effects.push({ mesh: head, life: 0.26, maxLife: 0.26 });
+      } else {
+        const orb = new THREE.Mesh(new THREE.SphereGeometry(0.2, 14, 12), new THREE.MeshBasicMaterial({ color: flashCol, transparent: true, opacity: 0.85 }));
+        orb.position.copy(to);
+        this.group.add(orb);
+        this.effects.push({ mesh: orb, life: 0.24, maxLife: 0.24, scaleGrow: 2.6 });
+      }
+    }
+  }
+
+  public spawnSlashArc(targetPos: THREE.Vector3, colorHex = 0x38bdf8, heavy = false): void {
+    // Double-layered crescent energy wave + inner white-hot edge!
+    const outerCrescent = new THREE.Mesh(
+      new THREE.TorusGeometry(heavy ? 1.22 : 0.88, heavy ? 0.11 : 0.075, 14, 36, Math.PI * 1.28),
+      new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.95,
+        side: THREE.DoubleSide,
+      })
+    );
+    outerCrescent.position.copy(targetPos).add(new THREE.Vector3(0, 1.25, 0));
+    outerCrescent.rotation.set(0.42, Math.random() * Math.PI, -0.55);
+    this.group.add(outerCrescent);
+    this.effects.push({ mesh: outerCrescent, life: 0.32, maxLife: 0.32, scaleGrow: 2.5 });
+
+    if (heavy) {
+      const crossCrescent = outerCrescent.clone();
+      crossCrescent.rotation.set(-0.42, outerCrescent.rotation.y + 0.8, 0.55);
+      this.group.add(crossCrescent);
+      this.effects.push({ mesh: crossCrescent, life: 0.32, maxLife: 0.32, scaleGrow: 2.7 });
+    }
+  }
+
+
+  /**
+   * Live glowing ribbon that follows a blade for `duration` seconds (tip + a point near the hilt are sampled every frame),
+   * then fades out. Additive, so older samples simply dim to black.
+   */
+  public startBladeTrail(tip: THREE.Object3D, base: THREE.Object3D, colorHex: number, duration = 0.5, samples = 22): void {
+    const geo = new THREE.BufferGeometry();
+    const n = samples * 2;
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    const idx: number[] = [];
+    for (let i = 0; i < samples - 1; i++) {
+      const a = i * 2;
+      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    geo.setIndex(idx);
+    const mesh = new THREE.Mesh(
+      geo,
+      new THREE.MeshBasicMaterial({
+        vertexColors: true,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    );
+    mesh.frustumCulled = false;
+    this.group.add(mesh);
+    this.trails.push({ mesh, geo, tip, base, samples: [], color: new THREE.Color(colorHex), active: duration, fade: 1 });
+  }
+
+  /** Expanding ground ring + dust: landings, rear-up slams, hard impacts. */
+  public spawnShockwave(pos: THREE.Vector3, colorHex = 0xfbbf24, scale = 1): void {
+    for (let r = 0; r < 2; r++) {
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.35 + r * 0.12, 0.5 + r * 0.16, 36),
+        new THREE.MeshBasicMaterial({ color: r === 0 ? colorHex : 0xffffff, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.copy(pos).add(new THREE.Vector3(0, 0.08 + r * 0.02, 0));
+      ring.scale.setScalar(scale * (1 - r * 0.25));
+      this.group.add(ring);
+      this.effects.push({ mesh: ring, life: 0.45 + r * 0.12, maxLife: 0.45 + r * 0.12, scaleGrow: 7.5 * scale });
+    }
+    this.spawnFootstepDust(pos, true);
+    this.spawnFootstepDust(pos, true);
+  }
+
+  /** Sharp white-hot flash + radial streaks at the exact point of contact (hit-confirm "pop"). */
+  public spawnImpactPop(pos: THREE.Vector3, colorHex = 0xffffff, big = false): void {
+    const p = pos.clone().add(new THREE.Vector3(0, 1.2, 0));
+    const flash = new THREE.Mesh(
+      new THREE.SphereGeometry(big ? 0.34 : 0.22, 12, 10),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, depthWrite: false })
+    );
+    flash.position.copy(p);
+    this.group.add(flash);
+    this.effects.push({ mesh: flash, life: 0.12, maxLife: 0.12, scaleGrow: big ? 5 : 3.2 });
+    const n = big ? 9 : 6;
+    for (let i = 0; i < n; i++) {
+      const len = (big ? 0.9 : 0.6) * (0.6 + Math.random() * 0.6);
+      const streak = new THREE.Mesh(
+        new THREE.BoxGeometry(0.03, 0.03, len),
+        new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.95, depthWrite: false })
+      );
+      streak.position.copy(p);
+      const dir = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.35, Math.random() - 0.5).normalize();
+      streak.lookAt(p.clone().add(dir));
+      this.group.add(streak);
+      this.effects.push({ mesh: streak, life: 0.2, maxLife: 0.2, velocity: dir.multiplyScalar(5.5) });
+    }
+  }
+
+  /** Speed streak along a dash / leap path. */
+  public spawnDashTrail(from: THREE.Vector3, to: THREE.Vector3, colorHex = 0x38bdf8): void {
+    const dist = from.distanceTo(to);
+    if (dist < 0.3) return;
+    const streak = new THREE.Mesh(
+      new THREE.BoxGeometry(0.07, 0.07, dist),
+      new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.55, depthWrite: false })
+    );
+    streak.position.copy(from).lerp(to, 0.5).add(new THREE.Vector3(0, 1.0, 0));
+    streak.lookAt(to.clone().add(new THREE.Vector3(0, 1.0, 0)));
+    this.group.add(streak);
+    this.effects.push({ mesh: streak, life: 0.26, maxLife: 0.26 });
+  }
+
+  public spawnParryClashBurst(pos: THREE.Vector3): void {
+    // Golden-cyan hexagonal parry shockwave dome + radial sparks!
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(0.65, 20, 16),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.68,
+        wireframe: true,
+      })
+    );
+    dome.position.copy(pos).add(new THREE.Vector3(0, 1.15, 0));
+    this.group.add(dome);
+    this.effects.push({ mesh: dome, life: 0.38, maxLife: 0.38, scaleGrow: 3.4 });
+    this.spawnImpactSparks(pos, true);
+  }
+
+  public spawnGuardBreakShatter(pos: THREE.Vector3): void {
+    // Shattering crystalline shards flying outward when Enemy Poise breaks!
+    for (let i = 0; i < 20; i++) {
+      const shard = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.16, 0),
+        new THREE.MeshBasicMaterial({
+          color: i % 2 === 0 ? 0xe879f9 : 0x38bdf8,
+          transparent: true,
+          opacity: 1,
+        })
+      );
+      shard.position.copy(pos).add(new THREE.Vector3(0, 1.25, 0));
+      const vel = new THREE.Vector3(
+        (Math.random() - 0.5) * 8.5,
+        2.2 + Math.random() * 5.2,
+        (Math.random() - 0.5) * 8.5
+      );
+      this.group.add(shard);
+      this.effects.push({ mesh: shard, life: 0.62, maxLife: 0.62, velocity: vel });
+    }
+    this.spawnAuraRing(pos, 0xe879f9);
+  }
+
+  public spawnImpactSparks(pos: THREE.Vector3, isCrit = false): void {
+    const count = isCrit ? 20 : 11;
+    const color = isCrit ? 0xff3b30 : 0xfbbf24;
+    for (let i = 0; i < count; i++) {
+      const p = new THREE.Mesh(
+        new THREE.SphereGeometry(isCrit ? 0.085 : 0.065, 10, 8),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1 })
+      );
+      p.position.copy(pos).add(new THREE.Vector3(0, 1.2, 0));
+      const vel = new THREE.Vector3(
+        (Math.random() - 0.5) * 7.2,
+        1.8 + Math.random() * 4.8,
+        (Math.random() - 0.5) * 7.2
+      );
+      this.group.add(p);
+      this.effects.push({ mesh: p, life: 0.44, maxLife: 0.44, velocity: vel });
+    }
+  }
+
+  public spawnAuraRing(pos: THREE.Vector3, colorHex: number): void {
+    const torus = new THREE.Mesh(
+      new THREE.TorusGeometry(0.85, 0.06, 8, 24),
+      new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.9 })
+    );
+    torus.rotation.x = Math.PI / 2;
+    torus.position.copy(pos).add(new THREE.Vector3(0, 0.25, 0));
+    this.group.add(torus);
+    this.effects.push({
+      mesh: torus,
+      life: 0.55,
+      maxLife: 0.55,
+      velocity: new THREE.Vector3(0, 2.4, 0),
+      scaleGrow: 0.8,
+    });
+  }
+
+  public spawnLootFountain(pos: THREE.Vector3, rarityColorHex: number): void {
+    // Rising light pillar + glittering loot fountain particles!
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.32, 0.55, 4.2, 12, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: rarityColorHex,
+        transparent: true,
+        opacity: 0.55,
+        side: THREE.DoubleSide,
+      })
+    );
+    beam.position.copy(pos).add(new THREE.Vector3(0, 2.1, 0));
+    this.group.add(beam);
+    this.effects.push({ mesh: beam, life: 0.95, maxLife: 0.95 });
+
+    for (let i = 0; i < 18; i++) {
+      const gem = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.11, 0),
+        new THREE.MeshBasicMaterial({
+          color: i % 2 === 0 ? rarityColorHex : 0xfef08a,
+          transparent: true,
+          opacity: 1,
+        })
+      );
+      gem.position.copy(pos).add(new THREE.Vector3(0, 0.85, 0));
+      const vel = new THREE.Vector3(
+        (Math.random() - 0.5) * 4.5,
+        3.8 + Math.random() * 4.2,
+        (Math.random() - 0.5) * 4.5
+      );
+      this.group.add(gem);
+      this.effects.push({ mesh: gem, life: 0.85, maxLife: 0.85, velocity: vel });
+    }
+  }
+
+  public animateCaptureOrbThrow(
+    from: THREE.Vector3,
+    to: THREE.Vector3,
+    orbHex: number,
+    shakes: number,
+    captured: boolean
+  ): Promise<void> {
+    return new Promise((resolve) => {
+      const orbGroup = new THREE.Group();
+      const sphere = new THREE.Mesh(
+        new THREE.SphereGeometry(0.22, 14, 14),
+        new THREE.MeshStandardMaterial({ color: orbHex, metalness: 0.8, roughness: 0.2 })
+      );
+      const band = new THREE.Mesh(
+        new THREE.TorusGeometry(0.225, 0.035, 8, 20),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+      );
+      orbGroup.add(sphere, band);
+      this.group.add(orbGroup);
+
+      const startPos = from.clone().add(new THREE.Vector3(0, 1.35, 0));
+      const endPos = to.clone().add(new THREE.Vector3(0, 0.95, 0));
+      const flightMs = 460;
+      const shakeMs = 420;
+      const startT = performance.now();
+
+      const tick = () => {
+        const elapsed = performance.now() - startT;
+        if (elapsed < flightMs) {
+          const t = elapsed / flightMs;
+          orbGroup.position.lerpVectors(startPos, endPos, t);
+          orbGroup.position.y += Math.sin(t * Math.PI) * 1.85;
+          orbGroup.rotation.x += 0.25;
+          orbGroup.rotation.y += 0.2;
+          requestAnimationFrame(tick);
+          return;
+        }
+
+        const shakeElapsed = elapsed - flightMs;
+        const totalShakeWindow = shakes * shakeMs;
+        if (shakeElapsed < totalShakeWindow) {
+          orbGroup.position.copy(endPos);
+          orbGroup.position.y = to.y + 0.32;
+          const phase = (shakeElapsed % shakeMs) / shakeMs;
+          orbGroup.rotation.z = Math.sin(phase * Math.PI * 4) * 0.48;
+          requestAnimationFrame(tick);
+          return;
+        }
+
+        this.group.remove(orbGroup);
+        if (captured) {
+          this.spawnLootFountain(to, 0x2dd4bf);
+        } else {
+          this.spawnImpactSparks(to, false);
+        }
+        resolve();
+      };
+
+      requestAnimationFrame(tick);
+    });
+  }
+
+  public spawnFootstepDust(pos: THREE.Vector3, large = false): void {
+    const count = large ? 4 : 2;
+    for (let i = 0; i < count; i++) {
+      const puff = new THREE.Mesh(
+        new THREE.SphereGeometry(large ? 0.14 : 0.09, 6, 6),
+        new THREE.MeshBasicMaterial({
+          color: 0xd6cfc2,
+          transparent: true,
+          opacity: 0.55,
+        })
+      );
+      puff.position.copy(pos).add(
+        new THREE.Vector3((Math.random() - 0.5) * 0.45, 0.1, (Math.random() - 0.5) * 0.45)
+      );
+      const vel = new THREE.Vector3(
+        (Math.random() - 0.5) * 1.1,
+        0.55 + Math.random() * 0.6,
+        (Math.random() - 0.5) * 1.1
+      );
+      this.group.add(puff);
+      this.effects.push({
+        mesh: puff,
+        life: 0.36,
+        maxLife: 0.36,
+        velocity: vel,
+        scaleGrow: 1.4,
+      });
+    }
+  }
+
+  public spawnDashAfterimage(pos: THREE.Vector3, yaw: number, colorHex = 0x38bdf8): void {
+    // Sleek Aether-Step silhouette trail + wind ring!
+    const ghost = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.28, 0.34, 1.45, 8),
+      new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.48,
+      })
+    );
+    ghost.position.copy(pos).add(new THREE.Vector3(0, 0.9, 0));
+    ghost.rotation.y = yaw;
+    this.group.add(ghost);
+    this.effects.push({ mesh: ghost, life: 0.28, maxLife: 0.28, scaleGrow: -0.4 });
+  }
+
+  public spawnOverdriveBurst(pos: THREE.Vector3, primaryColor = 0x38bdf8): void {
+    // Twin shockwave rings + vertical Aether pillar + 26 golden/cyan sparks!
+    for (let r = 0; r < 2; r++) {
+      const wave = new THREE.Mesh(
+        new THREE.TorusGeometry(0.75 + r * 0.4, 0.09, 10, 28),
+        new THREE.MeshBasicMaterial({
+          color: r === 0 ? primaryColor : 0xfbbf24,
+          transparent: true,
+          opacity: 0.95,
+        })
+      );
+      wave.rotation.x = Math.PI / 2;
+      wave.position.copy(pos).add(new THREE.Vector3(0, 0.35 + r * 0.4, 0));
+      this.group.add(wave);
+      this.effects.push({
+        mesh: wave,
+        life: 0.62,
+        maxLife: 0.62,
+        scaleGrow: 5.5 + r * 2.2,
+      });
+    }
+
+    const pillar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 0.72, 6.2, 14, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: primaryColor,
+        transparent: true,
+        opacity: 0.68,
+        side: THREE.DoubleSide,
+      })
+    );
+    pillar.position.copy(pos).add(new THREE.Vector3(0, 3.1, 0));
+    this.group.add(pillar);
+    this.effects.push({ mesh: pillar, life: 0.72, maxLife: 0.72, scaleGrow: 1.1 });
+
+    for (let i = 0; i < 24; i++) {
+      const shard = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.13, 0),
+        new THREE.MeshBasicMaterial({
+          color: i % 2 === 0 ? primaryColor : 0xfef08a,
+          transparent: true,
+          opacity: 1,
+        })
+      );
+      shard.position.copy(pos).add(new THREE.Vector3(0, 1.15, 0));
+      const angle = (i / 24) * Math.PI * 2;
+      const spd = 4.5 + Math.random() * 4.5;
+      const vel = new THREE.Vector3(
+        Math.cos(angle) * spd,
+        2.5 + Math.random() * 4.5,
+        Math.sin(angle) * spd
+      );
+      this.group.add(shard);
+      this.effects.push({ mesh: shard, life: 0.65, maxLife: 0.65, velocity: vel });
+    }
+  }
+
+  private updateTrails(dt: number): void {
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    for (let t = this.trails.length - 1; t >= 0; t--) {
+      const tr = this.trails[t];
+      const n = (tr.geo.attributes.position as THREE.BufferAttribute).count / 2;
+      if (tr.active > 0) {
+        tr.active -= dt;
+        tr.tip.getWorldPosition(a);
+        tr.base.getWorldPosition(b);
+        // the hilt end of the ribbon sits a third of the way up the blade so the sweep reads as a crescent
+        b.lerp(a, 0.35);
+        tr.samples.push(a.clone(), b.clone());
+        if (tr.samples.length > n * 2) tr.samples.splice(0, 2);
+      } else {
+        tr.fade -= dt * 4.5;
+        if (tr.samples.length >= 2) tr.samples.splice(0, 2);
+        if (tr.fade <= 0 || tr.samples.length < 2) {
+          this.group.remove(tr.mesh);
+          tr.geo.dispose();
+          (tr.mesh.material as THREE.Material).dispose();
+          this.trails.splice(t, 1);
+          continue;
+        }
+      }
+      const pos = tr.geo.attributes.position as THREE.BufferAttribute;
+      const col = tr.geo.attributes.color as THREE.BufferAttribute;
+      const count = tr.samples.length / 2;
+      for (let i = 0; i < n; i++) {
+        const k = Math.min(count - 1, Math.max(0, i - (n - count)));
+        const sa = tr.samples[Math.max(0, k * 2)] ?? tr.samples[0];
+        const sb = tr.samples[Math.max(0, k * 2 + 1)] ?? tr.samples[1] ?? sa;
+        pos.setXYZ(i * 2, sa.x, sa.y, sa.z);
+        pos.setXYZ(i * 2 + 1, sb.x, sb.y, sb.z);
+        const age = i < n - count ? 0 : (i - (n - count)) / Math.max(1, count - 1);
+        const br = Math.pow(age, 1.6) * Math.max(0, tr.fade);
+        col.setXYZ(i * 2, tr.color.r * br, tr.color.g * br, tr.color.b * br);
+        col.setXYZ(i * 2 + 1, tr.color.r * br * 0.25, tr.color.g * br * 0.25, tr.color.b * br * 0.25);
+      }
+      pos.needsUpdate = true;
+      col.needsUpdate = true;
+    }
+  }
+
+  /** Adds a custom effect (see ActiveVfx): used by the ultimates for beams, pillars, vortices, debris ... */
+  public addEffect(fx: ActiveVfx): void {
+    this.group.add(fx.mesh);
+    this.effects.push(fx);
+  }
+
+  public update(dt: number): void {
+    this.updateTrails(dt);
+    for (let i = this.effects.length - 1; i >= 0; i--) {
+      const fx = this.effects[i];
+      fx.life -= dt;
+      if (fx.life <= 0) {
+        this.group.remove(fx.mesh);
+        if (fx.dispose) {
+          fx.mesh.traverse((o) => {
+            const m = o as THREE.Mesh;
+            if (m.geometry) m.geometry.dispose();
+            const mat = m.material as THREE.Material | THREE.Material[] | undefined;
+            if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
+            else mat?.dispose();
+          });
+        }
+        this.effects.splice(i, 1);
+        continue;
+      }
+      if (fx.tick) {
+        fx.tick(dt, Math.max(0, fx.life / fx.maxLife));
+        continue;
+      }
+      if (fx.velocity) {
+        fx.mesh.position.addScaledVector(fx.velocity, dt);
+        fx.velocity.y -= 9.8 * dt * 0.6;
+      }
+      if (fx.scaleGrow) {
+        fx.mesh.scale.addScalar(fx.scaleGrow * dt);
+      }
+      const meshMat = (fx.mesh as THREE.Mesh).material as THREE.MeshBasicMaterial;
+      if (meshMat && 'opacity' in meshMat) {
+        meshMat.opacity = Math.max(0, fx.life / fx.maxLife);
+      }
+    }
+  }
+}

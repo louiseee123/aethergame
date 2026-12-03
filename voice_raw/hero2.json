@@ -1,0 +1,187 @@
+[
+ {
+  "key": "atk",
+  "text": "Here we go!",
+  "sent": 1
+ },
+ {
+  "key": "atk",
+  "text": "Stand your ground!",
+  "sent": 1
+ },
+ {
+  "key": "atk",
+  "text": "Eat steel!",
+  "sent": 1
+ },
+ {
+  "key": "atk",
+  "text": "On your guard!",
+  "sent": 1
+ },
+ {
+  "key": "heavy",
+  "text": "Down you go!",
+  "sent": 1
+ },
+ {
+  "key": "heavy",
+  "text": "Feel that!",
+  "sent": 1
+ },
+ {
+  "key": "heavy",
+  "text": "Crush!",
+  "sent": 1
+ },
+ {
+  "key": "crit",
+  "text": "Clean cut!",
+  "sent": 1
+ },
+ {
+  "key": "crit",
+  "text": "Got you!",
+  "sent": 1
+ },
+ {
+  "key": "crit",
+  "text": "Perfect strike!",
+  "sent": 1
+ },
+ {
+  "key": "hurt",
+  "text": "Gah!",
+  "sent": 1
+ },
+ {
+  "key": "hurt",
+  "text": "That hurt.",
+  "sent": 1
+ },
+ {
+  "key": "hurt",
+  "text": "I felt that.",
+  "sent": 1
+ },
+ {
+  "key": "dodge",
+  "text": "Missed me!",
+  "sent": 1
+ },
+ {
+  "key": "dodge",
+  "text": "Not this time.",
+  "sent": 1
+ },
+ {
+  "key": "dodge",
+  "text": "Too easy.",
+  "sent": 1
+ },
+ {
+  "key": "parry",
+  "text": "Blocked!",
+  "sent": 1
+ },
+ {
+  "key": "parry",
+  "text": "Is that all?",
+  "sent": 1
+ },
+ {
+  "key": "parry",
+  "text": "Counter!",
+  "sent": 1
+ },
+ {
+  "key": "win",
+  "text": "Done.",
+  "sent": 1
+ },
+ {
+  "key": "win",
+  "text": "Stay down.",
+  "sent": 1
+ },
+ {
+  "key": "win",
+  "text": "That's how it's done.",
+  "sent": 1
+ },
+ {
+  "key": "low",
+  "text": "Hold on...",
+  "sent": 1
+ },
+ {
+  "key": "low",
+  "text": "Just a scratch.",
+  "sent": 1
+ },
+ {
+  "key": "ally",
+  "text": "Good work!",
+  "sent": 1
+ },
+ {
+  "key": "ally",
+  "text": "That's it, friend!",
+  "sent": 1
+ },
+ {
+  "key": "ally",
+  "text": "Nice one!",
+  "sent": 1
+ },
+ {
+  "key": "ally",
+  "text": "Together, always.",
+  "sent": 1
+ },
+ {
+  "key": "tame",
+  "text": "Welcome to the team!",
+  "sent": 1
+ },
+ {
+  "key": "tame",
+  "text": "Gotcha! Easy now.",
+  "sent": 2
+ },
+ {
+  "key": "heal",
+  "text": "Better.",
+  "sent": 1
+ },
+ {
+  "key": "heal",
+  "text": "Back on my feet.",
+  "sent": 1
+ },
+ {
+  "key": "ult",
+  "text": "Everything I've got!",
+  "sent": 1
+ },
+ {
+  "key": "ult",
+  "text": "Aether, burn bright!",
+  "sent": 1
+ },
+ {
+  "key": "chest",
+  "text": "Now that's a haul.",
+  "sent": 1
+ },
+ {
+  "key": "chest",
+  "text": "Look at that shine.",
+  "sent": 1
+ },
+ {
+  "key": "ascend",
+  "text": "Next isle. Let us go.",
+  "sent": 2
+ }
+]

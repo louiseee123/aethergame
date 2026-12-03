@@ -1,0 +1,212 @@
+[
+ {
+  "key": "b5:intro0",
+  "text": "The Storm-Feather rides my wing. Catch it, if you can!",
+  "sent": 2
+ },
+ {
+  "key": "b5:intro1",
+  "text": "Storm and feather, wind and thunder! Fly or fall!",
+  "sent": 2
+ },
+ {
+  "key": "b5:p2",
+  "text": "Tempest singularity! Let the sky come down!",
+  "sent": 2
+ },
+ {
+  "key": "b5:taunt",
+  "text": "Faster, duelist! The wind is already ahead of you.",
+  "sent": 2
+ },
+ {
+  "key": "b5:hurt",
+  "text": "You clip my wing? Bold. Very bold.",
+  "sent": 3
+ },
+ {
+  "key": "b5:defeat",
+  "text": "The storm falls quiet... take the Feather, brave one.",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:notice:0",
+  "text": "Hm? Who goes there?",
+  "sent": 2
+ },
+ {
+  "key": "foe:f:notice:1",
+  "text": "I heard something.",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:spot:0",
+  "text": "Halt, traveller!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:spot:1",
+  "text": "Intruder! Sound the alarm!",
+  "sent": 2
+ },
+ {
+  "key": "foe:f:spot:2",
+  "text": "You! Stay where you are!",
+  "sent": 2
+ },
+ {
+  "key": "foe:f:engage:0",
+  "text": "Let us see if you are worth my time.",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:engage:1",
+  "text": "Draw, and be quick about it.",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:engage:2",
+  "text": "Captain Voss does not wait.",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:atk:0",
+  "text": "Take this!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:atk:1",
+  "text": "On your guard!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:atk:2",
+  "text": "Hah!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:atk:3",
+  "text": "Here I come!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:atk:4",
+  "text": "Stand still!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:heavy:0",
+  "text": "Feel this!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:heavy:1",
+  "text": "Brace yourself!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:heavy:2",
+  "text": "Not so tough now!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:hurt:0",
+  "text": "Ugh!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:hurt:1",
+  "text": "Not bad.",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:hurt:2",
+  "text": "You will regret that!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:hurt:3",
+  "text": "Ow, that stings!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:crit:0",
+  "text": "Aaargh!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:crit:1",
+  "text": "That one hurt!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:dodge:0",
+  "text": "Too slow!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:dodge:1",
+  "text": "Nice try!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:dodge:2",
+  "text": "Missed me!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:parried:0",
+  "text": "Impossible!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:parried:1",
+  "text": "You blocked it?",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:low:0",
+  "text": "I am not finished!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:low:1",
+  "text": "Still standing!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:heal:0",
+  "text": "A moment, please.",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:heal:1",
+  "text": "That is better.",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:win:0",
+  "text": "Better luck next time.",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:win:1",
+  "text": "That is the end of that.",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:die:0",
+  "text": "No... not like this...",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:die:1",
+  "text": "I yield...",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:die:2",
+  "text": "You win... this time...",
+  "sent": 1
+ }
+]

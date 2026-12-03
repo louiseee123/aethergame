@@ -1,1 +1,4 @@
 node_modules/
+.pki/
+.shots/
+.sudo_as_admin_successful

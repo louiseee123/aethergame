@@ -1,0 +1,1992 @@
+import * as THREE from 'three';
+
+import { LootRarity } from '../core/types';
+import { ISLANDS_DB, IslandDefinition } from '../data/islands';
+import { KITS, STRUCT } from './islands/kits';
+import { buildVillage } from './islands/Village';
+import type { VillageEnv } from './islands/Village';
+import { createSmokeSystem } from './islands/Smoke';
+import type { SmokeSystem } from './islands/Smoke';
+import { NpcActor } from './NpcActor';
+import { applyGroundShader, makeTerrain } from './islands/Terrain';
+import { buildBiome, makeBiomeMats, makeFree, tacticalRocks } from './islands/Biomes';
+import { buildLair } from './islands/Lair';
+import type { LairPlan } from './islands/Lair';
+import { LairGate } from './islands/LairGate';
+import { MONSTER_BY_ISLAND } from '../data/monsters';
+import { LAIR_HOARD } from '../data/lairKeys';
+import { LEGENDS } from '../data/companionsLegendary';
+import { BACKYARD_SPAWNS, ISLAND_BEAST_SLOTS } from '../data/backyard';
+import type { BiomeEnv } from './islands/Biomes';
+import type { TerrainDef } from './islands/Terrain';
+import { CAST, ROLE_META, ROLE_ORDER } from '../data/npcs';
+import type { NpcRole, Person, RoleMeta } from '../data/npcs';
+
+export interface ObstacleCollider {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  maxY: number;
+  blocksSight: boolean;
+}
+
+export interface InteractableObject {
+  id: string;
+  type:
+    | 'npc_blacksmith'
+    | 'npc_captain'
+    | 'npc_apothecary'
+    | 'npc_beastmaster'
+    | 'npc_elder'
+    | 'npc_merchant'
+    | 'npc_villager'
+    | 'chest'
+    | 'crate'
+    | 'aether_vein'
+    | 'herb_patch'
+    | 'campfire'
+    | 'lore_obelisk'
+    | 'shrine'
+    | 'waygate'
+    | 'astral_nexus'
+    | 'colosseum_gauntlet'
+    | 'aether_ring_trial'
+    | 'moon_pond'
+    | 'lair_gate';
+  /** the hoard chest of this island's lair (index of the island) */
+  lair?: number;
+  name: string;
+  promptText: string;
+  position: THREE.Vector3;
+  radius: number;
+  used?: boolean;
+  /** a standing feature that has nothing more to give (no prompt, no map mark) without being spent like a chest */
+  done?: boolean;
+  rarity?: LootRarity;
+  loreText?: string;
+  meshGroup: THREE.Group;
+  lootGold?: number;
+  lootItemId?: string;
+  lootItemQty?: number;
+  lootSecondaryItemId?: string;
+  lootWeaponId?: string;
+  lootArmorId?: string;
+  /** townsperson behind this interactable (dialogue source) */
+  npc?: { role: NpcRole; person: Person; meta: RoleMeta; actor: NpcActor };
+}
+
+export interface WorldRegion {
+  id: string;
+  name: string;
+  subtitle: string;
+  center: THREE.Vector2;
+  radius: number;
+}
+
+export class WorldEnvironment {
+  public group: THREE.Group = new THREE.Group();
+  public currentIsland: IslandDefinition = ISLANDS_DB[0];
+  public obstacles: ObstacleCollider[] = [];
+  public occluderMeshes: THREE.Mesh[] = [];
+  public interactables: InteractableObject[] = [];
+  /** the seal on the monster's den (null on islands without one) */
+  public lairGate: LairGate | null = null;
+  /** asked while the island is built: has this island's lair been opened already? */
+  public isLairOpen: (island: number) => boolean = () => false;
+  public regions: WorldRegion[] = [];
+  private animatedGears: THREE.Object3D[] = [];
+  private animatedGimbalX: THREE.Object3D[] = [];
+  private animatedGimbalY: THREE.Object3D[] = [];
+  private beaconCrystals: THREE.Object3D[] = [];
+  private activeInteractAnims: {
+    kind: 'chest' | 'shatter' | 'forage' | 'pulse';
+    obj: InteractableObject;
+    elapsed: number;
+    duration: number;
+  }[] = [];
+  private foliageBushes: { group: THREE.Group; x: number; z: number; phase: number; rustle: number }[] = [];
+  private skyAirships: { group: THREE.Group; radius: number; speed: number; angle: number; alt: number; center: THREE.Vector2 }[] = [];
+  private ambientMotes: THREE.Points | null = null;
+  /** lanterns, hearths and fires that throw light after dark (read by DayNightCycle's point-light pool) */
+  public nightLights: { pos: THREE.Vector3; color: number; intensity: number; range: number; kind: 'lamp' | 'fire' }[] = [];
+  private glowMats: { mat: THREE.MeshBasicMaterial; day: THREE.Color; night: THREE.Color }[] = [];
+  private motePositions: Float32Array | null = null;
+  private smoke: SmokeSystem | null = null;
+  private npcs: NpcActor[] = [];
+  public terrain!: TerrainDef;
+  private biomeAnimators: ((t: number, dt: number, player?: THREE.Vector3) => void)[] = [];
+  /** shared clock for ground / foliage shaders */
+  public readonly timeU = { value: 0 };
+  private readonly nightU = { value: 0 };
+
+  constructor(scene: THREE.Scene, initialIslandIndex = 0) {
+    scene.add(this.group);
+    this.rebuildForIsland(initialIslandIndex);
+  }
+
+  public rebuildForIsland(islandIndex: number): IslandDefinition {
+    const safeIdx = Math.max(0, Math.min(ISLANDS_DB.length - 1, islandIndex));
+    this.currentIsland = ISLANDS_DB[safeIdx];
+    this.terrain = makeTerrain(safeIdx, this.currentIsland.palette);
+
+    // Clear previous island meshes, colliders, occluders & interactables cleanly (and free their GPU buffers)
+    while (this.group.children.length > 0) {
+      const old = this.group.children[0];
+      this.group.remove(old);
+      old.traverse((c) => {
+        const m = c as THREE.Mesh;
+        m.geometry?.dispose?.();
+        const mat = m.material as THREE.Material | THREE.Material[] | undefined;
+        if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
+        else mat?.dispose?.();
+      });
+    }
+    this.obstacles = [];
+    this.occluderMeshes = [];
+    this.interactables = [];
+    this.lairGate = null;
+    this.animatedGears = [];
+    this.animatedGimbalX = [];
+    this.animatedGimbalY = [];
+    this.beaconCrystals = [];
+    this.activeInteractAnims = [];
+    this.foliageBushes = [];
+    this.skyAirships = [];
+    this.ambientMotes = null;
+    this.motePositions = null;
+    this.nightLights = [];
+    this.glowMats = [];
+    this.smoke = createSmokeSystem();
+    this.group.add(this.smoke.points);
+    this.npcs = [];
+    this.biomeAnimators = [];
+
+    this.setupRegions();
+    this.buildTerrainAndRoads();
+    this.buildOakridgeSettlement();
+    this.buildWhisperingPinesAndShrine();
+    this.buildOutlawCamp();
+    this.buildAbandonedClockworkMill();
+    this.buildFoundryCitadel();
+    this.placeLootChests();
+    this.placeWorldInteractionsAndResources();
+    this.placeWaygatePortals();
+    this.placeAstralWorldGate();
+    this.placeColosseumAndSkyTrials();
+    this.placeMoonPond();
+    this.buildIslandBiome();
+    this.buildClockworkSkyshipsAndMotes();
+
+    return this.currentIsland;
+  }
+
+  public getTerrainHeight(x: number, z: number): number {
+    return this.terrain.height(x, z);
+  }
+
+  private setupRegions(): void {
+    const isl = this.currentIsland;
+    this.regions = [
+      {
+        id: 'oakridge_haven',
+        name: `${isl.name.split(': ')[1] || isl.name} — Sanctuary`,
+        subtitle: `${isl.subtitle} (Safe Zone)`,
+        center: new THREE.Vector2(0, 6),
+        radius: 26,
+      },
+      {
+        id: 'sunlit_crossroads',
+        name: 'Central Borderlands',
+        subtitle: `Patrolled Frontier (${isl.recommendedLevels})`,
+        center: new THREE.Vector2(0, -35),
+        radius: 28,
+      },
+      {
+        id: 'whispering_woods',
+        name: 'Western Wilds & Shrine',
+        subtitle: `Untamed Biome (${isl.recommendedLevels})`,
+        center: new THREE.Vector2(-58, -22),
+        radius: 34,
+      },
+      {
+        id: 'redrock_camp',
+        name: 'Eastern Garrison Stockade',
+        subtitle: `Fortified Outpost (${isl.recommendedLevels})`,
+        center: new THREE.Vector2(56, -24),
+        radius: 30,
+      },
+      {
+        id: 'abandoned_mill',
+        name: 'Ancient Artificer Ruins',
+        subtitle: `Relic Vaults (${isl.recommendedLevels})`,
+        center: new THREE.Vector2(-52, -74),
+        radius: 28,
+      },
+      {
+        id: 'foundry_citadel',
+        name: `${isl.bossOverride.name}'s Bastion`,
+        subtitle: `${isl.bossOverride.title}`,
+        center: new THREE.Vector2(0, -92),
+        radius: 32,
+      },
+    ];
+  }
+
+  public getRegionAt(x: number, z: number): WorldRegion {
+    for (const r of this.regions) {
+      if (Math.hypot(x - r.center.x, z - r.center.y) <= r.radius) {
+        return r;
+      }
+    }
+    return {
+      id: 'frontier_wilds',
+      name: 'Brass Frontier Wilds',
+      subtitle: 'Uncharted Borderlands',
+      center: new THREE.Vector2(x, z),
+      radius: 999,
+    };
+  }
+
+  private buildTerrainAndRoads(): void {
+    const size = 280;
+    const segs = this.terrain.segs;
+    const geo = new THREE.PlaneGeometry(size, size, segs, segs);
+    geo.rotateX(-Math.PI / 2);
+
+    const pos = geo.attributes.position;
+    const colors: number[] = [];
+    const col = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      const vx = pos.getX(i);
+      const vz = pos.getZ(i);
+      const vy = this.terrain.height(vx, vz);
+      pos.setY(i, vy);
+      this.terrain.paint(vx, vz, vy, col);
+      colors.push(col.r, col.g, col.b);
+    }
+
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geo.computeVertexNormals();
+
+    const terrainMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.92,
+      metalness: 0.02,
+    });
+    applyGroundShader(terrainMat, this.terrain.detail, this.timeU);
+    const terrainMesh = new THREE.Mesh(geo, terrainMat);
+    terrainMesh.receiveShadow = true;
+    this.group.add(terrainMesh);
+
+    // Outer world boundary cliffs/walls
+    const bound = 132;
+    this.addBoxCollider(-bound - 4, bound + 4, -bound - 4, -bound, 12, false);
+    this.addBoxCollider(-bound - 4, bound + 4, bound, bound + 4, 12, false);
+    this.addBoxCollider(-bound - 4, -bound, -bound, bound, 12, false);
+    this.addBoxCollider(bound, bound + 4, -bound, bound, 12, false);
+  }
+
+  /** Unlit glow material that brightens after dark: `dayHex` in daylight, `nightHex` x `boost` at night (boost > 1 feeds the bloom). */
+  private glowMaterial(dayHex: number, nightHex: number, boost: number, extra: THREE.MeshBasicMaterialParameters = {}): THREE.MeshBasicMaterial {
+    const mat = new THREE.MeshBasicMaterial({ color: dayHex, ...extra });
+    this.glowMats.push({ mat, day: new THREE.Color(dayHex), night: new THREE.Color(nightHex).multiplyScalar(boost) });
+    return mat;
+  }
+
+  private addNightLight(x: number, y: number, z: number, color: number, intensity: number, range: number, kind: 'lamp' | 'fire'): void {
+    this.nightLights.push({ pos: new THREE.Vector3(x, y, z), color, intensity, range, kind });
+  }
+
+  /** Warm lit windows on a facade: dark glass by day, glowing at night. `face` = outward normal axis of the wall. */
+  private addWindows(cx: number, cz: number, w: number, h: number, d: number, face: 'px' | 'nx' | 'pz' | 'nz', cols: number, rows: number, mat: THREE.Material): void {
+    const yBase = this.getTerrainHeight(cx, cz);
+    const alongX = face === 'pz' || face === 'nz';
+    const span = alongX ? w : d;
+    const geo = new THREE.PlaneGeometry(0.85, 1.15);
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const u = ((c + 0.5) / cols - 0.5) * span * 0.78;
+        const y = yBase + Math.min(h - 0.9, 1.9 + r * 2.0);
+        const win = new THREE.Mesh(geo, mat);
+        if (face === 'pz') win.position.set(cx + u, y, cz + d / 2 + 0.02);
+        else if (face === 'nz') {
+          win.position.set(cx + u, y, cz - d / 2 - 0.02);
+          win.rotation.y = Math.PI;
+        } else if (face === 'px') {
+          win.position.set(cx + w / 2 + 0.02, y, cz + u);
+          win.rotation.y = Math.PI / 2;
+        } else {
+          win.position.set(cx - w / 2 - 0.02, y, cz + u);
+          win.rotation.y = -Math.PI / 2;
+        }
+        this.group.add(win);
+      }
+    }
+  }
+
+  /** Called by the day/night cycle: 0 = day, 1 = night. */
+  public setNightGlow(n: number): void {
+    this.nightU.value = n;
+    for (const g of this.glowMats) g.mat.color.copy(g.day).lerp(g.night, n);
+    this.smoke?.setNight(n);
+    if (this.ambientMotes) {
+      const mat = this.ambientMotes.material as THREE.PointsMaterial;
+      mat.opacity = 0.34 + 0.62 * n;
+      mat.size = 0.22 + 0.17 * n;
+    }
+  }
+
+  private addSolidStructure(
+    x: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    mat: THREE.Material,
+    blocksSight = true
+  ): THREE.Mesh {
+    const yBase = this.getTerrainHeight(x, z);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    mesh.position.set(x, yBase + h / 2, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
+
+    this.addBoxCollider(x - w / 2, x + w / 2, z - d / 2, z + d / 2, yBase + h, blocksSight);
+    if (blocksSight) {
+      this.occluderMeshes.push(mesh);
+    }
+    return mesh;
+  }
+
+  private addBoxCollider(
+    minX: number,
+    maxX: number,
+    minZ: number,
+    maxZ: number,
+    maxY: number,
+    blocksSight: boolean
+  ): void {
+    this.obstacles.push({ minX, maxX, minZ, maxZ, maxY, blocksSight });
+  }
+
+  private buildOakridgeSettlement(): void {
+    const self = this;
+    const env: VillageEnv = {
+      group: this.group,
+      h: (x, z) => this.getTerrainHeight(x, z),
+      collide: (a, b2, c, d, y, sight) => this.addBoxCollider(a, b2, c, d, y, sight),
+      occlude: (m) => this.occluderMeshes.push(m),
+      register: (mat, kind) => {
+        const day = kind === 'win' ? new THREE.Color(0.2, 0.26, 0.34) : new THREE.Color(1, 1, 1);
+        const night = kind === 'win' ? new THREE.Color(2.0, 2.0, 2.0) : new THREE.Color(2.3, 2.3, 2.3);
+        mat.color.copy(day);
+        this.glowMats.push({ mat, day, night });
+      },
+      light: (x, y, z, color, intensity, range, kind) => this.addNightLight(x, y, z, color, intensity, range, kind),
+      smoke: (p) => self.smoke?.add(p),
+      gear: (radius, x, y, z, ry, color) => {
+        const g = this.createBrassGear(radius, new THREE.MeshStandardMaterial({ color, metalness: 0.75, roughness: 0.28 }));
+        g.position.set(x, y, z);
+        g.rotation.y = ry;
+        this.group.add(g);
+        this.animatedGears.push(g);
+      },
+      crystal: (o) => this.beaconCrystals.push(o),
+    };
+    buildVillage(env, KITS[Math.min(KITS.length - 1, this.currentIsland.index)], this.currentIsland.index);
+    this.smoke?.finish();
+
+    // Townsfolk: the four service NPCs plus an elder, a merchant and two villagers, all dressed for this island
+    const cast = CAST[Math.min(CAST.length - 1, this.currentIsland.index)];
+    for (const role of ROLE_ORDER) this.createNpc(role, cast[role]);
+  }
+
+  private createNpc(role: NpcRole, person: Person): void {
+    const meta = ROLE_META[role];
+    const [x, z] = meta.at;
+    const y = this.getTerrainHeight(x, z);
+    const actor = new NpcActor(person, meta, this.currentIsland.index, x, y, z);
+    this.group.add(actor.root);
+    this.npcs.push(actor);
+    this.addBoxCollider(x - 0.34, x + 0.34, z - 0.34, z + 0.34, y + 1.9, false);
+    this.interactables.push({
+      id: meta.id,
+      type: meta.type,
+      name: `${person.name}, ${person.title}`,
+      promptText: `Talk to ${person.name} [E]`,
+      position: new THREE.Vector3(x, y, z),
+      radius: meta.radius,
+      meshGroup: actor.root,
+      npc: { role, person, meta, actor },
+    });
+  }
+
+  private buildWhisperingPinesAndShrine(): void {
+    const SP = STRUCT[Math.min(STRUCT.length - 1, this.currentIsland.index)];
+    const ruinMat = new THREE.MeshStandardMaterial({ color: SP.stone, roughness: 0.9 });
+    // Hidden Ancient Aether Shrine deep in Mistwood (-72, -32)
+    const sx = -72;
+    const sz = -32;
+    const sy = this.getTerrainHeight(sx, sz);
+
+    const dais = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.8, 0.6, 8), ruinMat);
+    dais.position.set(sx, sy + 0.3, sz);
+    this.group.add(dais);
+
+    for (let i = 0; i < 4; i++) {
+      const ang = (i * Math.PI) / 2 + Math.PI / 4;
+      const px = sx + Math.cos(ang) * 3.4;
+      const pz = sz + Math.sin(ang) * 3.4;
+      this.addSolidStructure(px, pz, 0.9, 3.8, 0.9, ruinMat, true);
+    }
+
+    const shrineGroup = new THREE.Group();
+    shrineGroup.position.set(sx, sy, sz);
+    const crystal = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.85, 0),
+      new THREE.MeshStandardMaterial({
+        color: 0x4ade80,
+        emissive: 0x16a34a,
+        emissiveIntensity: 0.9,
+      })
+    );
+    crystal.position.y = 1.9;
+    this.beaconCrystals.push(crystal);
+    shrineGroup.add(crystal);
+    this.group.add(shrineGroup);
+
+    this.interactables.push({
+      id: 'mistwood_shrine',
+      type: 'shrine',
+      name: 'Ancient Aether Sanctuary',
+      promptText: 'Channel Healing Aether [E]',
+      position: new THREE.Vector3(sx, sy, sz),
+      radius: 3.6,
+      meshGroup: shrineGroup,
+    });
+  }
+
+  private buildOutlawCamp(): void {
+    const SP = STRUCT[Math.min(STRUCT.length - 1, this.currentIsland.index)];
+    const woodMat = new THREE.MeshStandardMaterial({ color: SP.wood, roughness: 0.9 });
+    const tentMat = new THREE.MeshStandardMaterial({ color: SP.tent, roughness: 0.85 });
+
+    // Palisade walls that also create tactical LOS cover!
+    this.addSolidStructure(44, -15, 8.5, 3.2, 0.9, woodMat, true);
+    this.addSolidStructure(44, -33, 8.5, 3.2, 0.9, woodMat, true);
+    this.addSolidStructure(68, -24, 1.0, 3.5, 16.0, woodMat, true);
+
+    // Outlaw tents & supply crates
+    for (const [tx, tz] of [
+      [56, -15],
+      [61, -32],
+    ]) {
+      const y = this.getTerrainHeight(tx, tz);
+      const tent = new THREE.Mesh(new THREE.ConeGeometry(3.2, 3.4, 4), tentMat);
+      tent.position.set(tx, y + 1.7, tz);
+      tent.castShadow = true;
+      this.group.add(tent);
+      this.addBoxCollider(tx - 2.2, tx + 2.2, tz - 2.2, tz + 2.2, y + 3.2, true);
+      this.occluderMeshes.push(tent);
+    }
+
+    // Campfire
+    const cy = this.getTerrainHeight(55, -24);
+    const fireGlow = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.3, 6), this.glowMaterial(0xff7b00, 0xff8a1f, 2.2));
+    fireGlow.position.set(55, cy + 0.65, -24);
+    this.group.add(fireGlow);
+    this.addNightLight(55, cy + 1.3, -24, 0xff8a30, 9, 16, 'fire');
+  }
+
+  private buildAbandonedClockworkMill(): void {
+    const SP = STRUCT[Math.min(STRUCT.length - 1, this.currentIsland.index)];
+    const brickMat = new THREE.MeshStandardMaterial({ color: SP.brick, roughness: 0.9 });
+    const rustMat = new THREE.MeshStandardMaterial({ color: SP.rust, metalness: 0.6, roughness: 0.5 });
+
+    // Ruined walls creating stealth / line-of-sight corridors
+    this.addSolidStructure(-46, -68, 9.0, 4.6, 1.4, brickMat, true);
+    this.addSolidStructure(-58, -68, 7.0, 4.2, 1.4, brickMat, true);
+    this.addSolidStructure(-60, -76, 1.4, 5.0, 12.0, brickMat, true);
+    this.addSolidStructure(-44, -78, 1.4, 3.8, 10.0, brickMat, true);
+
+    const gear = this.createBrassGear(3.2, rustMat);
+    const gy = this.getTerrainHeight(-60, -76);
+    gear.position.set(-61.0, gy + 3.5, -76);
+    gear.rotation.y = Math.PI / 2;
+    this.group.add(gear);
+    this.animatedGears.push(gear);
+  }
+
+  private buildFoundryCitadel(): void {
+    const SP = STRUCT[Math.min(STRUCT.length - 1, this.currentIsland.index)];
+    const obsidianMat = new THREE.MeshStandardMaterial({
+      color: SP.obsidian,
+      roughness: 0.6,
+      metalness: 0.45,
+    });
+    const brassMat = new THREE.MeshStandardMaterial({
+      color: SP.brass,
+      metalness: 0.8,
+      roughness: 0.25,
+    });
+
+    // Twin gate bastions
+    this.addSolidStructure(-11, -76, 6.5, 8.5, 6.5, obsidianMat, true);
+    this.addSolidStructure(11, -76, 6.5, 8.5, 6.5, obsidianMat, true);
+
+    // Overhead gate arch
+    const arch = new THREE.Mesh(new THREE.BoxGeometry(16, 2.2, 3.2), brassMat);
+    arch.position.set(0, 8.8, -76);
+    arch.castShadow = true;
+    this.group.add(arch);
+
+    // Rear Citadel Keep
+    this.addSolidStructure(0, -108, 22, 13, 10, obsidianMat, true);
+
+    for (const gx of [-8, 8]) {
+      const g = this.createBrassGear(2.4, brassMat);
+      g.position.set(gx, 8.5, -102.7);
+      this.group.add(g);
+      this.animatedGears.push(g);
+    }
+  }
+
+  private createBrassGear(radius: number, mat: THREE.Material): THREE.Group {
+    const g = new THREE.Group();
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 0.3, 16), mat);
+    ring.rotation.x = Math.PI / 2;
+    g.add(ring);
+    for (let i = 0; i < 8; i++) {
+      const tooth = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.28, radius * 2.3, 0.34), mat);
+      tooth.rotation.z = (i * Math.PI) / 8;
+      g.add(tooth);
+    }
+    return g;
+  }
+
+  /** the island's own flora, rocks, landmarks, water and weather (see islands/Biomes.ts) */
+  private buildIslandBiome(): void {
+    const taken: { x: number; z: number; r: number }[] = [];
+    for (const i of this.interactables) taken.push({ x: i.position.x, z: i.position.z, r: i.type.startsWith('npc_') ? 2 : 4 });
+    for (const w of [[-5.5, 10.5], [5.5, -33.5], [-48, -22], [41.5, -24], [0, -69.5], [-9.5, 10.5], [11.5, -88.5], [-72, -32], [11, -48], [-18, -68]]) taken.push({ x: w[0], z: w[1], r: 5 });
+    // the roamers behind the village keep their waypoints free of trees and rocks
+    for (const s of BACKYARD_SPAWNS) for (const [x, z] of s.waypoints) taken.push({ x, z, r: 2.6 });
+    for (const wp of ISLAND_BEAST_SLOTS) for (const [x, z] of wp) taken.push({ x, z, r: 2.6 });
+    const env: BiomeEnv = {
+      group: this.group,
+      island: this.currentIsland.index,
+      pal: this.currentIsland.palette,
+      terrain: this.terrain,
+      h: (x, z) => this.getTerrainHeight(x, z),
+      slope: (x, z) => {
+        const dx = this.getTerrainHeight(x + 1.2, z) - this.getTerrainHeight(x - 1.2, z);
+        const dz = this.getTerrainHeight(x, z + 1.2) - this.getTerrainHeight(x, z - 1.2);
+        return Math.hypot(dx, dz) / 2.4;
+      },
+      collide: (a, b, c, d, y, sight) => this.addBoxCollider(a, b, c, d, y, sight),
+      occlude: (m) => this.occluderMeshes.push(m as THREE.Mesh),
+      obstacles: this.obstacles,
+      taken,
+      timeU: this.timeU,
+      animators: this.biomeAnimators,
+      light: (x, y, z, color, intensity, range, kind) => this.addNightLight(x, y, z, color, intensity, range, kind),
+      smoke: (p) => this.smoke?.add(p),
+      free: makeFree(taken, this.obstacles),
+      mats: makeBiomeMats(this.timeU, this.nightU),
+    };
+    // the monster's den behind the village keeps the scatter clear
+    const den = buildLair(env);
+    if (den) {
+      taken.push({ x: den.x, z: den.z, r: den.r });
+      this.buildLairGate(den, env);
+    }
+    tacticalRocks(env);
+    buildBiome(env);
+    // the bog floods low ground: anything that would end up under water gets its own mossy hummock
+    const wl = this.terrain.waterLevel;
+    if (wl !== null) {
+      const moss = new THREE.MeshStandardMaterial({ color: 0x3f6a3c, roughness: 1, flatShading: true });
+      for (const it of this.interactables) {
+        if (it.type.startsWith('npc_') || it.type === 'lair_gate') continue;
+        const gy = this.getTerrainHeight(it.position.x, it.position.z);
+        if (gy < wl + 0.12) {
+          const mound = new THREE.Mesh(new THREE.SphereGeometry(1.7, 10, 6), moss);
+          mound.scale.set(1, 0.34, 1);
+          mound.position.set(it.position.x, wl - 0.05, it.position.z);
+          mound.receiveShadow = true;
+          this.group.add(mound);
+          const delta = wl + 0.28 - gy;
+          it.meshGroup.position.y += delta;
+          it.position.y += delta;
+        }
+      }
+    }
+    this.smoke?.finish();
+  }
+
+  private placeLootChests(): void {
+    const chestDefs: {
+      id: string;
+      name: string;
+      rarity: LootRarity;
+      x: number;
+      z: number;
+      gold: number;
+      itemId?: string;
+      itemQty?: number;
+      secondaryItemId?: string;
+      weaponId?: string;
+      armorId?: string;
+    }[] = [
+      {
+        id: `isl_${this.currentIsland.index}_chest_town_welcome`,
+        name: 'Tamer Starter Coffer',
+        rarity: 'Uncommon',
+        x: 7.2,
+        z: 11.4,
+        gold: Math.round(65 * this.currentIsland.statMultiplier),
+        itemId: 'silver_snare',
+        itemQty: 2,
+        secondaryItemId: 'aether_shard',
+        armorId: 'syndicate_tophat',
+      },
+      {
+        id: `isl_${this.currentIsland.index}_chest_crossroads`,
+        name: 'Wayfarer Supply Chest',
+        rarity: 'Common',
+        x: 14,
+        z: -34,
+        gold: Math.round(50 * this.currentIsland.statMultiplier),
+        itemId: 'health_potion',
+        itemQty: 2,
+        secondaryItemId: 'capture_snare',
+      },
+      {
+        id: `isl_${this.currentIsland.index}_chest_meadow_ridge`,
+        name: 'Brass Ranger Strongbox',
+        rarity: 'Uncommon',
+        x: -18,
+        z: -40,
+        gold: Math.round(75 * this.currentIsland.statMultiplier),
+        itemId: 'silver_snare',
+        itemQty: 2,
+        secondaryItemId: 'aether_gear',
+        armorId: 'clockwork_harness',
+      },
+      {
+        id: `isl_${this.currentIsland.index}_chest_outlaw_cache`,
+        name: 'Outlaw Munitions Chest',
+        rarity: 'Rare',
+        x: 64,
+        z: -24,
+        gold: Math.round(95 * this.currentIsland.statMultiplier),
+        weaponId: this.currentIsland.signatureChestWeaponIds[0],
+        armorId: 'cavalier_plume_hat',
+        itemId: 'aether_gear',
+        itemQty: 2,
+      },
+      {
+        id: `isl_${this.currentIsland.index}_chest_outlaw_north`,
+        name: 'Smuggler Contraband Coffer',
+        rarity: 'Uncommon',
+        x: 52,
+        z: -12,
+        gold: Math.round(80 * this.currentIsland.statMultiplier),
+        weaponId: 'coach_shotgun',
+        itemId: 'adrenaline',
+      },
+      {
+        id: `isl_${this.currentIsland.index}_chest_mistwood`,
+        name: 'Duelist Reliquary',
+        rarity: 'Rare',
+        x: -75,
+        z: -28,
+        gold: Math.round(90 * this.currentIsland.statMultiplier),
+        weaponId: this.currentIsland.signatureChestWeaponIds[1],
+        armorId: 'mistwood_hood',
+        itemId: 'silver_snare',
+      },
+      {
+        id: `isl_${this.currentIsland.index}_chest_mistwood_deep`,
+        name: 'Sylvan Tamer Vault',
+        rarity: 'Masterwork',
+        x: -66,
+        z: -44,
+        gold: Math.round(115 * this.currentIsland.statMultiplier),
+        armorId: 'shadow_stalker_mantle',
+        itemId: 'master_snare',
+        itemQty: 2,
+        secondaryItemId: 'medkit',
+      },
+      {
+        id: `isl_${this.currentIsland.index}_chest_mill_ruins`,
+        name: 'Artificer Masterwork Vault',
+        rarity: this.currentIsland.index >= 4 ? 'Mythic' : 'Masterwork',
+        x: -54,
+        z: -77,
+        gold: Math.round(135 * this.currentIsland.statMultiplier),
+        weaponId: this.currentIsland.signatureChestWeaponIds[2],
+        itemId: 'aether_shard',
+        itemQty: 2,
+      },
+      {
+        id: `isl_${this.currentIsland.index}_chest_east_highlands`,
+        name: 'Sunspire Knight Chest',
+        rarity: 'Rare',
+        x: 38,
+        z: -66,
+        gold: Math.round(110 * this.currentIsland.statMultiplier),
+        weaponId: this.currentIsland.signatureChestWeaponIds[1],
+        armorId: 'sunspire_cuirass',
+        itemId: 'accuracy_booster',
+      },
+      {
+        id: `isl_${this.currentIsland.index}_chest_citadel_courtyard`,
+        name: 'Sovereign War Chest',
+        rarity: this.currentIsland.index >= 3 ? 'Mythic' : 'Masterwork',
+        x: -15,
+        z: -88,
+        gold: Math.round(160 * this.currentIsland.statMultiplier),
+        weaponId: this.currentIsland.signatureChestWeaponIds[0],
+        armorId: 'sunspire_greathelm',
+        itemId: 'master_snare',
+      },
+    ];
+
+    // the hoard behind the island's monster (mythic haul, opened with the same chest code; Game grants the contents)
+    const lairMon = MONSTER_BY_ISLAND[this.currentIsland.index];
+    if (lairMon) {
+      const [dcx, dcz] = lairMon.den.at;
+      const da0 = Math.atan2(8 - dcz, -dcx);
+      chestDefs.push({
+        id: `isl_${this.currentIsland.index}_chest_lair`,
+        name: LAIR_HOARD[this.currentIsland.index]?.name ?? 'Lair Hoard',
+        rarity: 'Mythic',
+        x: dcx + Math.cos(da0 + Math.PI) * 6.6,
+        z: dcz + Math.sin(da0 + Math.PI) * 6.6,
+        gold: 0,
+      });
+    }
+
+    const rarityColors: Record<LootRarity, number> = {
+      Common: 0x94a3b8,
+      Uncommon: 0x22c55e,
+      Rare: 0x38bdf8,
+      Epic: 0xa855f7,
+      Masterwork: 0xf59e0b,
+      Legendary: 0xff5533,
+      Mythic: 0xe879f9,
+    };
+
+    const darkOakMat = new THREE.MeshStandardMaterial({ color: 0x4a2c16, roughness: 0.58, metalness: 0.12 });
+    const velvetInteriorMat = new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.85 });
+    const goldCoinsMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      metalness: 0.92,
+      roughness: 0.18,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.35,
+    });
+
+    for (const c of chestDefs) {
+      const y = this.getTerrainHeight(c.x, c.z);
+      const chestGroup = new THREE.Group();
+      chestGroup.position.set(c.x, y, c.z);
+
+      const trimHex = rarityColors[c.rarity];
+      const trimMat = new THREE.MeshStandardMaterial({
+        color: trimHex,
+        metalness: 0.88,
+        roughness: 0.18,
+        emissive: trimHex,
+        emissiveIntensity: 0.28,
+      });
+
+      // Ornate Sculpted Plinth + Tapered Reliquary Coffer Body + Velvet & Gold Treasure Interior!
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.84, 0.14, 8), trimMat);
+      plinth.scale.set(1.05, 1, 0.75);
+      plinth.position.y = 0.07;
+
+      const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.58, 0.52, 8), darkOakMat);
+      hull.scale.set(1.08, 1, 0.76);
+      hull.position.y = 0.38;
+      hull.castShadow = true;
+
+      // Corner metal ribs
+      for (const sx of [-0.46, 0.46]) {
+        const rib = new THREE.Mesh(new THREE.CapsuleGeometry(0.036, 0.46, 8, 12), trimMat);
+        rib.position.set(sx, 0.38, 0.36);
+        const ribBack = rib.clone();
+        ribBack.position.z = -0.36;
+        chestGroup.add(rib, ribBack);
+      }
+
+      // Glowing Gold Heap & Rising Relic Orb inside the chest (revealed when lid swings open!)
+      const velvet = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.52, 0.06, 12), velvetInteriorMat);
+      velvet.scale.set(1.05, 1, 0.72);
+      velvet.position.y = 0.58;
+      const goldMound = new THREE.Mesh(
+        new THREE.SphereGeometry(0.38, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
+        goldCoinsMat
+      );
+      goldMound.scale.set(1.2, 0.55, 0.82);
+      goldMound.position.y = 0.59;
+      const innerOrb = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(0.16, 1),
+        new THREE.MeshBasicMaterial({ color: trimHex })
+      );
+      innerOrb.position.set(0, 0.65, 0);
+      innerOrb.name = 'chest_inner_orb';
+      chestGroup.add(plinth, hull, velvet, goldMound, innerOrb);
+
+      // Rear-Hinged Barrel-Vaulted Lid Group (rotates smoothly backward on X axis during opening!)
+      const lidPivot = new THREE.Group();
+      lidPivot.position.set(0, 0.64, -0.38);
+      lidPivot.name = 'chest_lid';
+
+      const barrelVault = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.42, 0.42, 1.24, 24, 1, false, 0, Math.PI),
+        darkOakMat
+      );
+      barrelVault.rotation.z = Math.PI / 2;
+      barrelVault.position.set(0, 0.0, 0.38);
+      barrelVault.castShadow = true;
+
+      for (const bandX of [-0.42, 0, 0.42]) {
+        const archBand = new THREE.Mesh(
+          new THREE.TorusGeometry(0.43, 0.032, 12, 26, Math.PI),
+          trimMat
+        );
+        archBand.rotation.y = Math.PI / 2;
+        archBand.position.set(bandX, 0.0, 0.38);
+        lidPivot.add(archBand);
+      }
+
+      // Front Padlock Escutcheon (pops & spins away on unlock!)
+      const lockPlate = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.028, 12, 22), trimMat);
+      lockPlate.position.set(0, -0.02, 0.81);
+      lockPlate.name = 'chest_lock';
+      lidPivot.add(barrelVault, lockPlate);
+
+      // Vertical skyward loot beacon ring & floating rarity gem
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(0.82, 0.036, 12, 32),
+        new THREE.MeshBasicMaterial({ color: trimHex, transparent: true, opacity: 0.72 })
+      );
+      halo.rotation.x = Math.PI / 2;
+      halo.position.y = 0.08;
+      halo.name = 'chest_beacon';
+
+      const gem = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.19, 0),
+        new THREE.MeshBasicMaterial({ color: trimHex })
+      );
+      gem.position.y = 1.52;
+      gem.name = 'chest_gem';
+      this.beaconCrystals.push(gem);
+
+      chestGroup.add(lidPivot, halo, gem);
+      this.group.add(chestGroup);
+
+      this.interactables.push({
+        id: c.id,
+        type: 'chest',
+        rarity: c.rarity,
+        name: `${c.name} [${c.rarity}]`,
+        promptText: `Unlock ${c.name} (${c.rarity} Loot) [E]`,
+        position: new THREE.Vector3(c.x, y, c.z),
+        radius: 3.1,
+        used: false,
+        meshGroup: chestGroup,
+        lootGold: c.gold,
+        lootItemId: c.itemId,
+        lootItemQty: c.itemQty ?? 1,
+        lootSecondaryItemId: c.secondaryItemId,
+        lootWeaponId: c.weaponId,
+        lootArmorId: c.armorId,
+      });
+      if (c.id.endsWith('_chest_lair')) {
+        // the hoard is bigger, and a pillar of light (lit once the monster is down) points the way to it
+        const it = this.interactables[this.interactables.length - 1];
+        it.lair = this.currentIsland.index;
+        it.radius = 4.4;
+        chestGroup.scale.setScalar(1.55);
+        const beamMat = new THREE.MeshBasicMaterial({ color: 0xf0abfc, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+        const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.7, 40, 18, 1, true), beamMat);
+        beam.position.y = 20.4 / 1.55;
+        beam.name = 'chest_beam';
+        beam.visible = false;
+        chestGroup.add(beam);
+        // it points the way from afar and melts away when the camera comes close (the view must not turn pink)
+        this.biomeAnimators.push((t, _dt, p) => {
+          if (!beam.visible) return;
+          const d = p ? Math.hypot(p.x - it.position.x, p.z - it.position.z) : 99;
+          beamMat.opacity = 0.34 * Math.min(1, Math.max(0, (d - 7) / 10)) * (0.85 + 0.15 * Math.sin(t * 2.2));
+        });
+      }
+    }
+  }
+
+  /** the pillar of light over the hoard chest (lit when the monster is down) */
+  public setLairBeam(on: boolean): void {
+    const c = this.interactables.find((i) => i.lair !== undefined && i.type === 'chest');
+    const beam = c?.meshGroup.getObjectByName('chest_beam');
+    if (beam) beam.visible = on && !c?.used;
+  }
+
+  /** the seal between the tusks: its look follows the island's key (see data/lairKeys.ts) */
+  private buildLairGate(plan: LairPlan, env: BiomeEnv): void {
+    const idx = this.currentIsland.index;
+    const opened = this.isLairOpen(idx);
+    const gate = new LairGate(idx, { group: this.group, obstacles: this.obstacles, collide: env.collide }, plan.gate, opened);
+    this.lairGate = gate;
+    this.biomeAnimators.push((t, dt) => gate.update(t, dt));
+    this.interactables.push({
+      id: `isl_${idx}_lair_gate`,
+      type: 'lair_gate',
+      name: gate.def.seal,
+      promptText: gate.def.seal,
+      position: gate.frontWorld(1.8),
+      radius: 5.4,
+      used: opened,
+      meshGroup: gate.group,
+      lair: idx,
+    });
+  }
+
+  private placeWorldInteractionsAndResources(): void {
+    // 1. Glowing Raw Aether Crystal Veins (Harvestable for Aether Crystals & Brass Gears!)
+    const veins: [string, number, number][] = [
+      ['vein_meadows', -12, -26],
+      ['vein_woods', -48, -34],
+      ['vein_camp', 42, -26],
+      ['vein_mill', -38, -68],
+      ['vein_citadel', 16, -78],
+    ];
+
+    const crystalMat = new THREE.MeshStandardMaterial({
+      color: this.currentIsland.palette.crystalColor,
+      emissive: this.currentIsland.palette.crystalColor,
+      emissiveIntensity: 0.9,
+      roughness: 0.12,
+      metalness: 0.25,
+    });
+
+    for (const [id, vx, vz] of veins) {
+      const y = this.getTerrainHeight(vx, vz);
+      const grp = new THREE.Group();
+      grp.position.set(vx, y, vz);
+
+      const rockBase = new THREE.Mesh(
+        new THREE.SphereGeometry(0.62, 18, 12),
+        new THREE.MeshStandardMaterial({ color: this.currentIsland.palette.rockColor, roughness: 0.85 })
+      );
+      rockBase.scale.set(1.2, 0.45, 1.1);
+      rockBase.position.y = 0.14;
+      grp.add(rockBase);
+
+      for (let k = 0; k < 4; k++) {
+        const shard = new THREE.Mesh(new THREE.CapsuleGeometry(0.14 - k * 0.015, 0.85 - k * 0.12, 12, 18), crystalMat);
+        shard.position.set((k - 1.5) * 0.22, 0.52, ((k % 2) - 0.5) * 0.22);
+        shard.rotation.z = (k - 1.5) * 0.26;
+        shard.rotation.x = ((k % 2) - 0.5) * 0.2;
+        shard.castShadow = true;
+        grp.add(shard);
+      }
+      this.group.add(grp);
+
+      this.interactables.push({
+        id: `isl_${this.currentIsland.index}_${id}`,
+        type: 'aether_vein',
+        rarity: 'Rare',
+        name: 'Raw Aether Crystal Vein',
+        promptText: 'Mine Aether Crystal Vein [E]',
+        position: new THREE.Vector3(vx, y, vz),
+        radius: 2.9,
+        used: false,
+        meshGroup: grp,
+        lootGold: Math.round(25 * this.currentIsland.statMultiplier),
+        lootItemId: 'aether_shard',
+        lootSecondaryItemId: 'aether_gear',
+      });
+    }
+
+    // 2. Smooth Bulging Wooden Cask Barrels with Iron Hoops along roads & camps
+    const crates: [string, number, number, string][] = [
+      ['crate_road_1', 6, -18, 'capture_snare'],
+      ['crate_road_2', -7, -33, 'health_potion'],
+      ['crate_camp_1', 53, -21, 'beast_treat'],
+      ['crate_woods_1', -34, -20, 'capture_snare'],
+      ['crate_mill_1', -49, -62, 'smoke_bomb'],
+    ];
+    const barrelMat = new THREE.MeshStandardMaterial({ color: 0x7c5333, roughness: 0.78 });
+    const bandMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.78, roughness: 0.28 });
+
+    for (const [id, cx, cz, itemId] of crates) {
+      const y = this.getTerrainHeight(cx, cz);
+      const grp = new THREE.Group();
+      grp.position.set(cx, y, cz);
+
+      const cask = new THREE.Mesh(new THREE.CapsuleGeometry(0.38, 0.34, 14, 24), barrelMat);
+      cask.scale.set(1.0, 0.85, 1.0);
+      cask.position.y = 0.46;
+      cask.castShadow = true;
+      for (const hy of [0.26, 0.66]) {
+        const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.37, 0.025, 10, 26), bandMat);
+        hoop.rotation.x = Math.PI / 2;
+        hoop.position.y = hy;
+        grp.add(hoop);
+      }
+      grp.add(cask);
+      this.group.add(grp);
+
+      this.interactables.push({
+        id: `isl_${this.currentIsland.index}_${id}`,
+        type: 'crate',
+        rarity: 'Common',
+        name: 'Frontier Supply Cask',
+        promptText: 'Smash & Loot Supply Cask [E]',
+        position: new THREE.Vector3(cx, y, cz),
+        radius: 2.7,
+        used: false,
+        meshGroup: grp,
+        lootGold: Math.round(18 * this.currentIsland.statMultiplier),
+        lootItemId: itemId,
+      });
+    }
+
+    // 3. Wild Golden Sunleaf Herb Patches
+    const herbs: [string, number, number][] = [
+      ['herb_1', -14, -14],
+      ['herb_2', -52, -16],
+      ['herb_3', 24, -36],
+      ['herb_4', -24, -56],
+    ];
+    const leafMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xca8a04,
+      emissiveIntensity: 0.45,
+    });
+
+    for (const [id, hx, hz] of herbs) {
+      const y = this.getTerrainHeight(hx, hz);
+      const grp = new THREE.Group();
+      grp.position.set(hx, y, hz);
+      for (let i = 0; i < 4; i++) {
+        const petal = new THREE.Mesh(new THREE.SphereGeometry(0.22, 6, 6), leafMat);
+        petal.position.set(Math.cos(i * 1.57) * 0.25, 0.22, Math.sin(i * 1.57) * 0.25);
+        grp.add(petal);
+      }
+      this.group.add(grp);
+
+      this.interactables.push({
+        id,
+        type: 'herb_patch',
+        rarity: 'Common',
+        name: 'Golden Sunleaf Herb',
+        promptText: 'Forage Golden Sunleaf [E]',
+        position: new THREE.Vector3(hx, y, hz),
+        radius: 2.6,
+        used: false,
+        meshGroup: grp,
+        lootItemId: 'sunleaf_herb',
+        lootItemQty: 2,
+      });
+    }
+
+    // 4. Ranger Campfires (Rest, Heal Party + Companions, & Auto-Save!)
+    const campfires: [string, string, number, number][] = [
+      ['campfire_crossroads', 'Crossroads Ranger Campfire', 11, -48],
+      ['campfire_citadel_approach', 'Siege Lookout Campfire', -18, -68],
+    ];
+    const logMat = new THREE.MeshStandardMaterial({ color: 0x4a2e1b, roughness: 0.9 });
+    const flameMat = this.glowMaterial(0xff7b00, 0xff8a1f, 2.2);
+
+    for (const [id, name, fx, fz] of campfires) {
+      const y = this.getTerrainHeight(fx, fz);
+      this.addNightLight(fx, y + 1.1, fz, 0xff8a30, 9, 16, 'fire');
+      const grp = new THREE.Group();
+      grp.position.set(fx, y, fz);
+
+      const log1 = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.3, 6), logMat);
+      log1.rotation.z = Math.PI / 2;
+      log1.position.y = 0.12;
+      const log2 = log1.clone();
+      log2.rotation.y = Math.PI / 2;
+
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.95, 6), flameMat);
+      flame.position.y = 0.52;
+      this.beaconCrystals.push(flame);
+
+      grp.add(log1, log2, flame);
+      this.group.add(grp);
+
+      this.interactables.push({
+        id,
+        type: 'campfire',
+        name,
+        promptText: `Rest at ${name} (Heal You & Companions + Save) [E]`,
+        position: new THREE.Vector3(fx, y, fz),
+        radius: 3.3,
+        meshGroup: grp,
+      });
+    }
+
+    // 5. Ancient Lore Obelisks (Grants Exploration XP + World Lore!)
+    const obelisks: [string, string, number, number, string][] = [
+      [
+        'obelisk_meadows',
+        'Waystone of the First Tamer',
+        -9,
+        -19,
+        'Inscription: "Weaken frontier beasts in honorable combat, then cast an Aether-Orb to bind heart and fang as one."',
+      ],
+      [
+        'obelisk_citadel',
+        'Edict of the Iron Foundry',
+        8,
+        -66,
+        'Inscription: "High Inquisitor Vane harnesses pressurized steam-blades. Bring a loyal beast companion before crossing his gate."',
+      ],
+    ];
+    const obMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.7 });
+
+    for (const [id, name, ox, oz, loreText] of obelisks) {
+      const y = this.getTerrainHeight(ox, oz);
+      const grp = new THREE.Group();
+      grp.position.set(ox, y, oz);
+
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.75, 2.5, 0.45), obMat);
+      pillar.position.y = 1.25;
+      pillar.castShadow = true;
+      const rune = new THREE.Mesh(
+        new THREE.BoxGeometry(0.35, 1.2, 0.48),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+      );
+      rune.position.y = 1.35;
+      grp.add(pillar, rune);
+      this.group.add(grp);
+
+      this.interactables.push({
+        id,
+        type: 'lore_obelisk',
+        name,
+        promptText: `Read ${name} (+30 XP) [E]`,
+        position: new THREE.Vector3(ox, y, oz),
+        radius: 3.0,
+        used: false,
+        loreText,
+        meshGroup: grp,
+      });
+    }
+  }
+
+  private placeWaygatePortals(): void {
+    const waygates: { id: string; name: string; x: number; z: number }[] = [
+      { id: 'waygate_oakridge', name: 'Oakridge Haven Waygate', x: -7.5, z: 10.5 },
+      { id: 'waygate_meadows', name: 'Aetherwind Crossroads Waygate', x: 5.5, z: -36 },
+      { id: 'waygate_mistwood', name: 'Mistwood Sanctuary Waygate', x: -50, z: -24 },
+      { id: 'waygate_outlaw', name: 'Redrock Stockade Waygate', x: 44, z: -26 },
+      { id: 'waygate_citadel', name: 'Iron Citadel Approach Waygate', x: 0, z: -72 },
+    ];
+
+    const brassMat = new THREE.MeshStandardMaterial({
+      color: 0xd4a338,
+      metalness: 0.85,
+      roughness: 0.25,
+    });
+    const stoneMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      roughness: 0.78,
+    });
+    const portalCoreMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.48,
+      side: THREE.DoubleSide,
+    });
+
+    for (const wg of waygates) {
+      const y = this.getTerrainHeight(wg.x, wg.z);
+      const grp = new THREE.Group();
+      grp.position.set(wg.x, y, wg.z);
+
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.8, 0.28, 16), stoneMat);
+      plinth.position.y = 0.14;
+      plinth.receiveShadow = true;
+
+      const archRing = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.12, 10, 28), brassMat);
+      archRing.position.y = 1.65;
+      archRing.castShadow = true;
+
+      const innerGear = new THREE.Mesh(new THREE.TorusGeometry(1.08, 0.04, 8, 20), brassMat);
+      innerGear.position.y = 1.65;
+      this.animatedGears.push(innerGear);
+
+      const portalDisc = new THREE.Mesh(new THREE.CircleGeometry(1.18, 24), portalCoreMat);
+      portalDisc.position.y = 1.65;
+
+      const topCrystal = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.24, 0),
+        new THREE.MeshBasicMaterial({ color: 0x7dd3fc })
+      );
+      topCrystal.position.y = 3.25;
+      this.beaconCrystals.push(topCrystal);
+
+      grp.add(plinth, archRing, innerGear, portalDisc, topCrystal);
+      this.group.add(grp);
+
+      this.interactables.push({
+        id: wg.id,
+        type: 'waygate',
+        name: wg.name,
+        promptText: `Activate ${wg.name} (Fast Travel & Realm Gate) [E]`,
+        position: new THREE.Vector3(wg.x, y, wg.z),
+        radius: 3.2,
+        meshGroup: grp,
+      });
+    }
+  }
+
+  /**
+   * Dramatic 3D Gyroscopic Astral World-Gate ("Teleport Thingy")!
+   * Built at the Sanctuary Plaza AND the Sovereign Citadel Courtyard so players can walk up
+   * or interact [E] to warp across any unlocked Island / World!
+   */
+  private placeAstralWorldGate(): void {
+    const pal = this.currentIsland.palette;
+    const accentHex = pal.crystalColor;
+
+    const stoneMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      roughness: 0.45,
+      metalness: 0.55,
+    });
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      roughness: 0.18,
+      metalness: 0.92,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.25,
+    });
+    const portalCoreMat = new THREE.MeshStandardMaterial({
+      color: accentHex,
+      emissive: accentHex,
+      emissiveIntensity: 1.45,
+      roughness: 0.08,
+      metalness: 0.2,
+      transparent: true,
+      opacity: 0.86,
+      side: THREE.DoubleSide,
+    });
+    const runeMat = new THREE.MeshBasicMaterial({
+      color: 0xe879f9,
+      transparent: true,
+      opacity: 0.85,
+    });
+
+    const locations = [
+      {
+        id: 'astral_nexus_sanctuary',
+        name: 'Astral Realm Teleporter',
+        x: -9.5,
+        z: 10.5,
+      },
+      {
+        id: 'astral_nexus_citadel',
+        name: 'Sovereign Ascension Gate',
+        x: 11.5,
+        z: -88.5,
+      },
+    ];
+
+    for (const loc of locations) {
+      const y = this.getTerrainHeight(loc.x, loc.z);
+      const gate = new THREE.Group();
+      gate.position.set(loc.x, y, loc.z);
+
+      // Tiered smooth circular dais
+      const step1 = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 3.1, 0.28, 36), stoneMat);
+      step1.position.y = 0.14;
+      step1.receiveShadow = true;
+      const step2 = new THREE.Mesh(new THREE.CylinderGeometry(2.15, 2.4, 0.28, 36), stoneMat);
+      step2.position.y = 0.4;
+      step2.receiveShadow = true;
+      const trimRing = new THREE.Mesh(new THREE.TorusGeometry(2.22, 0.07, 16, 48), goldMat);
+      trimRing.rotation.x = Math.PI / 2;
+      trimRing.position.y = 0.54;
+      gate.add(step1, step2, trimRing);
+
+      // Twin curved obelisk pillars flanking the gyroscope
+      for (const side of [-1.95, 1.95]) {
+        const pillar = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 3.1, 14, 24), stoneMat);
+        pillar.position.set(side, 2.05, 0);
+        pillar.castShadow = true;
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(0.32, 20, 16), goldMat);
+        cap.position.set(side, 3.82, 0);
+        const orb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 18, 14), portalCoreMat);
+        orb.position.set(side, 4.22, 0);
+        this.beaconCrystals.push(orb);
+        gate.add(pillar, cap, orb);
+      }
+
+      // Outer static celestial arch ring
+      const outerArch = new THREE.Mesh(new THREE.TorusGeometry(1.72, 0.11, 20, 56), goldMat);
+      outerArch.position.y = 2.48;
+      gate.add(outerArch);
+
+      // Spinning Gyroscopic Gimbal Ring 1 (Z-spin)
+      const gimbalZ = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.065, 18, 48), goldMat);
+      gimbalZ.position.y = 2.48;
+      for (let r = 0; r < 6; r++) {
+        const ang = (r / 6) * Math.PI * 2;
+        const node = new THREE.Mesh(new THREE.SphereGeometry(0.1, 14, 12), runeMat);
+        node.position.set(Math.cos(ang) * 1.42, Math.sin(ang) * 1.42, 0);
+        gimbalZ.add(node);
+      }
+      this.animatedGears.push(gimbalZ);
+      gate.add(gimbalZ);
+
+      // Spinning Gyroscopic Gimbal Ring 2 (Y-spin)
+      const gimbalY = new THREE.Mesh(new THREE.TorusGeometry(1.16, 0.055, 16, 44), goldMat);
+      gimbalY.position.y = 2.48;
+      this.animatedGimbalY.push(gimbalY);
+      gate.add(gimbalY);
+
+      // Spinning Gyroscopic Gimbal Ring 3 (X-spin)
+      const gimbalX = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.048, 16, 40), runeMat);
+      gimbalX.position.y = 2.48;
+      this.animatedGimbalX.push(gimbalX);
+      gate.add(gimbalX);
+
+      // Swirling Event-Horizon Portal Disc + Singularity Core Sphere
+      const horizon = new THREE.Mesh(new THREE.CircleGeometry(0.86, 40), portalCoreMat);
+      horizon.position.y = 2.48;
+      const coreStar = new THREE.Mesh(
+        new THREE.SphereGeometry(0.28, 24, 20),
+        new THREE.MeshBasicMaterial({ color: 0xffffff })
+      );
+      coreStar.position.y = 2.48;
+      gate.add(horizon, coreStar);
+
+      this.group.add(gate);
+
+      this.interactables.push({
+        id: loc.id,
+        type: 'astral_nexus',
+        name: `${loc.name} (${this.currentIsland.name.split(': ')[0]})`,
+        promptText: `Open ${loc.name} — Warp Between 10 Islands & Waygates [E]`,
+        position: new THREE.Vector3(loc.x, y, loc.z),
+        radius: 3.9,
+        meshGroup: gate,
+      });
+    }
+  }
+
+  private placeColosseumAndSkyTrials(): void {
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.55, metalness: 0.35 });
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      roughness: 0.2,
+      metalness: 0.9,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.3,
+    });
+    const crimsonBannerMat = new THREE.MeshStandardMaterial({
+      color: 0xef4444,
+      emissive: 0x991b1b,
+      emissiveIntensity: 0.55,
+      roughness: 0.4,
+    });
+
+    // 1. Grand Gladiator Colosseum Ring at (24, -8)
+    const cx = 24;
+    const cz = -8;
+    const cy = this.getTerrainHeight(cx, cz);
+    const colosseum = new THREE.Group();
+    colosseum.position.set(cx, cy, cz);
+
+    const arenaFloor = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 7.2, 0.32, 40), stoneMat);
+    arenaFloor.position.y = 0.16;
+    arenaFloor.receiveShadow = true;
+    const goldRim = new THREE.Mesh(new THREE.TorusGeometry(6.85, 0.14, 16, 48), goldMat);
+    goldRim.rotation.x = Math.PI / 2;
+    goldRim.position.y = 0.34;
+    colosseum.add(arenaFloor, goldRim);
+
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
+      if (Math.abs(Math.cos(ang) + 1) < 0.25) continue;
+      const px = Math.cos(ang) * 6.4;
+      const pz = Math.sin(ang) * 6.4;
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 3.6, 20), stoneMat);
+      col.position.set(px, 1.8, pz);
+      col.castShadow = true;
+      const brazier = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 14), crimsonBannerMat);
+      brazier.position.set(px, 3.85, pz);
+      this.beaconCrystals.push(brazier);
+      colosseum.add(col, brazier);
+    }
+
+    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.85, 1.15, 24), stoneMat);
+    pedestal.position.y = 0.65;
+    const floatingTrophy = new THREE.Mesh(new THREE.TorusKnotGeometry(0.34, 0.09, 64, 16), goldMat);
+    floatingTrophy.position.y = 1.95;
+    this.animatedGimbalY.push(floatingTrophy);
+    colosseum.add(pedestal, floatingTrophy);
+    this.group.add(colosseum);
+
+    this.interactables.push({
+      id: `isl_${this.currentIsland.index}_colosseum_gauntlet`,
+      type: 'colosseum_gauntlet',
+      rarity: 'Mythic',
+      name: 'Grand Gladiator Colosseum',
+      promptText: '⚔️ Enter Gladiator Gauntlet (3-Wave Arena Challenge!) [E]',
+      position: new THREE.Vector3(cx, cy, cz),
+      radius: 4.4,
+      meshGroup: colosseum,
+    });
+
+    // 2. Sky-Dash Aether Ring Course Starting Pylon at (-16, -6)
+    const rx = -16;
+    const rz = -6;
+    const ry = this.getTerrainHeight(rx, rz);
+    const trialGate = new THREE.Group();
+    trialGate.position.set(rx, ry, rz);
+
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x2dd4bf, transparent: true, opacity: 0.88 });
+    const startArch = new THREE.Mesh(new THREE.TorusGeometry(1.75, 0.1, 16, 44), ringMat);
+    startArch.position.y = 2.1;
+    const innerSpin = new THREE.Mesh(new THREE.TorusGeometry(1.38, 0.055, 14, 36), goldMat);
+    innerSpin.position.y = 2.1;
+    this.animatedGears.push(innerSpin);
+    trialGate.add(startArch, innerSpin);
+    this.group.add(trialGate);
+
+    this.interactables.push({
+      id: `isl_${this.currentIsland.index}_aether_ring_trial`,
+      type: 'aether_ring_trial',
+      rarity: 'Rare',
+      name: 'Sky-Dash Aether Ring Trial',
+      promptText: '⚡ Start Aether Ring Dash Course (Mount/Dash Speedrun!) [E]',
+      position: new THREE.Vector3(rx, ry, rz),
+      radius: 3.8,
+      meshGroup: trialGate,
+    });
+  }
+
+  /** treats thrown into the moon pond so far (Game keeps this in step; the five pearls on the rim light up one by one) */
+  public moonFed = 0;
+
+  /**
+   * Island III: a spring the frost never took, in the middle of the big ice sheet. By day it is a dark hole with a few koi in it; at
+   * night the moon stands in the water and a pale beam climbs out of it. Five treats thrown in at night bring up the Aether Koi
+   * (Game.feedMoonPond).
+   */
+  private placeMoonPond(): void {
+    const info = LEGENDS.find((l) => l.means === 'pond');
+    if (!info || this.currentIsland.index !== info.island) return;
+    const px = -36;
+    const pz = -38;
+    const y0 = this.getTerrainHeight(px, pz) + 0.14; // the ice sheet's own surface
+    const R = 3.4;
+    const g = new THREE.Group();
+    g.position.set(px, y0, pz);
+    const rnd = ((): (() => number) => {
+      let s = 90211;
+      return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+    })();
+
+    // the water: a deep teal hole by day, moonlight at night
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(R, 56), this.glowMaterial(0x143a52, 0x8ff0ff, 0.5, { transparent: true, opacity: 0.8 }));
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.y = 0.05;
+    g.add(pool);
+    // the moon's own reflection (additive: black by day, so it is simply not there)
+    const moon = new THREE.Mesh(
+      new THREE.CircleGeometry(1.45, 40),
+      this.glowMaterial(0x000000, 0xf2fffb, 1.0, { transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    moon.rotation.x = -Math.PI / 2;
+    moon.position.set(0.4, 0.08, -0.2);
+    g.add(moon);
+    const halo = new THREE.Mesh(
+      new THREE.RingGeometry(1.5, 2.6, 48),
+      this.glowMaterial(0x000000, 0x7fffe0, 0.35, { transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
+    );
+    halo.rotation.x = -Math.PI / 2;
+    halo.position.set(0.4, 0.085, -0.2);
+    g.add(halo);
+
+    // the rim: frost-grey stones with a few ice crystals leaning out of them
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xc7dbe8, roughness: 0.62, flatShading: true });
+    const crystalMat = new THREE.MeshStandardMaterial({ color: 0xb8f0ff, emissive: 0x4fc4e8, emissiveIntensity: 0.55, roughness: 0.15, metalness: 0.2, flatShading: true });
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2 + rnd() * 0.1;
+      const st = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42 + rnd() * 0.22, 0), stoneMat);
+      st.position.set(Math.cos(a) * (R + 0.2), 0.06 + rnd() * 0.12, Math.sin(a) * (R + 0.2));
+      st.scale.set(1.15, 0.62 + rnd() * 0.3, 0.9);
+      st.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3);
+      st.castShadow = true;
+      g.add(st);
+      if (i % 3 === 0) {
+        const cr = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.9 + rnd() * 0.9, 5), crystalMat);
+        cr.position.set(Math.cos(a) * (R + 0.55), 0.45, Math.sin(a) * (R + 0.55));
+        cr.rotation.set(Math.sin(a) * 0.45, 0, -Math.cos(a) * 0.45);
+        cr.castShadow = true;
+        g.add(cr);
+      }
+    }
+
+    // lily pads and three lotus lamps
+    const padMat = new THREE.MeshStandardMaterial({ color: 0x3c7f6e, roughness: 0.7, side: THREE.DoubleSide });
+    for (let i = 0; i < 8; i++) {
+      const a = rnd() * 6.28;
+      const rr = 1.9 + rnd() * 1.1;
+      const pad = new THREE.Mesh(new THREE.CircleGeometry(0.3 + rnd() * 0.14, 9), padMat);
+      pad.rotation.x = -Math.PI / 2;
+      pad.position.set(Math.cos(a) * rr, 0.095, Math.sin(a) * rr);
+      g.add(pad);
+    }
+    const budMat = this.glowMaterial(0xe8c4d8, 0xfff0ff, 1.1);
+    for (let i = 0; i < 3; i++) {
+      const a = 0.8 + i * 2.1;
+      const bud = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), budMat);
+      bud.scale.y = 1.3;
+      bud.position.set(Math.cos(a) * 2.35, 0.2, Math.sin(a) * 2.35);
+      g.add(bud);
+    }
+
+    // five moon pearls round the rim: they light up as the pond is fed
+    const pearls: THREE.Mesh[] = [];
+    for (let i = 0; i < 5; i++) {
+      const a = -Math.PI / 2 + ((i - 2) * Math.PI * 0.26);
+      const pm = new THREE.MeshBasicMaterial({ color: 0x2a4a5a, toneMapped: false });
+      const pearl = new THREE.Mesh(new THREE.SphereGeometry(0.2, 14, 10), pm);
+      pearl.position.set(Math.cos(a) * (R + 1.05), 0.55, Math.sin(a) * (R + 1.05));
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, 0.5, 6), stoneMat);
+      post.position.set(pearl.position.x, 0.25, pearl.position.z);
+      g.add(post, pearl);
+      pearls.push(pearl);
+    }
+
+    // the moonbeam: a hollow cone, bright at the water and gone at the top (additive, so invisible by day)
+    const beamGeo = new THREE.CylinderGeometry(1.1, 2.0, 22, 28, 1, true);
+    const bc = new Float32Array(beamGeo.attributes.position.count * 3);
+    for (let i = 0; i < beamGeo.attributes.position.count; i++) {
+      const top = beamGeo.attributes.position.getY(i) > 0;
+      const v = top ? 0 : 1;
+      bc[i * 3] = v;
+      bc[i * 3 + 1] = v;
+      bc[i * 3 + 2] = v;
+    }
+    beamGeo.setAttribute('color', new THREE.BufferAttribute(bc, 3));
+    const beam = new THREE.Mesh(
+      beamGeo,
+      this.glowMaterial(0x000000, 0xa8fff0, 0.32, { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, vertexColors: true })
+    );
+    beam.position.y = 11;
+    g.add(beam);
+
+    // koi: three small ones swim under the surface, round and round
+    const fish: { m: THREE.Group; tail: THREE.Object3D; r: number; sp: number; ph: number }[] = [];
+    const koiCols: [number, number][] = [[0xff7a2f, 0xffffff], [0xfff3e6, 0xff7a2f], [0xffc24a, 0xfff3e6]];
+    for (let i = 0; i < 3; i++) {
+      const [c1, c2] = koiCols[i];
+      const k = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 8), new THREE.MeshStandardMaterial({ color: c1, roughness: 0.5 }));
+      body.scale.set(1.0, 0.24, 0.36);
+      const patch = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 6), new THREE.MeshStandardMaterial({ color: c2, roughness: 0.5 }));
+      patch.scale.set(0.5, 0.26, 0.37);
+      patch.position.set(-0.12, 0.012, 0);
+      const tail = new THREE.Group();
+      const tcone = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.5, 5), new THREE.MeshStandardMaterial({ color: c1, roughness: 0.5, transparent: true, opacity: 0.9 }));
+      tcone.rotation.z = Math.PI / 2;
+      tcone.scale.set(1, 1, 0.22);
+      tcone.position.x = -0.28;
+      tail.add(tcone);
+      tail.position.x = -0.45;
+      k.add(body, patch, tail);
+      k.position.y = 0.025;
+      g.add(k);
+      fish.push({ m: k, tail, r: 1.0 + i * 0.72, sp: (0.34 + i * 0.1) * (i % 2 ? -1 : 1), ph: i * 2.1 });
+    }
+    this.group.add(g);
+
+    // a lamp for the night: the pool lights the snow round it
+    this.addNightLight(px, y0 + 1.8, pz, 0x9ff3ff, 1.5, 17, 'lamp');
+
+    this.interactables.push({
+      id: `isl_${info.island}_moon_pond`,
+      type: 'moon_pond',
+      rarity: 'Legendary',
+      name: 'Moon Pond',
+      promptText: 'Feed the Moon Pond [E]',
+      position: new THREE.Vector3(px, y0, pz),
+      radius: R + 2.4,
+      meshGroup: g,
+    });
+
+    const bright = new THREE.Color(0xdffff8);
+    const dim = new THREE.Color(0x2a4a5a);
+    this.biomeAnimators.push((t) => {
+      const night = this.nightU.value as number;
+      for (const f of fish) {
+        const a = t * f.sp + f.ph;
+        const wob = 1 + 0.12 * Math.sin(t * 0.7 + f.ph);
+        f.m.position.x = Math.cos(a) * f.r * wob;
+        f.m.position.z = Math.sin(a) * f.r * wob;
+        // heading = the tangent
+        f.m.rotation.y = -a - Math.PI / 2 + (f.sp > 0 ? 0 : Math.PI);
+        f.tail.rotation.y = Math.sin(t * 7 + f.ph) * 0.5;
+      }
+      for (let i = 0; i < pearls.length; i++) {
+        const on = i < this.moonFed;
+        const m = pearls[i].material as THREE.MeshBasicMaterial;
+        m.color.copy(on ? bright : dim).multiplyScalar(on ? 1.5 + 0.35 * Math.sin(t * 3 + i) : 1);
+        pearls[i].scale.setScalar(on ? 1.15 + 0.1 * Math.sin(t * 3 + i) : 1);
+      }
+      beam.scale.set(1 + 0.04 * Math.sin(t * 1.3), 1, 1 + 0.04 * Math.sin(t * 1.3 + 1));
+      moon.scale.setScalar(1 + 0.03 * Math.sin(t * 1.7) + 0.05 * night);
+    });
+  }
+
+  private buildClockworkSkyshipsAndMotes(): void {
+    const idx = this.currentIsland.index;
+    const AIR: ({ hull: number; balloon: number; brass: number; glow: number } | null)[] = [
+      { hull: 0x5c3d28, balloon: 0xd6cfc2, brass: 0xd4a338, glow: 0x38bdf8 },
+      { hull: 0x7a5a34, balloon: 0xe9d7a8, brass: 0xe0b050, glow: 0xffb347 },
+      { hull: 0x4a4a58, balloon: 0xe8f0f8, brass: 0xb8c6d4, glow: 0x7ad4ff },
+      { hull: 0x2a2224, balloon: 0x6a2a24, brass: 0xc99e32, glow: 0xff6a1a },
+      { hull: 0x3a4a30, balloon: 0x9cc27a, brass: 0xc9b060, glow: 0x9dff9a },
+      { hull: 0x3a2f5a, balloon: 0xb48cff, brass: 0xe0b8ff, glow: 0xe879f9 },
+      { hull: 0x6a2a24, balloon: 0xf5ecdc, brass: 0xd9a82a, glow: 0xffe0a0 },
+      null,
+      { hull: 0xe2d9c4, balloon: 0xfaf6ec, brass: 0xe3b73a, glow: 0xffd23a },
+      { hull: 0x1b1630, balloon: 0x2a2450, brass: 0x22d3ee, glow: 0x22d3ee },
+    ];
+    const MOTE: [number, number][] = [
+      [0x38bdf8, 0xfbbf24],
+      [0xffb347, 0xfbbf24],
+      [0xbfe8ff, 0xffffff],
+      [0xff6a1a, 0xfbbf24],
+      [0x9dff9a, 0xe879f9],
+      [0xe879f9, 0x7dd3fc],
+      [0xffb8d0, 0xffffff],
+      [0x9ff0ff, 0xffffff],
+      [0xffd23a, 0xfff1b0],
+      [0x22d3ee, 0xe879f9],
+    ];
+    const air = AIR[Math.min(AIR.length - 1, idx)];
+    // 1. Two majestic Clockwork Brass Airships cruising across the frontier sky!
+    const hullMat = new THREE.MeshStandardMaterial({
+      color: air?.hull ?? 0x5c3d28,
+      roughness: 0.65,
+      metalness: 0.2,
+    });
+    const balloonMat = new THREE.MeshStandardMaterial({
+      color: air?.balloon ?? 0xd6cfc2,
+      roughness: 0.72,
+    });
+    const brassMat = new THREE.MeshStandardMaterial({
+      color: air?.brass ?? 0xd4a338,
+      metalness: 0.85,
+      roughness: 0.25,
+    });
+    const engineGlowMat = new THREE.MeshBasicMaterial({ color: air?.glow ?? 0x38bdf8 });
+
+    const configs = air
+      ? [
+          { radius: 52, speed: 0.085, angle: 0.4, alt: 27, cx: 0, cz: -32 },
+          { radius: 38, speed: -0.11, angle: 3.1, alt: 32, cx: -12, cz: -68 },
+        ]
+      : [];
+
+    for (const cfg of configs) {
+      const ship = new THREE.Group();
+
+      // Envelope dirigible balloon
+      const balloon = new THREE.Mesh(new THREE.SphereGeometry(2.6, 16, 12), balloonMat);
+      balloon.scale.set(1.0, 0.92, 2.55);
+      balloon.position.y = 2.6;
+
+      // Brass harness bands
+      for (const zOff of [-2.2, 0, 2.2]) {
+        const band = new THREE.Mesh(new THREE.TorusGeometry(2.42, 0.08, 8, 20), brassMat);
+        band.position.set(0, 2.6, zOff);
+        ship.add(band);
+      }
+
+      // Wooden gondola deck
+      const gondola = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.85, 4.4), hullMat);
+      gondola.position.y = -0.25;
+
+      // Twin Aether Turbine Thrusters + Spinning Propellers
+      for (const side of [-1.15, 1.15]) {
+        const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 1.2, 10), brassMat);
+        pod.rotation.x = Math.PI / 2;
+        pod.position.set(side, 0.2, -1.8);
+        const core = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), engineGlowMat);
+        core.position.set(side, 0.2, -2.45);
+
+        const prop = new THREE.Group();
+        prop.position.set(side, 0.2, -2.55);
+        const blade1 = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.12, 0.04), brassMat);
+        const blade2 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.1, 0.04), brassMat);
+        prop.add(blade1, blade2);
+        this.animatedGears.push(prop);
+
+        ship.add(pod, core, prop);
+      }
+
+      ship.add(balloon, gondola);
+      this.group.add(ship);
+      this.skyAirships.push({
+        group: ship,
+        radius: cfg.radius,
+        speed: cfg.speed,
+        angle: cfg.angle,
+        alt: cfg.alt,
+        center: new THREE.Vector2(cfg.cx, cfg.cz),
+      });
+    }
+
+    // 2. Floating Golden-Cyan Aether Fireflies / Atmospheric Motes across the Frontier
+    const count = 220;
+    const positions = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3);
+    const cCyan = new THREE.Color(MOTE[Math.min(MOTE.length - 1, idx)][0]);
+    const cGold = new THREE.Color(MOTE[Math.min(MOTE.length - 1, idx)][1]);
+
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = (Math.random() - 0.5) * 190;
+      positions[i * 3 + 1] = 0.8 + Math.random() * 6.5;
+      positions[i * 3 + 2] = 24 - Math.random() * 140;
+
+      const col = i % 3 === 0 ? cCyan : cGold;
+      colors[i * 3] = col.r;
+      colors[i * 3 + 1] = col.g;
+      colors[i * 3 + 2] = col.b;
+    }
+
+    const moteGeo = new THREE.BufferGeometry();
+    moteGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    moteGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+    const moteMat = new THREE.PointsMaterial({
+      size: 0.26,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.78,
+    });
+
+    this.motePositions = positions;
+    this.ambientMotes = new THREE.Points(moteGeo, moteMat);
+    this.group.add(this.ambientMotes);
+  }
+
+  /**
+   * Triggers smooth multi-stage 3D interaction animations on world objects!
+   * - Chests: Padlock pops & spins off -> Hinged barrel-vaulted lid swings back with elastic bounce -> Inner Relic Orb levitates & spins!
+   * - Crates & Crystal Veins: Violent wobble shake -> dramatic shatter scale-down!
+   * - Herbs: Gentle bounce & pluck!
+   * - Shrines / Obelisks / Waygates: Harmonic levitation & ring pulse!
+   */
+  public playInteractableAnimation(obj: InteractableObject): void {
+    if (obj.type === 'chest') {
+      const beacon = obj.meshGroup.getObjectByName('chest_beacon');
+      if (beacon) beacon.visible = false;
+      const gem = obj.meshGroup.getObjectByName('chest_gem');
+      if (gem) gem.visible = false;
+      this.activeInteractAnims.push({ kind: 'chest', obj, elapsed: 0, duration: 0.95 });
+    } else if (obj.type === 'crate' || obj.type === 'aether_vein') {
+      this.activeInteractAnims.push({ kind: 'shatter', obj, elapsed: 0, duration: 0.52 });
+    } else if (obj.type === 'herb_patch') {
+      this.activeInteractAnims.push({ kind: 'forage', obj, elapsed: 0, duration: 0.42 });
+    } else {
+      this.activeInteractAnims.push({ kind: 'pulse', obj, elapsed: 0, duration: 0.65 });
+    }
+  }
+
+  /** the townsfolk watch a monster at `pos` (null: no threat any more) */
+  public setNpcThreat(pos: THREE.Vector3 | null): void {
+    for (const n of this.npcs) n.threat = pos;
+  }
+
+  /** the monster is dead: everybody cheers */
+  public cheerNpcs(): void {
+    for (const n of this.npcs) {
+      n.cheer();
+      n.shout(Math.random() < 0.5 ? 'Hooray!' : 'Saved!', 3.4);
+    }
+  }
+
+  /** the few citizens nearest to `near` cry out */
+  public npcShout(near: THREE.Vector3, line: string, count = 2): void {
+    const lines = [line, 'Help us!', 'Hero, please!', 'Run!'];
+    const list = this.npcs
+      .map((n) => ({ n, d: Math.hypot(n.root.position.x - near.x, n.root.position.z - near.z) }))
+      .filter((o) => o.d < 40)
+      .sort((a, b) => a.d - b.d)
+      .slice(0, count);
+    list.forEach((o, i) => o.n.shout(i === 0 ? line : lines[1 + Math.floor(Math.random() * 3)], 2.6));
+  }
+
+  public update(dt: number, playerPos?: THREE.Vector3): void {
+    const npcT = performance.now() * 0.001;
+    this.timeU.value = npcT;
+    for (const n of this.npcs) n.update(dt, playerPos, npcT);
+    for (const a of this.biomeAnimators) a(npcT, dt, playerPos);
+    // Wind sway & interactive player rustle on bushes, ferns & glowing mushroom clusters!
+    const windTime = performance.now() * 0.0022;
+    for (let i = 0; i < this.foliageBushes.length; i++) {
+      const b = this.foliageBushes[i];
+      if (playerPos) {
+        const dx = playerPos.x - b.x;
+        const dz = playerPos.z - b.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < 2.5) {
+          b.rustle = Math.min(1.0, b.rustle + dt * 6.5);
+        } else if (b.rustle > 0) {
+          b.rustle = Math.max(0, b.rustle - dt * 2.4);
+        }
+      }
+      const breeze = Math.sin(windTime + b.phase) * 0.035;
+      const shake = b.rustle > 0.01 ? Math.sin(windTime * 9 + b.phase) * 0.24 * b.rustle : 0;
+      b.group.rotation.z = breeze + shake;
+      b.group.rotation.x = breeze * 0.6 - shake * 0.5;
+    }
+
+    // Advance active 3D World Interaction Animations!
+    for (let i = this.activeInteractAnims.length - 1; i >= 0; i--) {
+      const anim = this.activeInteractAnims[i];
+      anim.elapsed += dt;
+      const u = Math.min(1, anim.elapsed / anim.duration);
+
+      if (anim.kind === 'chest') {
+        const lid = anim.obj.meshGroup.getObjectByName('chest_lid');
+        const lock = anim.obj.meshGroup.getObjectByName('chest_lock');
+        const innerOrb = anim.obj.meshGroup.getObjectByName('chest_inner_orb');
+
+        // Phase 1 (0..0.22): Chest trembles & padlock pops upward!
+        if (u < 0.22) {
+          const p = u / 0.22;
+          anim.obj.meshGroup.rotation.z = Math.sin(p * Math.PI * 6) * 0.06;
+          if (lock) {
+            lock.position.y = -0.02 + p * 0.45;
+            lock.position.z = 0.81 + p * 0.35;
+            lock.rotation.x = p * 4.5;
+          }
+        } else {
+          anim.obj.meshGroup.rotation.z = 0;
+          if (lock) lock.visible = false;
+          // Phase 2 (0.22..1.0): Elastic back-out swing of the hinged barrel-vaulted lid + Rising Relic Orb!
+          const t = (u - 0.22) / 0.78;
+          const backOut = 1 + 1.8 * Math.pow(t - 1, 3) + 0.8 * Math.pow(t - 1, 2);
+          if (lid) {
+            lid.rotation.x = -1.95 * backOut;
+          }
+          if (innerOrb) {
+            innerOrb.position.y = 0.65 + Math.sin(t * Math.PI * 0.85) * 0.95;
+            innerOrb.rotation.y += dt * 7.5;
+            innerOrb.scale.setScalar(1 + Math.sin(t * Math.PI) * 0.45);
+          }
+        }
+      } else if (anim.kind === 'shatter') {
+        if (u < 0.45) {
+          const shake = Math.sin(u * Math.PI * 10) * 0.16;
+          anim.obj.meshGroup.rotation.z = shake;
+          anim.obj.meshGroup.scale.setScalar(1 + u * 0.25);
+        } else {
+          const collapse = 1 - (u - 0.45) / 0.55;
+          anim.obj.meshGroup.rotation.z = 0;
+          const s = Math.max(0.18, collapse);
+          anim.obj.meshGroup.scale.set(s, Math.max(0.1, s * 0.6), s);
+        }
+      } else if (anim.kind === 'forage') {
+        const pop = u < 0.35 ? 1 + (u / 0.35) * 0.3 : Math.max(0.15, 1.3 * (1 - (u - 0.35) / 0.65));
+        anim.obj.meshGroup.scale.setScalar(pop);
+        anim.obj.meshGroup.rotation.y += dt * 6;
+      } else if (anim.kind === 'pulse') {
+        const wave = 1 + Math.sin(u * Math.PI) * 0.14;
+        anim.obj.meshGroup.scale.setScalar(wave);
+      }
+
+      if (u >= 1) {
+        if (anim.kind === 'pulse') anim.obj.meshGroup.scale.setScalar(1);
+        this.activeInteractAnims.splice(i, 1);
+      }
+    }
+
+    for (const g of this.animatedGears) {
+      g.rotation.z += dt * 1.15;
+    }
+    for (const gy of this.animatedGimbalY) {
+      gy.rotation.y += dt * 1.65;
+      gy.rotation.z += dt * 0.45;
+    }
+    for (const gx of this.animatedGimbalX) {
+      gx.rotation.x += dt * 2.1;
+      gx.rotation.y -= dt * 0.8;
+    }
+    const t = performance.now() * 0.0025;
+    for (const c of this.beaconCrystals) {
+      c.rotation.y += dt * 1.4;
+      c.position.y += Math.sin(t) * 0.0025;
+    }
+
+    // Cruise skyships along circular patrol routes
+    for (const ship of this.skyAirships) {
+      ship.angle += ship.speed * dt;
+      const sx = ship.center.x + Math.cos(ship.angle) * ship.radius;
+      const sz = ship.center.y + Math.sin(ship.angle) * ship.radius;
+      const sy = ship.alt + Math.sin(ship.angle * 3) * 0.85;
+      ship.group.position.set(sx, sy, sz);
+      // Point nose along tangent direction!
+      const tangentX = -Math.sin(ship.angle) * Math.sign(ship.speed);
+      const tangentZ = Math.cos(ship.angle) * Math.sign(ship.speed);
+      ship.group.rotation.y = Math.atan2(tangentX, tangentZ);
+    }
+
+    this.smoke?.update(dt);
+
+    // Gently drift Aether firefly motes
+    if (this.ambientMotes && this.motePositions) {
+      const arr = this.motePositions;
+      for (let i = 0; i < arr.length; i += 3) {
+        arr[i + 1] += Math.sin(t + i) * 0.008;
+      }
+      this.ambientMotes.geometry.attributes.position.needsUpdate = true;
+    }
+  }
+
+  /** dry, gentle ground a patrol can walk on (places the extra roamers behind the village) */
+  public isRoamable(x: number, z: number): boolean {
+    const h = this.getTerrainHeight(x, z);
+    const wl = this.terrain.waterLevel;
+    if (wl !== null && h < wl + 0.15) return false;
+    for (const l of this.terrain.lakes) if (Math.hypot(x - l.x, z - l.z) < l.r + 1.5) return false;
+    const dx = this.getTerrainHeight(x + 1.5, z) - this.getTerrainHeight(x - 1.5, z);
+    const dz = this.getTerrainHeight(x, z + 1.5) - this.getTerrainHeight(x, z - 1.5);
+    return Math.hypot(dx, dz) / 3 <= 0.6;
+  }
+
+  public resolveHorizontalCollision(pos: THREE.Vector3, radius: number): void {
+    for (const obs of this.obstacles) {
+      const closestX = Math.max(obs.minX, Math.min(pos.x, obs.maxX));
+      const closestZ = Math.max(obs.minZ, Math.min(pos.z, obs.maxZ));
+      const dx = pos.x - closestX;
+      const dz = pos.z - closestZ;
+      const distSq = dx * dx + dz * dz;
+
+      if (distSq < radius * radius) {
+        const dist = Math.sqrt(distSq) || 0.0001;
+        const overlap = radius - dist;
+        pos.x += (dx / dist) * overlap;
+        pos.z += (dz / dist) * overlap;
+      }
+    }
+  }
+}

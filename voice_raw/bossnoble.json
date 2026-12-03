@@ -1,0 +1,122 @@
+[
+ {
+  "key": "b0:intro0",
+  "text": "The Foundry Cog-Key hangs at my belt. Come and take it.",
+  "sent": 2
+ },
+ {
+  "key": "b0:intro1",
+  "text": "Your trial begins, duelist. The Inquisitor does not lose.",
+  "sent": 2
+ },
+ {
+  "key": "b0:p2",
+  "text": "Core venting! Witness the Clockwork Overdrive!",
+  "sent": 2
+ },
+ {
+  "key": "b0:taunt",
+  "text": "Every gear in this citadel obeys me. So does the key.",
+  "sent": 2
+ },
+ {
+  "key": "b0:hurt",
+  "text": "A scratch. The gears keep turning.",
+  "sent": 2
+ },
+ {
+  "key": "b0:defeat",
+  "text": "Take the key. Open the seal. See what the Foundry fed.",
+  "sent": 3
+ },
+ {
+  "key": "b4:intro0",
+  "text": "Ah, a specimen! The Spore-Vial Key is not for sale.",
+  "sent": 2
+ },
+ {
+  "key": "b4:intro1",
+  "text": "Life and venom, in perfect measure. Join the experiment!",
+  "sent": 2
+ },
+ {
+  "key": "b4:p2",
+  "text": "Chimera symbiosis! Nature, perfected!",
+  "sent": 2
+ },
+ {
+  "key": "b4:taunt",
+  "text": "Another dose, another delight. Do hold still!",
+  "sent": 2
+ },
+ {
+  "key": "b4:hurt",
+  "text": "You spill my vials? Unforgivable!",
+  "sent": 2
+ },
+ {
+  "key": "b4:defeat",
+  "text": "The formula fails... the Vial is yours. Mind the spores.",
+  "sent": 2
+ },
+ {
+  "key": "b6:intro0",
+  "text": "A thousand blades fell here. Show me yours.",
+  "sent": 2
+ },
+ {
+  "key": "b6:intro1",
+  "text": "The Blossom-Bone Key. One cut decides who keeps it.",
+  "sent": 2
+ },
+ {
+  "key": "b6:p2",
+  "text": "Heaven-splitting iaido! One stroke, one ending!",
+  "sent": 2
+ },
+ {
+  "key": "b6:taunt",
+  "text": "Your blade hesitates. Mine has forgotten how.",
+  "sent": 2
+ },
+ {
+  "key": "b6:hurt",
+  "text": "Good. A real cut. At last.",
+  "sent": 3
+ },
+ {
+  "key": "b6:defeat",
+  "text": "A fine duel. The key is yours. Honour it.",
+  "sent": 3
+ },
+ {
+  "key": "b8:intro0",
+  "text": "Stand tall, mortal. The Seraph Sun-Key is not given.",
+  "sent": 2
+ },
+ {
+  "key": "b8:intro1",
+  "text": "I have judged a thousand challengers. Be worthy.",
+  "sent": 2
+ },
+ {
+  "key": "b8:p2",
+  "text": "Radiant apotheosis! Burn bright as a newborn star!",
+  "sent": 2
+ },
+ {
+  "key": "b8:taunt",
+  "text": "Only the worthy hold the Sun-Key. Prove yourself!",
+  "sent": 2
+ },
+ {
+  "key": "b8:hurt",
+  "text": "You wound the light. Impressive.",
+  "sent": 2
+ },
+ {
+  "key": "b8:defeat",
+  "text": "You are worthy. Take the Sun-Key, and ascend.",
+  "sent": 2
+ }
+]

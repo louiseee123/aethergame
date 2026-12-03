@@ -1,0 +1,262 @@
+[
+ {
+  "key": "foe:m:notice:0",
+  "text": "Hm? Who is there?",
+  "sent": 2
+ },
+ {
+  "key": "foe:m:notice:1",
+  "text": "Did you hear that?",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:notice:2",
+  "text": "Something is moving.",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:notice:3",
+  "text": "Hold on. What is that?",
+  "sent": 2
+ },
+ {
+  "key": "foe:m:spot:0",
+  "text": "Hey! You there!",
+  "sent": 2
+ },
+ {
+  "key": "foe:m:spot:1",
+  "text": "Stop right there!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:spot:2",
+  "text": "Intruder! Over here!",
+  "sent": 2
+ },
+ {
+  "key": "foe:m:spot:3",
+  "text": "There he is!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:spot:4",
+  "text": "Found you!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:engage:0",
+  "text": "Let us see what you have got.",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:engage:1",
+  "text": "You picked the wrong road.",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:engage:2",
+  "text": "Come on, then!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:engage:3",
+  "text": "Draw your weapon!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:engage:4",
+  "text": "Time for a proper duel.",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:atk:0",
+  "text": "Hyah!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:atk:1",
+  "text": "Take this!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:atk:2",
+  "text": "Here I come!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:atk:3",
+  "text": "Got you now!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:atk:4",
+  "text": "Stand still!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:atk:5",
+  "text": "On your guard!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:heavy:0",
+  "text": "Feel this one!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:heavy:1",
+  "text": "Brace yourself!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:heavy:2",
+  "text": "Here comes a big one!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:hurt:0",
+  "text": "Ugh!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:hurt:1",
+  "text": "Argh, that stung!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:hurt:2",
+  "text": "Not bad.",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:hurt:3",
+  "text": "Ow!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:hurt:4",
+  "text": "Is that all?",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:hurt:5",
+  "text": "That one landed.",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:crit:0",
+  "text": "Aaargh!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:crit:1",
+  "text": "That one hurt!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:crit:2",
+  "text": "Ahh, that stung!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:dodge:0",
+  "text": "Too slow!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:dodge:1",
+  "text": "Missed me!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:dodge:2",
+  "text": "Ha! Nice try.",
+  "sent": 2
+ },
+ {
+  "key": "foe:m:dodge:3",
+  "text": "Not this time!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:parried:0",
+  "text": "What? Impossible!",
+  "sent": 2
+ },
+ {
+  "key": "foe:m:parried:1",
+  "text": "Hrk! You blocked it!",
+  "sent": 2
+ },
+ {
+  "key": "foe:m:parried:2",
+  "text": "Clever. Very clever.",
+  "sent": 2
+ },
+ {
+  "key": "foe:m:low:0",
+  "text": "I am not done yet!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:low:1",
+  "text": "Still standing!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:low:2",
+  "text": "Just a scratch!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:low:3",
+  "text": "I can still fight!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:heal:0",
+  "text": "Hold on, I need a moment.",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:heal:1",
+  "text": "That is better.",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:win:0",
+  "text": "That is that.",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:win:1",
+  "text": "Better luck next time.",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:die:0",
+  "text": "No... not like this...",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:die:1",
+  "text": "I yield...",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:die:2",
+  "text": "You... win this one...",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:die:3",
+  "text": "I surrender...",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:die:4",
+  "text": "It is over...",
+  "sent": 1
+ }
+]

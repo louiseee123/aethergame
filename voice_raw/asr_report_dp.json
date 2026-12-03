@@ -1,0 +1,1610 @@
+[
+ [
+  0.6666666666666666,
+  "hero/000.mp3",
+  "Hah!",
+  "Huh?"
+ ],
+ [
+  0.75,
+  "hero/001.mp3",
+  "Yaah!",
+  "Yeah."
+ ],
+ [
+  1.0,
+  "hero/002.mp3",
+  "Take this!",
+  "Take this!"
+ ],
+ [
+  1.0,
+  "hero/003.mp3",
+  "Here I come!",
+  "Here I come!"
+ ],
+ [
+  0.6666666666666666,
+  "hero/004.mp3",
+  "Hyaah!",
+  "Yeah."
+ ],
+ [
+  1.0,
+  "hero/005.mp3",
+  "Feel the iron!",
+  "Feel the iron."
+ ],
+ [
+  1.0,
+  "hero/006.mp3",
+  "Break!",
+  "Break!"
+ ],
+ [
+  1.0,
+  "hero/007.mp3",
+  "This ends now!",
+  "This ends now."
+ ],
+ [
+  1.0,
+  "hero/008.mp3",
+  "Right through!",
+  "Right through."
+ ],
+ [
+  1.0,
+  "hero/009.mp3",
+  "Found the gap!",
+  "Found the gap."
+ ],
+ [
+  0.4,
+  "hero/010.mp3",
+  "Ugh!",
+  "Ah."
+ ],
+ [
+  1.0,
+  "hero/011.mp3",
+  "Not bad.",
+  "Not bad."
+ ],
+ [
+  0.8679245283018868,
+  "hero/012.mp3",
+  "Argh! Is that all you have?",
+  "Are you? Is that all you have?"
+ ],
+ [
+  1.0,
+  "hero/013.mp3",
+  "Too slow!",
+  "Too slow!"
+ ],
+ [
+  1.0,
+  "hero/014.mp3",
+  "Nice try.",
+  "Nice try."
+ ],
+ [
+  1.0,
+  "hero/015.mp3",
+  "I see you!",
+  "I see you!"
+ ],
+ [
+  1.0,
+  "hero/016.mp3",
+  "Not today!",
+  "Not today."
+ ],
+ [
+  1.0,
+  "hero/017.mp3",
+  "Got it!",
+  "Got it."
+ ],
+ [
+  1.0,
+  "hero/018.mp3",
+  "Your guard is gone!",
+  "Your guard is gone."
+ ],
+ [
+  0.9411764705882353,
+  "hero/019.mp3",
+  "Another fight won.",
+  "Another fight one."
+ ],
+ [
+  1.0,
+  "hero/020.mp3",
+  "It is over. Rest easy.",
+  "It is over.  Rest easy."
+ ],
+ [
+  1.0,
+  "hero/021.mp3",
+  "One step closer.",
+  "One step closer."
+ ],
+ [
+  1.0,
+  "hero/022.mp3",
+  "I am not done yet!",
+  "I am not done yet."
+ ],
+ [
+  1.0,
+  "hero/023.mp3",
+  "Still standing!",
+  "Still standing."
+ ],
+ [
+  0.72,
+  "hero/024.mp3",
+  "Aether, answer me!",
+  "Answer me."
+ ],
+ [
+  1.0,
+  "hero/025.mp3",
+  "Overdrive!",
+  "Overdrive."
+ ],
+ [
+  0.9777777777777777,
+  "hero/026.mp3",
+  "Together! Moonfang Rush!",
+  "Together, Moon Fang Rush."
+ ],
+ [
+  1.0,
+  "hero/027.mp3",
+  "Together! Skyfall Volley!",
+  "Together, Skyfall Volley."
+ ],
+ [
+  1.0,
+  "hero/028.mp3",
+  "Together! Cinder Fury!",
+  "Together, Cinder Fury."
+ ],
+ [
+  1.0,
+  "hero/029.mp3",
+  "Together! Earthbreaker!",
+  "Together Earthbreaker!"
+ ],
+ [
+  1.0,
+  "hero/030.mp3",
+  "Together! Aether Stampede!",
+  "Together, Aether Stampede."
+ ],
+ [
+  1.0,
+  "hero/031.mp3",
+  "By the Sovereign's key... open!",
+  "by the sovereigns key.  Open!"
+ ],
+ [
+  1.0,
+  "hero/032.mp3",
+  "Now that is treasure.",
+  "Now that is treasure."
+ ],
+ [
+  1.0,
+  "hero/033.mp3",
+  "Easy now, friend.",
+  "Easy now friend."
+ ],
+ [
+  1.0,
+  "hero/034.mp3",
+  "Onward!",
+  "Onward."
+ ],
+ [
+  1.0,
+  "hero/035.mp3",
+  "That helps.",
+  "That helps."
+ ],
+ [
+  0.9873417721518988,
+  "npc/beastmaster/000.mp3",
+  "Even the beasts hide from Gearbark. Help!",
+  "Even the beasts hide from gear bark.  Help!"
+ ],
+ [
+  0.9130434782608695,
+  "npc/beastmaster/001.mp3",
+  "Snare it weak, not angry.",
+  "Snare at week, not angry."
+ ],
+ [
+  1.0,
+  "npc/beastmaster/002.mp3",
+  "Ride a wolf and outrun any bandit.",
+  "Ride a wolf and outrun any bandit."
+ ],
+ [
+  0.9195402298850575,
+  "npc/beastmaster/003.mp3",
+  "Kaelen. Beasts are friends you haven't met yet.",
+  "Katelyn.  Beast or friends you haven't met yet."
+ ],
+ [
+  1.0,
+  "npc/beastmaster/004.mp3",
+  "Take two Silver Orbs. Tame a wolf or hawk outside town.",
+  "Take two silver orbs.  Tame a wolf or hawk outside town."
+ ],
+ [
+  0.9846153846153847,
+  "npc/beastmaster/005.mp3",
+  "Press B any time to see your pack.",
+  "Press B anytime to see your pack."
+ ],
+ [
+  1.0,
+  "npc/beastmaster/006.mp3",
+  "Even the beasts hide from Queen. Help!",
+  "Even the beasts hide from queen. Help!"
+ ],
+ [
+  0.9210526315789473,
+  "npc/beastmaster/007.mp3",
+  "Dune lizards bite hard. Tame them young.",
+  "Soon, Lizard's bite hard.  Tame them young."
+ ],
+ [
+  0.9859154929577465,
+  "npc/beastmaster/008.mp3",
+  "A mount beats boots in all this sand.",
+  "amount beats boots in all this sand."
+ ],
+ [
+  1.0,
+  "npc/beastmaster/009.mp3",
+  "My camels spit at strangers. Don't take it personally.",
+  "My camels spit at strangers. Don't take it personally."
+ ],
+ [
+  0.8641975308641975,
+  "npc/beastmaster/010.mp3",
+  "Even the beasts hide from Hrimgrav. Help!",
+  "even the beast's height from her mgram.  Help!"
+ ],
+ [
+  1.0,
+  "npc/beastmaster/011.mp3",
+  "Snow wolves track by heartbeat.",
+  "Snow wolves track by heartbeat."
+ ],
+ [
+  0.875,
+  "npc/beastmaster/012.mp3",
+  "Ice bears sleep light. Walk softly.",
+  "I spare sleep light.  Walk softly."
+ ],
+ [
+  1.0,
+  "npc/beastmaster/013.mp3",
+  "My hounds like you. That is rare.",
+  "My hounds like you. That is rare."
+ ],
+ [
+  0.8860759493670886,
+  "npc/beastmaster/014.mp3",
+  "Even the beasts hide from Ignaroth. Help!",
+  "Even the beasts hide from ignorance.  Help!"
+ ],
+ [
+  1.0,
+  "npc/beastmaster/015.mp3",
+  "Salamanders love hot coals. Feed carefully.",
+  "Salamanders love hot coals. Feed carefully."
+ ],
+ [
+  1.0,
+  "npc/beastmaster/016.mp3",
+  "Lava hounds cannot be tamed. Do not try.",
+  "lava hounds cannot be tamed. Do not try."
+ ],
+ [
+  1.0,
+  "npc/beastmaster/017.mp3",
+  "Careful, he's warm. And he's hungry.",
+  "careful, he's warm and he's hungry."
+ ],
+ [
+  0.8767123287671232,
+  "npc/beastmaster/018.mp3",
+  "Even the beasts hide from Mycelord. Help!",
+  "the beasts hide from my slord. Help!"
+ ],
+ [
+  0.9,
+  "npc/beastmaster/019.mp3",
+  "Mire hounds hate fire. Use that.",
+  "Meyerhounds hate fire. Use that."
+ ],
+ [
+  0.48,
+  "npc/beastmaster/020.mp3",
+  "Ribbit. I mean... hello.",
+  "I mean..."
+ ],
+ [
+  0.9285714285714286,
+  "npc/beastmaster/021.mp3",
+  "Even the beasts hide from Zephyrax. Help!",
+  "Hello, even the beasts hide from Zephyrax.  Help."
+ ],
+ [
+  0.8444444444444444,
+  "npc/beastmaster/022.mp3",
+  "Wind hawks follow storms.",
+  "Windhox follow storms."
+ ],
+ [
+  0.9545454545454546,
+  "npc/beastmaster/023.mp3",
+  "Sky-wyrms bite. Sky-wyrms also carry. Pick one.",
+  "Sky Worms Bite. Sky Worms also carry. Pick one."
+ ],
+ [
+  0.9206349206349206,
+  "npc/beastmaster/024.mp3",
+  "Even the beasts hide from Oni. Help!",
+  "the beasts hide from Oni. Help!"
+ ],
+ [
+  0.8695652173913043,
+  "npc/beastmaster/025.mp3",
+  "Hawks fly where the wind trusts them.",
+  "FoxFly where the wind trusts them."
+ ],
+ [
+  0.9047619047619048,
+  "npc/beastmaster/026.mp3",
+  "Shh. Sora is judging you.",
+  "Sora is judging you."
+ ],
+ [
+  0.927536231884058,
+  "npc/beastmaster/027.mp3",
+  "Even the beasts hide from Kraken. Help!",
+  "the beasts hide from Kraken. Help!"
+ ],
+ [
+  0.95,
+  "npc/beastmaster/028.mp3",
+  "Gearfish swim in loops. Counting them helps.",
+  "fish swim in loops. Counting them helps."
+ ],
+ [
+  0.8727272727272727,
+  "npc/beastmaster/029.mp3",
+  "Big shadows are friends. Mostly.",
+  "shadows or friends. Mostly."
+ ],
+ [
+  0.961038961038961,
+  "npc/beastmaster/030.mp3",
+  "I sing to the deep. It sometimes answers.",
+  "Sing to the deep. It's sometimes answers."
+ ],
+ [
+  0.9041095890410958,
+  "npc/beastmaster/031.mp3",
+  "Even the beasts hide from Solarion. Help!",
+  "the beasts hide from Solerion. Help!"
+ ],
+ [
+  0.8607594936708861,
+  "npc/beastmaster/032.mp3",
+  "Griffins mate for life. Nasty when jilted.",
+  "Defense made for life.  Nasty when jilted."
+ ],
+ [
+  0.9512195121951219,
+  "npc/beastmaster/033.mp3",
+  "Fly close, but not too close. I learned that.",
+  "I close, but not too close.  I learned that."
+ ],
+ [
+  0.8493150684931506,
+  "npc/beastmaster/034.mp3",
+  "Even the beasts hide from Voidmaw. Help!",
+  "the beasts hide from void more. Help!"
+ ],
+ [
+  1.0,
+  "npc/beastmaster/035.mp3",
+  "Some creatures exist only when watched.",
+  "Some creatures exist only when watched."
+ ],
+ [
+  0.9382716049382716,
+  "npc/beastmaster/036.mp3",
+  "Rift-beasts are not hostile. Just unfamiliar.",
+  "beasts are not hostile. Just unfamiliar."
+ ],
+ [
+  0.9921259842519685,
+  "npc/captain/000.mp3",
+  "The Colossus is at the treeline. Our walls will not hold. Stop it!",
+  "The Colossus is at the tree line.  Our walls will not hold.  Stop it!"
+ ],
+ [
+  0.8787878787878788,
+  "npc/captain/001.mp3",
+  "Outlaws hit the east stockade at dawn.",
+  "Outlaws hit the East Stockade."
+ ],
+ [
+  0.7837837837837838,
+  "npc/captain/002.mp3",
+  "Vane's clockwork guards never sleep.",
+  "at dawn, veins clockwork arts never sleep."
+ ],
+ [
+  1.0,
+  "npc/captain/003.mp3",
+  "There. Good as new. Stay sharp.",
+  "There. Good as new. Stay sharp."
+ ],
+ [
+  0.9230769230769231,
+  "npc/captain/004.mp3",
+  "The Queen hunts our caravans. The wall is next. Stop her!",
+  "The Queen Hansa Caravans, the wall is next.  Stop her."
+ ],
+ [
+  1.0,
+  "npc/captain/005.mp3",
+  "Sandstorms hide the Pharaoh's patrols.",
+  "sandstorms hide the pharaoh's patrols."
+ ],
+ [
+  0.8470588235294118,
+  "npc/captain/006.mp3",
+  "Khafre-IX counts every grain. Do not be one.",
+  "Coughrin 9 counts every grain. Do not be one."
+ ],
+ [
+  0.8807339449541285,
+  "npc/captain/007.mp3",
+  "Hrimgrav circles the fjord. The ice is cracking. Stop it!",
+  "Remograph circles the field, the ice is cracking.  Stop it."
+ ],
+ [
+  0.8735632183908046,
+  "npc/captain/008.mp3",
+  "The fjord ice cracks near the Admiral's fleet.",
+  "If your dice cracks near the admirals fleet."
+ ],
+ [
+  0.8620689655172413,
+  "npc/captain/009.mp3",
+  "Borealis hates thaws. So do I.",
+  "For Realis hates Thor's, so do I."
+ ],
+ [
+  0.9158878504672897,
+  "npc/captain/010.mp3",
+  "Ignaroth burns the forge roads. Stop it, or we all burn!",
+  "ignorerath burns the ford roads.  Stop it, or we all burn."
+ ],
+ [
+  0.9425287356321839,
+  "npc/captain/011.mp3",
+  "Ignis Vulcan melts anything he cannot forge.",
+  "Ignace Vulcan melts anything he cannot forge."
+ ],
+ [
+  1.0,
+  "npc/captain/012.mp3",
+  "Lava rivers shift at night. Stay on the road.",
+  "lava rivers shift at night. Stay on the road."
+ ],
+ [
+  0.9333333333333333,
+  "npc/captain/013.mp3",
+  "The Hydra creeps closer each night. Burn it back!",
+  "Hydro creeps closer each night. Burn it back!"
+ ],
+ [
+  0.9032258064516129,
+  "npc/captain/014.mp3",
+  "Sylvanus brews things that walk.",
+  "Sylvanas Bruce things that walk."
+ ],
+ [
+  1.0,
+  "npc/captain/015.mp3",
+  "Glow-moths mean safe ground. Mostly.",
+  "Glow Moths Mean Safe Ground Mostly"
+ ],
+ [
+  0.96,
+  "npc/captain/016.mp3",
+  "The Wyvern snatches our goats and roofs. Drive it off!",
+  "Wyvern snatches our goats and roofs.  Drive it off."
+ ],
+ [
+  0.9591836734693877,
+  "npc/captain/017.mp3",
+  "Zephyra rides the storms. She hates being followed.",
+  "Zephra writes the storms. She hates being followed."
+ ],
+ [
+  0.9629629629629629,
+  "npc/captain/018.mp3",
+  "Floating rocks drift on a schedule. Mostly.",
+  "coating rocks drift on a schedule, mostly."
+ ],
+ [
+  0.9176470588235294,
+  "npc/captain/019.mp3",
+  "The Oni came down from the mountain. Stop him!",
+  "Oney came down from the mountain.  Stop him!"
+ ],
+ [
+  0.85,
+  "npc/captain/020.mp3",
+  "Musashi duels at dusk. He never loses twice.",
+  "as she do's a dusk. He never loses twice."
+ ],
+ [
+  1.0,
+  "npc/captain/021.mp3",
+  "The petals fall for those who wait.",
+  "The petals fall for those who wait."
+ ],
+ [
+  0.9724770642201835,
+  "npc/captain/022.mp3",
+  "It is over the dome wall! If it breaks the glass we drown!",
+  "is over the dome wall.  If it breaks the glass, we drown."
+ ],
+ [
+  0.7294117647058823,
+  "npc/captain/023.mp3",
+  "Nautilus-VII measures time in heartbeats. Yours.",
+  "Orderless 7 measures time in heartbeats."
+ ],
+ [
+  0.9411764705882353,
+  "npc/captain/024.mp3",
+  "Old gears never stop. Even underwater.",
+  "gears never stop, even underwater."
+ ],
+ [
+  0.9534883720930233,
+  "npc/captain/025.mp3",
+  "Our own guardian turned on us. Stop Solarion!",
+  "Our own guardian turned on us. Stop Celarion!"
+ ],
+ [
+  0.9459459459459459,
+  "npc/captain/026.mp3",
+  "Aurelius judges every visitor. Harshly.",
+  "Realious, judges every visitor harshly."
+ ],
+ [
+  0.9444444444444444,
+  "npc/captain/027.mp3",
+  "The clouds below are softer than they look. Do not test it.",
+  "clouds below a softer than they look. Do not test it."
+ ],
+ [
+  0.9696969696969697,
+  "npc/captain/028.mp3",
+  "It is eating the light. The Nexus is dimming. Stop it!",
+  "is eating the light, the Nexus is dimming.  Stop it!"
+ ],
+ [
+  0.8387096774193549,
+  "npc/captain/029.mp3",
+  "Chronos-Emperor Aeon reads minutes like books.",
+  "And let us emperor A on Reads Minutes Like Books."
+ ],
+ [
+  0.8524590163934426,
+  "npc/captain/030.mp3",
+  "The Nexus pulses. Count the beats.",
+  "Excess pulses. Count the beats."
+ ],
+ [
+  1.0,
+  "npc/elder/000.mp3",
+  "Old oaks, new gears. The Foundry woke something. Please.",
+  "Old Oaks, New Gears. The foundry woke something, please."
+ ],
+ [
+  0.9247311827956989,
+  "npc/elder/001.mp3",
+  "Ten isles drift in the Aether. Ours is the first.",
+  "10 aisles drift in the ether.  Ours is the first."
+ ],
+ [
+  0.9885057471264368,
+  "npc/elder/002.mp3",
+  "Each isle has a Sovereign guarding its gate.",
+  "Each aisle has a sovereign guarding its gate."
+ ],
+ [
+  0.9824561403508771,
+  "npc/elder/003.mp3",
+  "Its gear-heart is slow to turn. Parry the slam, then strike.",
+  "Its gear heart is slow to turn.  Perry the slam, then strike."
+ ],
+ [
+  0.9534883720930233,
+  "npc/elder/004.mp3",
+  "She woke when the sun stopped. End it, child.",
+  "She woke when the sun stopped and it chilled."
+ ],
+ [
+  0.9361702127659575,
+  "npc/elder/005.mp3",
+  "Our Pharaoh stopped the sun once. It sulks still.",
+  "Our Pharaoh stopped the sun once.  It's soke-still."
+ ],
+ [
+  0.9565217391304348,
+  "npc/elder/006.mp3",
+  "Pyramids are doors. Few know to what.",
+  "Pyramids or doors?  Few know to what?"
+ ],
+ [
+  0.98989898989899,
+  "npc/elder/007.mp3",
+  "It slept under the ice for ages. Something woke it.",
+  "It's slept under the ice for ages, something woke it."
+ ],
+ [
+  1.0,
+  "npc/elder/008.mp3",
+  "The Admiral sails a ship of ice. Mind the deck.",
+  "The Admiral sails a ship of ice, mind the deck."
+ ],
+ [
+  1.0,
+  "npc/elder/009.mp3",
+  "When the aurora burns green, the sea listens.",
+  "when the Aurora Burns Green, the sea listens."
+ ],
+ [
+  0.975609756097561,
+  "npc/elder/010.mp3",
+  "The caldera cracks when it roars. End this.",
+  "The caldera cracks when it roars, and this."
+ ],
+ [
+  0.9900990099009901,
+  "npc/elder/011.mp3",
+  "The Forge-Tyrant fed the mountain. Now it feeds him.",
+  "The forged tyrant fed the mountain, now it feeds him."
+ ],
+ [
+  0.8888888888888888,
+  "npc/elder/012.mp3",
+  "Calderas sleep. Ours is not sleeping.",
+  "called Aerosleep, ours is not sleeping."
+ ],
+ [
+  0.9777777777777777,
+  "npc/elder/013.mp3",
+  "Cut one head and it grows two. Strike the body.",
+  "Cut one head and it grows too. Strike the body."
+ ],
+ [
+  0.9782608695652174,
+  "npc/elder/014.mp3",
+  "Sylvanus was a healer once. Then he got curious.",
+  "Sylvanas was a healer once, then he got curious."
+ ],
+ [
+  1.0,
+  "npc/elder/015.mp3",
+  "At dusk the whole swamp lights up like a feast.",
+  "At dusk the whole swamp lights up like a feast."
+ ],
+ [
+  1.0,
+  "npc/elder/016.mp3",
+  "Its scream cracks the crystals. The town will fall.",
+  "It's scream cracks the crystals, the town will fall."
+ ],
+ [
+  1.0,
+  "npc/elder/017.mp3",
+  "The crags are older than the sky.",
+  "The crags are older than the sky."
+ ],
+ [
+  0.9620253164556962,
+  "npc/elder/018.mp3",
+  "Zephyra counts the days. She expects you.",
+  "Zephra accounts the days she expects you."
+ ],
+ [
+  1.0,
+  "npc/elder/019.mp3",
+  "An old demon, an older hunger. Please.",
+  "an old demon, an older hunger. Please."
+ ],
+ [
+  0.7317073170731707,
+  "npc/elder/020.mp3",
+  "Musashi chased the perfect cut. It cost him his smile.",
+  "Musashi chased the perfect cut."
+ ],
+ [
+  0.2,
+  "npc/elder/021.mp3",
+  "Petals fall. So does pride.",
+  "Cost him his smile, pedals."
+ ],
+ [
+  0.2222222222222222,
+  "npc/elder/022.mp3",
+  "The deep sent it. Do not let it reach the dome.",
+  "Fall, so does pride.  The deep..."
+ ],
+ [
+  0.3466666666666667,
+  "npc/elder/023.mp3",
+  "The Archon stopped our clocks. Then the sea came.",
+  "do not let it reach the dome."
+ ],
+ [
+  0.2962962962962963,
+  "npc/elder/024.mp3",
+  "Time pools here. Do not dawdle.",
+  "the arc on stopter clocks."
+ ],
+ [
+  0.2909090909090909,
+  "npc/elder/025.mp3",
+  "The statue lives. It guards nothing now but rage.",
+  "Then the C came time pools here do not dot all the statue lives."
+ ],
+ [
+  0.6991869918699187,
+  "npc/elder/026.mp3",
+  "Aurelius was a kind man. Divinity is a cruel trade.",
+  "It guards nothing now but rage.  Aurelius was a kind man, divinity is a cruel..."
+ ],
+ [
+  0.8666666666666667,
+  "npc/elder/027.mp3",
+  "I see a blade, a gate, a choice. No spoilers!",
+  "trade. I see a blade of gate of choice, no spoilers."
+ ],
+ [
+  1.0,
+  "npc/elder/028.mp3",
+  "The void has teeth. I have seen them.",
+  "The void has teeth, I have seen them."
+ ],
+ [
+  0.75,
+  "npc/elder/029.mp3",
+  "Aeon wanted to end time. It is... tempting.",
+  "A on one at the end time. It is...  Tem-"
+ ],
+ [
+  1.0,
+  "npc/elder/030.mp3",
+  "Beyond the Nexus: only the first morning.",
+  "beyond the Nexus only the first morning."
+ ],
+ [
+  0.935064935064935,
+  "npc/herbalist/000.mp3",
+  "Gearbark scares the herbs. And me. Please!",
+  "Gearbox scares the herbs. And me.  Please."
+ ],
+ [
+  0.9041095890410958,
+  "npc/herbalist/001.mp3",
+  "Herbs glow after rain. Pick them fast.",
+  "Herbs glow off to rain.  Pick them fast."
+ ],
+ [
+  0.9066666666666666,
+  "npc/herbalist/002.mp3",
+  "Wolves hunt in pairs. Tame one, flee two.",
+  "Wolf's hunting pairs.  Tame one, flea two."
+ ],
+ [
+  1.0,
+  "npc/herbalist/003.mp3",
+  "Boss fights run long. Carry a few potions.",
+  "boss fights run long, carry a few potions."
+ ],
+ [
+  1.0,
+  "npc/herbalist/004.mp3",
+  "Queen scares the herbs. And me. Please!",
+  "Queen scares the herbs. And me. Please."
+ ],
+ [
+  0.8857142857142857,
+  "npc/herbalist/005.mp3",
+  "Cactus water cures almost anything.",
+  "Practice water cures almost anything."
+ ],
+ [
+  1.0,
+  "npc/herbalist/006.mp3",
+  "Never drink from a mirage. Ask me how I know.",
+  "Never drink from a mirage. Ask me how I know."
+ ],
+ [
+  0.925,
+  "npc/herbalist/007.mp3",
+  "Hrimgrav scares the herbs. And me. Please!",
+  "Crimgroves scares the herbs. And me. Please."
+ ],
+ [
+  1.0,
+  "npc/herbalist/008.mp3",
+  "Frostleaf only blooms under snow.",
+  "Frostleaf only blooms under snow."
+ ],
+ [
+  0.9846153846153847,
+  "npc/herbalist/009.mp3",
+  "Cold slows wounds. Heat mends them.",
+  "Cold-slows wounds. Heat men's them."
+ ],
+ [
+  0.9,
+  "npc/herbalist/010.mp3",
+  "Ignaroth scares the herbs. And me. Please!",
+  "ignore off scares the herbs. And me. Please."
+ ],
+ [
+  0.9841269841269841,
+  "npc/herbalist/011.mp3",
+  "Ashbloom heals what fire breaks.",
+  "ash bloom heals what fire breaks."
+ ],
+ [
+  1.0,
+  "npc/herbalist/012.mp3",
+  "Drink water. Always. Always.",
+  "Drink water. Always. Always."
+ ],
+ [
+  0.8607594936708861,
+  "npc/herbalist/013.mp3",
+  "Mycelord scares the herbs. And me. Please!",
+  "My solute scares the herbs.  And me.  Please."
+ ],
+ [
+  0.9090909090909091,
+  "npc/herbalist/014.mp3",
+  "Glowcaps cure fevers. Never eat the blue ones.",
+  "Bokehaps cure fevers. Never eat the blue ones."
+ ],
+ [
+  0.9393939393939394,
+  "npc/herbalist/015.mp3",
+  "The mushrooms gossip. Listen closely.",
+  "mushrooms gossip. Listen closely."
+ ],
+ [
+  0.88,
+  "npc/herbalist/016.mp3",
+  "Zephyrax scares the herbs. And me. Please!",
+  "for X scares the herbs. And me. Please."
+ ],
+ [
+  0.9523809523809523,
+  "npc/herbalist/017.mp3",
+  "Gems hold light. Light mends flesh.",
+  "M's hold light. Light men's flesh."
+ ],
+ [
+  0.8928571428571429,
+  "npc/herbalist/018.mp3",
+  "High air is thin. Breathe slow.",
+  "My air is thin. Breathe slow."
+ ],
+ [
+  0.5531914893617021,
+  "npc/herbalist/019.mp3",
+  "Oni scares the herbs. And me. Please!",
+  "and me.  Please!"
+ ],
+ [
+  0.961038961038961,
+  "npc/herbalist/020.mp3",
+  "Cherry-blossom tea calms the sword hand.",
+  "Kerry Blossom Tea calms the sword hand."
+ ],
+ [
+  0.8051948051948052,
+  "npc/herbalist/021.mp3",
+  "Green tea for courage. Bitter, like truth.",
+  "painting for courage.  Bitter.  Like truth."
+ ],
+ [
+  0.8493150684931506,
+  "npc/herbalist/022.mp3",
+  "Kraken scares the herbs. And me. Please!",
+  "I can scares the hopes.  And me.  Please."
+ ],
+ [
+  0.9019607843137255,
+  "npc/herbalist/023.mp3",
+  "Pearl dust heals deep cuts.",
+  "Well dust heals deep cuts."
+ ],
+ [
+  0.7037037037037037,
+  "npc/herbalist/024.mp3",
+  "Sea cucumber stew. Trust me.",
+  "See you come astute. Trust me."
+ ],
+ [
+  0.9,
+  "npc/herbalist/025.mp3",
+  "Solarion scares the herbs. And me. Please!",
+  "Laurie and scares the herbs. And me. Please."
+ ],
+ [
+  0.8888888888888888,
+  "npc/herbalist/026.mp3",
+  "The gods sip. We pour.",
+  "God's sip. We pour."
+ ],
+ [
+  0.7868852459016393,
+  "npc/herbalist/027.mp3",
+  "Laurel tea steadies the nerves.",
+  "The oral tea studies the nerves."
+ ],
+ [
+  0.8767123287671232,
+  "npc/herbalist/028.mp3",
+  "Voidmaw scares the herbs. And me. Please!",
+  "more scares the herbs. And me. Please."
+ ],
+ [
+  0.75,
+  "npc/herbalist/029.mp3",
+  "Aether tastes like static and honey.",
+  "the taste like static."
+ ],
+ [
+  0.925,
+  "npc/herbalist/030.mp3",
+  "Sleep is optional here. Dreams are not.",
+  "Honey, sleep is optional here. Dreams are not."
+ ],
+ [
+  0.9782608695652174,
+  "npc/merchant/000.mp3",
+  "Nobody buys while Gearbark prowls. Do something!",
+  "Nobody buys while gear bark prows. Do something."
+ ],
+ [
+  1.0,
+  "npc/merchant/001.mp3",
+  "I once sold a sock to a knight. He wept.",
+  "I once sold a sock to a knight, he wept."
+ ],
+ [
+  1.0,
+  "npc/merchant/002.mp3",
+  "Stock up here. Bosses don't take coin.",
+  "Stock up here. Bosses don't take coin."
+ ],
+ [
+  1.0,
+  "npc/merchant/003.mp3",
+  "Sell shards and spare gear. Spend it on potions.",
+  "Sell shards and spare gear.  Spend it on potions."
+ ],
+ [
+  1.0,
+  "npc/merchant/004.mp3",
+  "Nobody buys while Queen prowls. Do something!",
+  "Nobody buys while queen prowls.  Do something."
+ ],
+ [
+  1.0,
+  "npc/merchant/005.mp3",
+  "Everything is half price. Of the real price.",
+  "Everything is half price of the real price."
+ ],
+ [
+  1.0,
+  "npc/merchant/006.mp3",
+  "I sell shade. Cheap.",
+  "I sell shade, cheap."
+ ],
+ [
+  0.989247311827957,
+  "npc/merchant/007.mp3",
+  "Nobody buys while Hrimgrav prowls. Do something!",
+  "Nobody buys while Hrimgrav prowels. Do something."
+ ],
+ [
+  1.0,
+  "npc/merchant/008.mp3",
+  "Bought a bear pelt. Bear wanted it back.",
+  "bought a bear pelt, bear wanted it back."
+ ],
+ [
+  1.0,
+  "npc/merchant/009.mp3",
+  "Warm gear sells fast. So do potions.",
+  "Warm gear sells fast, so do potions."
+ ],
+ [
+  0.8913043478260869,
+  "npc/merchant/010.mp3",
+  "Nobody buys while Ignaroth prowls. Do something!",
+  "Nobody buys while ignorant prails.  Do something."
+ ],
+ [
+  1.0,
+  "npc/merchant/011.mp3",
+  "Everything's cheaper when it's on fire.",
+  "Everything's cheaper when it's on fire."
+ ],
+ [
+  1.0,
+  "npc/merchant/012.mp3",
+  "No refunds. No complaints. No eyebrows.",
+  "No refunds, no complaints, no eyebrows."
+ ],
+ [
+  0.8387096774193549,
+  "npc/merchant/013.mp3",
+  "Nobody buys while Mycelord prowls. Do something!",
+  "Nobody buys while my salute prails.  Do something."
+ ],
+ [
+  1.0,
+  "npc/merchant/014.mp3",
+  "Fireflies are free. I charge for the jar.",
+  "Fireflies are free. I charge for the jar."
+ ],
+ [
+  0.9333333333333333,
+  "npc/merchant/015.mp3",
+  "Mind the eyes in the reeds. They blink.",
+  "Find the eyes and the reeds.  They blink."
+ ],
+ [
+  0.9565217391304348,
+  "npc/merchant/016.mp3",
+  "Nobody buys while Zephyrax prowls. Do something!",
+  "Nobody buys while Zephyrax prails.  Do something."
+ ],
+ [
+  1.0,
+  "npc/merchant/017.mp3",
+  "Every gem is cursed. Mine are discounted.",
+  "Every gem is cursed, mine are discounted."
+ ],
+ [
+  0.9295774647887324,
+  "npc/merchant/018.mp3",
+  "Buy two, get a third. Slightly cracked.",
+  "Try to get a third, slightly cracked."
+ ],
+ [
+  0.963855421686747,
+  "npc/merchant/019.mp3",
+  "Nobody buys while Oni prowls. Do something!",
+  "Nobody buys while only prowls.  Do something."
+ ],
+ [
+  0.9152542372881356,
+  "npc/merchant/020.mp3",
+  "Tea is cheaper. Sake is funnier.",
+  "He is cheaper.  Saki is funnier."
+ ],
+ [
+  0.9156626506024096,
+  "npc/merchant/021.mp3",
+  "Fought a ronin once. He bought a drink instead.",
+  "a Ronin once, he bought a drink instead."
+ ],
+ [
+  0.9230769230769231,
+  "npc/merchant/022.mp3",
+  "Nobody buys while Kraken prowls. Do something!",
+  "Nobody buys while cracking prowels.  Do something."
+ ],
+ [
+  0.8260869565217391,
+  "npc/merchant/023.mp3",
+  "Bubbles are free. Air is not.",
+  "are free, air is not."
+ ],
+ [
+  0.9,
+  "npc/merchant/024.mp3",
+  "I swear this clam is a rare one.",
+  "Where this clam is a rare one?"
+ ],
+ [
+  0.967741935483871,
+  "npc/merchant/025.mp3",
+  "Nobody buys while Solarion prowls. Do something!",
+  "Nobody buys while salari on prowls.  Do something."
+ ],
+ [
+  0.875,
+  "npc/merchant/026.mp3",
+  "I weigh gold by hope. It is heavier.",
+  "way gold by hope. It is heavier."
+ ],
+ [
+  0.9538461538461539,
+  "npc/merchant/027.mp3",
+  "No haggling. Well. A little haggling.",
+  "Haggling. Well, a little haggling."
+ ],
+ [
+  0.8541666666666666,
+  "npc/merchant/028.mp3",
+  "Nobody buys while Voidmaw prowls. Do something!",
+  "Somebody buys while void mall prousers.  Do something."
+ ],
+ [
+  0.9152542372881356,
+  "npc/merchant/029.mp3",
+  "This item will exist soon. Buy it.",
+  "item will exist soon.  Buy it."
+ ],
+ [
+  0.9642857142857143,
+  "npc/merchant/030.mp3",
+  "Refunds are handled yesterday.",
+  "funds are handled yesterday."
+ ],
+ [
+  0.9850746268656716,
+  "npc/smith/000.mp3",
+  "Steel is yours. Just stop Gearbark!",
+  "Steel is yours. Just stop gear bark."
+ ],
+ [
+  1.0,
+  "npc/smith/001.mp3",
+  "Aether gears are rare. Smash crates, crack chests.",
+  "Aether gears are rare. Smash crates, crack chests."
+ ],
+ [
+  1.0,
+  "npc/smith/002.mp3",
+  "A tempered blade beats a lucky one.",
+  "A tempered blade beats a lucky one."
+ ],
+ [
+  0.8155339805825242,
+  "npc/smith/003.mp3",
+  "Temper at my forge. +1 per gear and gold. Max +5.",
+  "temper at my forge plus one per gear and gold max plus five"
+ ],
+ [
+  1.0,
+  "npc/smith/004.mp3",
+  "Steel is yours. Just stop Queen!",
+  "Steel is yours. Just stop queen."
+ ],
+ [
+  1.0,
+  "npc/smith/005.mp3",
+  "Gold blades dull fast. Temper them well.",
+  "Gold blades dull fast.  Temper them well."
+ ],
+ [
+  1.0,
+  "npc/smith/006.mp3",
+  "Scorpion shells make the best plates.",
+  "Scorpion shells make the best plates."
+ ],
+ [
+  0.9253731343283582,
+  "npc/smith/007.mp3",
+  "Steel is yours. Just stop Hrimgrav!",
+  "Steel is yours. Just stop rim-graph."
+ ],
+ [
+  0.9206349206349206,
+  "npc/smith/008.mp3",
+  "Ice-iron rings true. Listen for it.",
+  "Icyon rings true.  Listen for it."
+ ],
+ [
+  0.9512195121951219,
+  "npc/smith/009.mp3",
+  "Frost makes steel brittle. Temper it twice.",
+  "Frost makes steel brittle, temperate twice."
+ ],
+ [
+  0.9090909090909091,
+  "npc/smith/010.mp3",
+  "Steel is yours. Just stop Ignaroth!",
+  "Steel is yours. Just stop ignorant."
+ ],
+ [
+  1.0,
+  "npc/smith/011.mp3",
+  "Magma steel hums when it is ready.",
+  "magma steel hums when it is ready."
+ ],
+ [
+  0.8947368421052632,
+  "npc/smith/012.mp3",
+  "Soot in your lungs means you are alive.",
+  "Certain your lungs means you are alive."
+ ],
+ [
+  0.9552238805970149,
+  "npc/smith/013.mp3",
+  "Steel is yours. Just stop Mycelord!",
+  "Steel is yours. Just stop mice, Lord."
+ ],
+ [
+  1.0,
+  "npc/smith/014.mp3",
+  "Mossy steel? Still steel.",
+  "mossy steel, still steel."
+ ],
+ [
+  1.0,
+  "npc/smith/015.mp3",
+  "Do not forge near the spores. Trust me.",
+  "Do not forge near the spores.  Trust me."
+ ],
+ [
+  1.0,
+  "npc/smith/016.mp3",
+  "Steel is yours. Just stop Zephyrax!",
+  "Steel is yours. Just stop Zephyrax."
+ ],
+ [
+  1.0,
+  "npc/smith/017.mp3",
+  "Crystal rings when it is true.",
+  "Crystal rings when it is true."
+ ],
+ [
+  1.0,
+  "npc/smith/018.mp3",
+  "Flawed gems make the sharpest edges.",
+  "Flawed gems make the sharpest edges."
+ ],
+ [
+  0.9491525423728814,
+  "npc/smith/019.mp3",
+  "Steel is yours. Just stop Oni!",
+  "Steel is yours. Just stop owning."
+ ],
+ [
+  0.9791666666666666,
+  "npc/smith/020.mp3",
+  "Fold steel a thousand times. Patience is the edge.",
+  "Hold steel a thousand times.  Patience is the edge."
+ ],
+ [
+  0.8923076923076924,
+  "npc/smith/021.mp3",
+  "Dull blades lie. Sharp ones listen.",
+  "Goldblades lie, sharp ones listen."
+ ],
+ [
+  0.90625,
+  "npc/smith/022.mp3",
+  "Steel is yours. Just stop Kraken!",
+  "Steel is yours. Just stop cracking."
+ ],
+ [
+  0.8695652173913043,
+  "npc/smith/023.mp3",
+  "Barnacles ruin gears. Polish often.",
+  "Chronicles ruined gears.  Polish often."
+ ],
+ [
+  0.9696969696969697,
+  "npc/smith/024.mp3",
+  "A wound clock is a promise. Keep it.",
+  "Wound Clock is a promise. Keep it."
+ ],
+ [
+  0.9090909090909091,
+  "npc/smith/025.mp3",
+  "Steel is yours. Just stop Solarion!",
+  "Steel is yours, just stop celerion."
+ ],
+ [
+  0.9655172413793104,
+  "npc/smith/026.mp3",
+  "Divine steel hums with the sun.",
+  "Vine steel hums with the sun."
+ ],
+ [
+  0.9629629629629629,
+  "npc/smith/027.mp3",
+  "Gilding hides flaws. Tempering fixes them.",
+  "Building hides flaws, tempering fixes them."
+ ],
+ [
+  0.9846153846153847,
+  "npc/smith/028.mp3",
+  "Steel is yours. Just stop Voidmaw!",
+  "Steel is yours, just stop void-maw."
+ ],
+ [
+  0.9473684210526315,
+  "npc/smith/029.mp3",
+  "Void-steel cuts light itself.",
+  "oiled steel cuts light itself."
+ ],
+ [
+  0.96875,
+  "npc/smith/030.mp3",
+  "I forge in silence. Do not whisper.",
+  "Forge in silence. Do not whisper."
+ ],
+ [
+  1.0,
+  "npc/villager1/000.mp3",
+  "It crushed the north fence like a twig!",
+  "It crushed the North fence like a twig."
+ ],
+ [
+  0.987012987012987,
+  "npc/villager1/001.mp3",
+  "The Marshal pretends she hates my pies.",
+  "The Marshall pretends she hates my pies."
+ ],
+ [
+  0.7419354838709677,
+  "npc/villager1/002.mp3",
+  "The wells shake when she walks!",
+  "the well-shaped windshield locks."
+ ],
+ [
+  1.0,
+  "npc/villager1/003.mp3",
+  "The oasis sings at night. Do not follow it.",
+  "The oasis sings at night. Do not follow it."
+ ],
+ [
+  1.0,
+  "npc/villager1/004.mp3",
+  "Its breath froze my boat solid!",
+  "It's breath froze my boat solid."
+ ],
+ [
+  1.0,
+  "npc/villager1/005.mp3",
+  "Something large swims under the ice.",
+  "something large swims under the ice."
+ ],
+ [
+  0.7555555555555555,
+  "npc/villager1/006.mp3",
+  "Everything is ash! Everything!",
+  "Everything is ash."
+ ],
+ [
+  0.6133333333333333,
+  "npc/villager1/007.mp3",
+  "My pots survive anything but my brother.",
+  "Everything, my parts survive anything."
+ ],
+ [
+  0.8484848484848485,
+  "npc/villager1/008.mp3",
+  "The mushrooms are screaming. Do you hear it?",
+  "but my brother. The mushrooms are screaming. Do you hear it?"
+ ],
+ [
+  1.0,
+  "npc/villager1/009.mp3",
+  "At midnight the reeds hum. It is beautiful.",
+  "At midnight, the reeds hum.  It is beautiful."
+ ],
+ [
+  1.0,
+  "npc/villager1/010.mp3",
+  "It dives out of nowhere!",
+  "It dives out of nowhere."
+ ],
+ [
+  0.918918918918919,
+  "npc/villager1/011.mp3",
+  "Gems sing when cut right. I hum along.",
+  "Jen's saying when cut right, I hum along."
+ ],
+ [
+  1.0,
+  "npc/villager1/012.mp3",
+  "He laughs while he smashes!",
+  "He laughs while he smashes."
+ ],
+ [
+  1.0,
+  "npc/villager1/013.mp3",
+  "Don't step on the moss. It's older than me.",
+  "don't step on the moss. It's older than me."
+ ],
+ [
+  1.0,
+  "npc/villager1/014.mp3",
+  "I can hear the glass cracking!",
+  "I can hear the glass cracking."
+ ],
+ [
+  0.9705882352941176,
+  "npc/villager1/015.mp3",
+  "There's a whole city down there. Lit.",
+  "There's a whole city down there.  Let..."
+ ],
+ [
+  1.0,
+  "npc/villager1/016.mp3",
+  "It was a statue yesterday!",
+  "It was a statue yesterday."
+ ],
+ [
+  0.8974358974358975,
+  "npc/villager1/017.mp3",
+  "The stairs hum when I sing. They like it.",
+  "It stares home when I sing, they like it."
+ ],
+ [
+  0.9387755102040817,
+  "npc/villager1/018.mp3",
+  "It looked at me. It KNEW me.",
+  "looked at me. It knew me."
+ ],
+ [
+  1.0,
+  "npc/villager1/019.mp3",
+  "Gravity is a suggestion here.",
+  "Gravity is a suggestion here."
+ ],
+ [
+  1.0,
+  "npc/villager2/000.mp3",
+  "That is no tree. Trees do not chase you.",
+  "That is no tree. Trees do not chase you."
+ ],
+ [
+  1.0,
+  "npc/villager2/001.mp3",
+  "Heard growling past the old mill.",
+  "Heard growling past the old mill."
+ ],
+ [
+  0.9795918367346939,
+  "npc/villager2/002.mp3",
+  "Even the scarabs ran away.",
+  "even the scarab ran away."
+ ],
+ [
+  1.0,
+  "npc/villager2/003.mp3",
+  "Golden ones are lucky. Blue ones bite.",
+  "Golden ones are lucky. Blue ones bite."
+ ],
+ [
+  1.0,
+  "npc/villager2/004.mp3",
+  "I heard the crack. It was not the ice.",
+  "I heard the crack.  It was not the ice."
+ ],
+ [
+  1.0,
+  "npc/villager2/005.mp3",
+  "Hear that crack? Move along.",
+  "Hear that crack? Move along."
+ ],
+ [
+  1.0,
+  "npc/villager2/006.mp3",
+  "The sky turned orange. It is coming!",
+  "The sky turned orange.  It is coming."
+ ],
+ [
+  0.958904109589041,
+  "npc/villager2/007.mp3",
+  "The walls hum below. Something's awake.",
+  "The walls hung below.  Something's awake."
+ ],
+ [
+  1.0,
+  "npc/villager2/008.mp3",
+  "My garden is covered in spores!",
+  "My garden is covered in spores."
+ ],
+ [
+  1.0,
+  "npc/villager2/009.mp3",
+  "Big ripples out there. Bigger than me.",
+  "Big ripples out there.  Bigger than me."
+ ],
+ [
+  1.0,
+  "npc/villager2/010.mp3",
+  "My roof is gone! Please!",
+  "My roof is gone. Please."
+ ],
+ [
+  1.0,
+  "npc/villager2/011.mp3",
+  "Saw a rock float away yesterday. It waved.",
+  "Saw a rock float away yesterday. It waved."
+ ],
+ [
+  1.0,
+  "npc/villager2/012.mp3",
+  "The pagoda bells will not stop ringing.",
+  "The Pagoda Bells will not stop ringing."
+ ],
+ [
+  1.0,
+  "npc/villager2/013.mp3",
+  "The pagoda bells ring when the Saint is near.",
+  "The Pagoda Bells ring when the Saint is near."
+ ],
+ [
+  1.0,
+  "npc/villager2/014.mp3",
+  "It has the clock tower in its arms!",
+  "It has the clock tower in its arms."
+ ],
+ [
+  1.0,
+  "npc/villager2/015.mp3",
+  "Every tower here needs winding. Every day.",
+  "Every tower here needs winding.  Every day."
+ ],
+ [
+  1.0,
+  "npc/villager2/016.mp3",
+  "It is cracking the temple steps!",
+  "It is cracking the temple steps."
+ ],
+ [
+  1.0,
+  "npc/villager2/017.mp3",
+  "Every column has a story. Ask me nothing.",
+  "Every column has a story. Ask me nothing."
+ ],
+ [
+  0.7346938775510204,
+  "npc/villager2/018.mp3",
+  "The monoliths stopped humming.",
+  "Monolith stop coming."
+ ],
+ [
+  0.9512195121951219,
+  "npc/villager2/019.mp3",
+  "The monoliths hum in tune. Almost like words.",
+  "Monoliths hum in tune. Almost like words."
+ ]
+]
