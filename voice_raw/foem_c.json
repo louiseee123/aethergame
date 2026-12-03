@@ -1,0 +1,72 @@
+[
+ {
+  "key": "foe:m:stall:0",
+  "text": "Make your move.",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:stall:1",
+  "text": "Any day now.",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:stall:2",
+  "text": "What is the matter, afraid?",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:win:0",
+  "text": "That is that.",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:win:1",
+  "text": "Better luck next time.",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:win:2",
+  "text": "Stay down this time.",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:win:3",
+  "text": "It is finished.",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:die:0",
+  "text": "No... not like this...",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:die:1",
+  "text": "I yield...",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:die:2",
+  "text": "You... win this one...",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:die:3",
+  "text": "I surrender...",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:die:4",
+  "text": "It is over...",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:die:5",
+  "text": "Tell the others... I tried.",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:die:6",
+  "text": "So this is how it ends...",
+  "sent": 1
+ }
+]

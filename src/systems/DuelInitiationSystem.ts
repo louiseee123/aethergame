@@ -15,6 +15,8 @@ const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 
 export interface DuelStartCallbacks {
   onChallengeBanner: (enemy: EnemyAIController, isAmbush: boolean) => void;
+  /** the reveal of a colossus / a Sovereign reaches its quote card: the foe picks (and may speak) its opening line */
+  onRevealQuote?: (enemy: EnemyAIController) => void;
   onEnterCombat: (enemy: EnemyAIController, isAmbush: boolean) => void;
   onAlertStatusChanged: (statusText: string | null, level: 'none' | 'suspicious' | 'approaching') => void;
 }
@@ -69,7 +71,9 @@ export class DuelInitiationSystem {
     ground: (x, z) => this.world.getTerrainHeight(x, z),
     blocked: (from, to) => this.sightClear(from, to),
     quote: () => {
-      const q = this.activeCombatEnemy?.def.challengeQuote;
+      const foe = this.activeCombatEnemy;
+      if (foe) this.callbacks.onRevealQuote?.(foe);
+      const q = foe?.def.challengeQuote;
       return q ? `“${q}”` : '';
     },
   };

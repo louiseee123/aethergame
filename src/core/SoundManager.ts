@@ -89,6 +89,8 @@ export class SoundManager {
   /** the ambience bed ducks under a spoken line through this stage (duckAmbience keeps its own) */
   private ambVox!: GainNode;
   private vox!: GainNode;
+  /** the music (see MusicEngine): its own bus, ducked under spoken lines */
+  private music!: GainNode;
   /** recorded voices (hero battle cries, townspeople): set by the game */
   public voices: VoiceBank | null = null;
   private verbIn!: GainNode;
@@ -160,6 +162,9 @@ export class SoundManager {
     this.vox = ctx.createGain();
     this.vox.gain.value = 1;
     this.vox.connect(master);
+    this.music = ctx.createGain();
+    this.music.gain.value = 1;
+    this.music.connect(master);
 
     // shared white-noise source material
     const len = Math.floor(ctx.sampleRate * 2);
@@ -203,6 +208,16 @@ export class SoundManager {
 
   public isMuted(): boolean {
     return this.muted;
+  }
+
+  /** the audio context, created on first use (null while the sound is muted or WebAudio is missing) */
+  public audioContext(): Ctx | null {
+    return this.ensureContext();
+  }
+
+  /** where the music plays into: its own bus under the master, so the game's sound toggle silences it too */
+  public musicBus(): AudioNode | null {
+    return this.ensureContext() ? this.music : null;
   }
 
   // -----------------------------------------------------------------------------------------------------------------
@@ -548,10 +563,20 @@ export class SoundManager {
     g.connect(send);
     send.connect(this.verbIn);
     src.start(t + 0.01);
+    // the ambience bed and the music make room for the voice
     const duck = this.ambVox.gain;
+    const tune = this.music.gain;
+    const up = (n: number): void => {
+      duck.cancelScheduledValues(n);
+      duck.setTargetAtTime(1, n, 0.3);
+      tune.cancelScheduledValues(n);
+      tune.setTargetAtTime(1, n, 0.3);
+    };
     duck.cancelScheduledValues(t);
     duck.setTargetAtTime(0.4, t, 0.06);
-    duck.setTargetAtTime(1, t + buf.duration / rate, 0.35);
+    tune.cancelScheduledValues(t);
+    tune.setTargetAtTime(0.55, t, 0.08);
+    tune.setTargetAtTime(1, t + buf.duration / rate, 0.4);
     return {
       stop: () => {
         try {
@@ -559,9 +584,7 @@ export class SoundManager {
         } catch {
           /* already ended */
         }
-        const n = ctx.currentTime;
-        duck.cancelScheduledValues(n);
-        duck.setTargetAtTime(1, n, 0.2);
+        up(ctx.currentTime);
       },
     };
   }

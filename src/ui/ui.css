@@ -837,10 +837,14 @@ body.cine-on .boss-line { opacity: 0; }
 .tile .lk { position: absolute; left: 4px; top: 4px; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: rgba(8, 11, 20, 0.86); border: 1px solid rgba(255, 255, 255, 0.28); color: #e5e7eb; z-index: 2; }
 
 /* a Sovereign's mid-fight asides (taunt, hurt) are smaller than its phase and last words */
-.boss-line.taunt, .boss-line.hurt { top: 60px; padding: 6px 18px 6px 6px; gap: 10px; border-radius: 16px; }
-.boss-line.taunt .bl-por, .boss-line.hurt .bl-por { width: 56px; height: 70px; }
-.boss-line.taunt .bl-body b, .boss-line.hurt .bl-body b { font-size: 12px; }
-.boss-line.taunt .bl-text, .boss-line.hurt .bl-text { font-size: 17px; min-height: 22px; }
+/* the lines spoken over the fight stay compact, so they never cover the duel */
+.boss-line.taunt, .boss-line.hurt, .boss-line.skill, .boss-line.strike, .boss-line.foiled, .boss-line.desperate, .boss-line.victory { top: 60px; padding: 6px 18px 6px 6px; gap: 10px; border-radius: 16px; }
+.boss-line.taunt .bl-por, .boss-line.hurt .bl-por, .boss-line.skill .bl-por, .boss-line.strike .bl-por, .boss-line.foiled .bl-por, .boss-line.desperate .bl-por, .boss-line.victory .bl-por { width: 56px; height: 70px; }
+.boss-line.taunt .bl-body b, .boss-line.hurt .bl-body b, .boss-line.skill .bl-body b, .boss-line.strike .bl-body b, .boss-line.foiled .bl-body b, .boss-line.desperate .bl-body b, .boss-line.victory .bl-body b { font-size: 12px; }
+.boss-line.taunt .bl-text, .boss-line.hurt .bl-text, .boss-line.skill .bl-text, .boss-line.strike .bl-text, .boss-line.foiled .bl-text, .boss-line.desperate .bl-text, .boss-line.victory .bl-text { font-size: 17px; min-height: 22px; }
+.boss-line.skill { border-color: #facc15; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.8), 0 0 26px rgba(250, 204, 21, 0.4); }
+.boss-line.foiled { border-color: #38bdf8; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.8), 0 0 26px rgba(56, 189, 248, 0.38); }
+.boss-line.desperate, .boss-line.victory { border-color: #ef4444; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.8), 0 0 26px rgba(239, 68, 68, 0.42); }
 .boss-line.hurt { border-color: #fbbf24; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.8), 0 0 26px rgba(251, 191, 36, 0.35); }
 .boss-line.hurt .bl-por { color: #fbbf24; }
 

@@ -9,6 +9,8 @@ import { EnemyDefinition, EnchantmentId, GameState, HeroClassId, LootRarity, Que
 import { GameStateManager } from './core/GameStateManager';
 import { SoundManager } from './core/SoundManager';
 import { VoiceBank } from './core/VoiceBank';
+import { MusicEngine } from './core/MusicEngine';
+import { TutorialOverlay } from './ui/TutorialOverlay';
 import { ENEMIES_DB } from './data/enemies';
 import { BACKYARD_SPAWNS, islandBeastSpawns } from './data/backyard';
 import { ISLANDS_DB, IslandDefinition } from './data/islands';
@@ -73,6 +75,23 @@ export class Game {
     this.sound.voices = v;
     return v;
   })();
+  /** the score: title / exploration, battle, and one theme per Sovereign (see core/MusicEngine) */
+  private music = new MusicEngine(this.sound);
+  /** how to play: shown when a new adventure begins, and from the dock's scroll */
+  private tutorial = new TutorialOverlay({
+    onClose: () => {
+      if (this.gameStarted && this.stateManager.isExplorationAllowed() && !this.ui.isModalOpen() && !this.ui.isDialogueOpen()) this.player.setControlsEnabled(true);
+    },
+    onRemember: (dontShow) => {
+      if (!dontShow) return;
+      try {
+        localStorage.setItem('ci_tutorial_off', '1');
+      } catch {
+        /* storage unavailable */
+      }
+    },
+    onSound: (k) => this.sound.playUi(k),
+  });
   private stats = new CharacterStats();
   private weapons = new WeaponManager();
   private equipment = new EquipmentManager();
@@ -213,6 +232,7 @@ export class Game {
       if (this.unseal.active) this.unsealSkip = true;
       if (this.legendFilm.active) this.legendSkip = true;
       if (this.evolutionFilm.active) this.evolutionSkip = true;
+      if (this.unseal.active || this.legendFilm.active || this.evolutionFilm.active) this.music.stopSting(0.6);
     });
     this.detectionSystem = new EnemyDetectionSystem(this.world);
 
@@ -303,6 +323,14 @@ export class Game {
         this.player.setControlsEnabled(true);
         this.sound.startAmbientWind();
         this.ui.showToast('Find the Marshal', 4200, 'chat');
+        // the primer comes up over the first seconds of the adventure (unless the player asked never to see it again)
+        let off = false;
+        try {
+          off = localStorage.getItem('ci_tutorial_off') === '1';
+        } catch {
+          /* storage unavailable */
+        }
+        if (!off) this.openTutorial();
       },
       onContinueSavedGame: () => {
         this.stage.exit(this.camera);
@@ -430,6 +458,18 @@ export class Game {
           }
         },
         onToggleMute: () => this.sound.toggleMute(),
+        onToggleMusic: () => {
+          const on = !this.music.isEnabled();
+          this.music.setEnabled(on);
+          try {
+            localStorage.setItem('ci_music', on ? '1' : '0');
+          } catch {
+            /* storage unavailable */
+          }
+          return on;
+        },
+        getMusicEnabled: () => this.music.isEnabled(),
+        onOpenHelp: () => this.openTutorial(),
         onToggleImpactFrames: () => {
           ImpactFx.enabled = !ImpactFx.enabled;
           try {
@@ -509,8 +549,14 @@ export class Game {
           }
           this.ui.showVictoryScreen(summary);
         },
-        onDefeat: (goldLost) => this.ui.showDefeatScreen(goldLost),
-        onBossLine: (kind, text, island, name) => this.ui.showBossLine(kind, text, island, name),
+        onDefeat: (goldLost) => {
+          this.music.sting('defeat');
+          this.ui.showDefeatScreen(goldLost);
+        },
+        onBossLine: (kind, text, island, name) => {
+          if (kind === 'phase2') this.music.sting('phase2');
+          this.ui.showBossLine(kind, text, island, name);
+        },
         onEscaped: () => {
           TimeScale.reset();
           this.duelSystem.finishEncounter(this.enemies);
@@ -532,6 +578,7 @@ export class Game {
           this.sovereignIntro(enemy, isAmbush);
           this.ui.showChallengeSplash(enemy, isAmbush);
         },
+        onRevealQuote: (enemy) => this.sovereignIntro(enemy, false, 0.2),
         onEnterCombat: (enemy, isAmbush) => this.combatManager.startDuel(enemy, isAmbush),
         onAlertStatusChanged: (txt, lvl) => this.ui.setAlertBanner(txt, lvl),
       }
@@ -539,6 +586,15 @@ export class Game {
 
     this.bindGlobalShortcuts();
     window.addEventListener('resize', () => this.onResize());
+    // the score starts with the first click or key press (browsers keep audio locked until then)
+    const unlockAudio = (): void => this.music.unlock();
+    window.addEventListener('pointerdown', unlockAudio);
+    window.addEventListener('keydown', unlockAudio);
+    try {
+      if (localStorage.getItem('ci_music') === '0') this.music.setEnabled(false);
+    } catch {
+      /* storage unavailable */
+    }
     // dev-only test hook (stripped from production builds): /?debug exposes the game to the automated screenshot harness
     if (import.meta.env.DEV && new URLSearchParams(location.search).has('debug')) {
       (window as any).__game = this;
@@ -1217,7 +1273,7 @@ export class Game {
   }
 
   /** the Sovereign opens the duel: one of its two takes (the other one on a rematch), typed on the card and spoken */
-  private sovereignIntro(enemy: EnemyAIController, isAmbush: boolean): void {
+  private sovereignIntro(enemy: EnemyAIController, isAmbush: boolean, delay = 0.9): void {
     const d = enemy.def;
     if (!d.isBoss || d.bossIsland === undefined) return;
     const bl = BOSS_LINES[d.bossIsland];
@@ -1226,7 +1282,7 @@ export class Game {
     const take = prev === undefined ? (Math.random() < 0.5 ? 0 : 1) : 1 - prev;
     this.bossIntroTake.set(d.bossIsland, take);
     d.challengeQuote = bl.intro[take];
-    if (!isAmbush) this.voices.boss(d.bossIsland, d.challengeQuote, 0.9);
+    if (!isAmbush) this.voices.boss(d.bossIsland, d.challengeQuote, delay);
   }
 
   /** conversation with a townsperson (portrait, typed lines, choices). Services open from the choices. */
@@ -1506,6 +1562,7 @@ export class Game {
     this.ui.setInteractionPrompt(null);
     this.unsealSkip = false;
     this.voices.hero('unseal', { force: true });
+    this.music.sting('omen');
     this.unseal.start0(gate, this.player, this.liveMonster(), {
       ground: (x, z) => this.world.getTerrainHeight(x, z),
       done: () => {
@@ -1616,6 +1673,7 @@ export class Game {
     // townsperson can ever crowd the lens
     const stageY = this.world.getTerrainHeight(this.companions.worldPosition.x, this.companions.worldPosition.z);
     this.setEvolutionStage(true);
+    this.music.sting('evolution');
     this.evolutionFilm.start({
       from: res.from,
       to: res.to,
@@ -2211,6 +2269,38 @@ export class Game {
     CineGrade.setSize(window.innerWidth * pr, window.innerHeight * pr);
   }
 
+  private openTutorial(): void {
+    if (!this.gameStarted || this.tutorial.isOpen || !this.stateManager.isExplorationAllowed() || this.ui.isDialogueOpen()) return;
+    this.player.setControlsEnabled(false);
+    this.tutorial.open();
+  }
+
+  /**
+   * The score follows the game: a folk theme on the title screen and while exploring (thinner after dark), the battle
+   * theme in a duel, and a Sovereign's own theme from the moment it shows itself. Films and the result screens are quiet.
+   */
+  private updateMusic(): void {
+    const m = this.music;
+    m.setNight(this.dayNight.night);
+    if (!this.gameStarted) {
+      m.setMood('title');
+      return;
+    }
+    const st = this.stateManager.state;
+    const foe = this.duelSystem.activeCombatEnemy;
+    if (foe && (st === GameState.DuelInitiation || st === GameState.Combat)) {
+      const d = foe.def;
+      if (d.isBoss && d.bossIsland !== undefined && !foe.isMonster) m.setMood('boss', { boss: d.bossIsland, phase2: this.combatManager.isBossPhase2() });
+      else m.setMood('battle');
+      return;
+    }
+    if (st === GameState.Victory || st === GameState.Defeat || this.unseal.active || this.legendFilm.active || this.evolutionFilm.active) {
+      m.setMood('silent');
+      return;
+    }
+    m.setMood('explore');
+  }
+
   private animate = (): void => {
     requestAnimationFrame(this.animate);
     // hit-stop / finisher slow-mo scales every simulation system together (rig poses, VFX, camera); UI stays real-time
@@ -2225,13 +2315,14 @@ export class Game {
       this.stateManager.state === GameState.Victory ||
       this.stateManager.state === GameState.Defeat;
     if (duelNow && this.ui?.isDialogueOpen?.()) this.ui.closeDialogue();
-    this.dayNight.paused = !this.gameStarted || duelNow || (this.ui?.isModalOpen?.() ?? false);
+    this.dayNight.paused = !this.gameStarted || duelNow || this.tutorial.isOpen || (this.ui?.isModalOpen?.() ?? false);
     this.dayNight.update(rawDt, this.player.position);
     // the film look of a cinematic (real time): the grade pass, and a flare of bloom on top of the day / night level
     CineGrade.update(rawDt);
     this.bloomPass.strength += CineGrade.bloomAdd;
     this.detectionSystem.visibilityScale = this.dayNight.stealthFactor;
     this.sound.setAmbience(this.dayNight.night, !duelNow);
+    this.updateMusic();
     ImpactFx.update(rawDt);
 
     this.world.update(dt, this.gameStarted ? this.player.position : undefined);

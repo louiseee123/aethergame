@@ -2,9 +2,10 @@
 //   npx esbuild tools/voice/build_texts_j.ts --bundle --platform=node --format=cjs --outfile=/tmp/bt_j.cjs && node /tmp/bt_j.cjs
 // -> voice_raw/<clip>.txt (what the voice reads, one line per paragraph) + voice_raw/<clip>.json (the line list the cutter aligns to)
 // Clips (voice): bossdeep (voice-09), bossnoble (voice-10), bossfem (voice-11, + the female foe barks), foem (voice-14), npc2_<role> (the role's voice).
+// A voice's lines are split into as many clips as the 1500-character limit of one TTS call needs (<clip>_a, <clip>_b, ...).
 import * as fs from 'fs';
 import * as path from 'path';
-import { BOSS_LINES } from '../../src/data/bossLines';
+import { BOSS_LINES, bossLineList } from '../../src/data/bossLines';
 import { FOE_BARKS, FOE_KINDS } from '../../src/data/foeBarks';
 import { POOLS, poolLines } from '../../src/data/npcVariants';
 import type { NpcRole } from '../../src/data/npcs';
@@ -14,19 +15,42 @@ fs.mkdirSync(OUT, { recursive: true });
 const sentences = (t: string): string[] => t.trim().split(/(?<=[.!?])(?<!\.\.\.)\s+(?=[A-Z"'])/).filter(Boolean);
 
 interface Item { key: string; text: string }
-const clips: Record<string, Item[]> = { bossdeep: [], bossnoble: [], bossfem: [], foem: [] };
+const clips: Record<string, Item[]> = {};
+const LIMIT = 1380;
 
+/** adds the lines as one clip when they fit into a single TTS call, otherwise as <name>_a, <name>_b, ... */
+function addClip(name: string, items: Item[], maxLines = 40): void {
+  const chunks: Item[][] = [[]];
+  let len = 0;
+  for (const it of items) {
+    const add = it.text.length + 2;
+    const cur = chunks[chunks.length - 1];
+    if ((len + add > LIMIT || cur.length >= maxLines) && cur.length) {
+      chunks.push([]);
+      len = 0;
+    }
+    chunks[chunks.length - 1].push(it);
+    len += add;
+  }
+  chunks.forEach((c, i) => {
+    clips[chunks.length === 1 ? name : `${name}_${String.fromCharCode(97 + i)}`] = c;
+  });
+}
+
+const bossItems: Record<'deep' | 'noble' | 'fem', Item[]> = { deep: [], noble: [], fem: [] };
 BOSS_LINES.forEach((b, i) => {
-  const clip = b.voice === 'deep' ? 'bossdeep' : b.voice === 'noble' ? 'bossnoble' : 'bossfem';
-  clips[clip].push({ key: `b${i}:intro0`, text: b.intro[0] }, { key: `b${i}:intro1`, text: b.intro[1] });
-  clips[clip].push({ key: `b${i}:p2`, text: b.p2 }, { key: `b${i}:taunt`, text: b.taunt }, { key: `b${i}:hurt`, text: b.hurt }, { key: `b${i}:defeat`, text: b.defeat });
+  for (const l of bossLineList(b)) bossItems[b.voice].push({ key: `b${i}:${l.kind}`, text: l.text });
 });
+addClip('bossdeep', bossItems.deep);
+addClip('bossnoble', bossItems.noble);
+addClip('bossfem_z', bossItems.fem);
 for (const tag of ['m', 'f'] as const) {
-  const clip = tag === 'm' ? 'foem' : 'bossfem';
-  for (const k of FOE_KINDS) FOE_BARKS[tag][k].forEach((t, n) => clips[clip].push({ key: `foe:${tag}:${k}:${n}`, text: t }));
+  const items: Item[] = [];
+  for (const k of FOE_KINDS) FOE_BARKS[tag][k].forEach((t, n) => items.push({ key: `foe:${tag}:${k}:${n}`, text: t }));
+  addClip(tag === 'm' ? 'foem' : 'foef', items);
 }
 const VOICED: NpcRole[] = (process.env.ROLES ?? 'captain,elder,merchant,beastmaster,villager1,villager2').split(',') as NpcRole[];
-for (const r of VOICED) clips[`npc2_${r}`] = poolLines(r).map((t) => ({ key: t, text: t }));
+for (const r of VOICED) addClip(`npc2_${r}`, poolLines(r).map((t) => ({ key: t, text: t })));
 void POOLS;
 
 for (const [name, items] of Object.entries(clips)) {

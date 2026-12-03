@@ -1,0 +1,157 @@
+[
+ {
+  "key": "b0:intro0",
+  "text": "The Foundry Cog-Key hangs at my belt. Come and take it.",
+  "sent": 2
+ },
+ {
+  "key": "b0:intro1",
+  "text": "Your trial begins, duelist. The Inquisitor does not lose.",
+  "sent": 2
+ },
+ {
+  "key": "b0:p2",
+  "text": "Core venting! Witness the Clockwork Overdrive!",
+  "sent": 2
+ },
+ {
+  "key": "b0:taunt",
+  "text": "Every gear in this citadel obeys me. So does the key.",
+  "sent": 2
+ },
+ {
+  "key": "b0:hurt",
+  "text": "A scratch. The gears keep turning.",
+  "sent": 2
+ },
+ {
+  "key": "b0:skill0",
+  "text": "Engage the piston gauntlets!",
+  "sent": 1
+ },
+ {
+  "key": "b0:skill1",
+  "text": "The furnace chamber is loaded. Stand clear!",
+  "sent": 2
+ },
+ {
+  "key": "b0:strike0",
+  "text": "The law is iron.",
+  "sent": 1
+ },
+ {
+  "key": "b0:strike1",
+  "text": "You will be corrected.",
+  "sent": 1
+ },
+ {
+  "key": "b0:foiled",
+  "text": "A clever deflection. It changes nothing.",
+  "sent": 2
+ },
+ {
+  "key": "b0:desperate",
+  "text": "You are failing, duelist. Surrender the blade.",
+  "sent": 2
+ },
+ {
+  "key": "b0:victory",
+  "text": "The verdict is rendered. Remove the challenger.",
+  "sent": 2
+ },
+ {
+  "key": "b0:defeat",
+  "text": "Take the key. Open the seal. See what the Foundry fed.",
+  "sent": 3
+ },
+ {
+  "key": "b4:intro0",
+  "text": "Ah, a specimen! The Spore-Vial Key is not for sale.",
+  "sent": 2
+ },
+ {
+  "key": "b4:intro1",
+  "text": "Life and venom, in perfect measure. Join the experiment!",
+  "sent": 2
+ },
+ {
+  "key": "b4:p2",
+  "text": "Chimera symbiosis! Nature, perfected!",
+  "sent": 2
+ },
+ {
+  "key": "b4:taunt",
+  "text": "Another dose, another delight. Do hold still!",
+  "sent": 2
+ },
+ {
+  "key": "b4:hurt",
+  "text": "You spill my vials? Unforgivable!",
+  "sent": 2
+ },
+ {
+  "key": "b4:skill0",
+  "text": "Breathe deep, my beauties!",
+  "sent": 1
+ },
+ {
+  "key": "b4:skill1",
+  "text": "A fresh culture, just for you!",
+  "sent": 1
+ },
+ {
+  "key": "b4:strike0",
+  "text": "Hold still, the dosage is delicate.",
+  "sent": 1
+ },
+ {
+  "key": "b4:strike1",
+  "text": "A little venom for the blood.",
+  "sent": 1
+ },
+ {
+  "key": "b4:foiled",
+  "text": "You spoil my experiment! I shall begin again.",
+  "sent": 2
+ },
+ {
+  "key": "b4:desperate",
+  "text": "Your pulse is fading. One more drop should do it.",
+  "sent": 2
+ },
+ {
+  "key": "b4:victory",
+  "text": "The specimen is preserved. Fascinating.",
+  "sent": 2
+ },
+ {
+  "key": "b4:defeat",
+  "text": "The formula fails... the Vial is yours. Mind the spores.",
+  "sent": 2
+ },
+ {
+  "key": "b6:intro0",
+  "text": "A thousand blades fell here. Show me yours.",
+  "sent": 2
+ },
+ {
+  "key": "b6:intro1",
+  "text": "The Blossom-Bone Key. One cut decides who keeps it.",
+  "sent": 2
+ },
+ {
+  "key": "b6:p2",
+  "text": "Heaven-splitting iaido! One stroke, one ending!",
+  "sent": 2
+ },
+ {
+  "key": "b6:taunt",
+  "text": "Your blade hesitates. Mine has forgotten how.",
+  "sent": 2
+ },
+ {
+  "key": "b6:hurt",
+  "text": "Good. A real cut. At last.",
+  "sent": 3
+ }
+]

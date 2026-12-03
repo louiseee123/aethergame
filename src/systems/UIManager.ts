@@ -32,6 +32,7 @@ import { CreatorPanel } from '../ui/CreatorPanel';
 import type { CreatorState, StageControl, StagePose } from '../ui/CreatorPanel';
 import { DialogueBox } from '../ui/DialogueBox';
 import { bossPortrait } from '../world/BossFx';
+import type { BossKind } from '../data/bossLines';
 import { monsterPortrait } from '../world/monster/portrait';
 import { MONSTER_BY_ISLAND } from '../data/monsters';
 import type { DialogueHooks, DialogueSpec } from '../ui/DialogueBox';
@@ -77,6 +78,11 @@ export interface UIManagerActions {
   onTouchSwapWeapon: () => void;
   onTouchPrimaryInteractOrAmbush: () => void;
   onToggleMute: () => boolean;
+  /** the score on / off (separate from the sound toggle) */
+  onToggleMusic: () => boolean;
+  getMusicEnabled: () => boolean;
+  /** the how-to-play primer (the dock's scroll) */
+  onOpenHelp?: () => void;
   onToggleImpactFrames: () => boolean;
   getImpactFramesEnabled: () => boolean;
   onUiSound?: (kind: 'tick' | 'tab' | 'select' | 'buy' | 'deny' | 'open' | 'close' | 'equip') => void;
@@ -265,12 +271,14 @@ export class UIManager {
           <button id="btn-open-pets" class="dk" data-n="Beasts" data-k="B">${glyph('paw', 24)}</button>
           <button id="btn-open-realms" class="dk" data-n="Realms" data-k="P">${glyph('planet', 24)}</button>
           <button id="btn-open-waygates" class="dk" data-n="Waygates">${glyph('warp', 24)}</button>
+          <button id="btn-open-help" class="dk" data-n="How to play">${glyph('scroll', 24)}</button>
           <i class="sep"></i>
           <button id="btn-cycle-sky" class="dk" data-n="Weather" data-k="T">${glyph('sun', 24)}</button>
           <button id="btn-time-skip" class="dk" data-n="Skip time" data-k="Y">${glyph('clock', 24)}</button>
           <i class="sep"></i>
           <button id="btn-quick-save" class="dk" data-n="Save" data-k="F5">${glyph('save', 24)}</button>
           <button id="btn-impact-fx" class="dk tog" data-n="Impact frames">${glyph('flash', 24)}</button>
+          <button id="btn-toggle-music" class="dk tog" data-n="Music">${glyph('music', 24)}</button>
           <button id="btn-mute-audio" class="dk tog" data-n="Sound">${glyph('sound', 24)}</button>
           <button id="btn-open-gear" class="hidden" aria-hidden="true"></button>
         </div>
@@ -452,6 +460,9 @@ export class UIManager {
     this.root.querySelector('#btn-open-waygates')!.addEventListener('click', () => {
       this.openMenuModal('waygates');
     });
+    this.root.querySelector('#btn-open-help')!.addEventListener('click', () => {
+      if (!this.isModalOpen()) this.actions.onOpenHelp?.();
+    });
     this.root.querySelector('#btn-cycle-sky')!.addEventListener('click', () => {
       const label = this.actions.onCycleWeather();
       this.showToast(label, 1800);
@@ -471,6 +482,15 @@ export class UIManager {
     fxBtn.addEventListener('click', () => {
       const on = this.actions.onToggleImpactFrames();
       paintFx(on);
+    });
+    const musicBtn = this.root.querySelector('#btn-toggle-music') as HTMLButtonElement;
+    const paintMusic = (on: boolean): void => {
+      musicBtn.classList.toggle('off', !on);
+      musicBtn.innerHTML = glyph(on ? 'music' : 'music_off', 24);
+    };
+    paintMusic(this.actions.getMusicEnabled());
+    musicBtn.addEventListener('click', () => {
+      paintMusic(this.actions.onToggleMusic());
     });
     const muteBtn = this.root.querySelector('#btn-mute-audio') as HTMLButtonElement;
     muteBtn.addEventListener('click', () => {
@@ -1167,7 +1187,7 @@ export class UIManager {
   private bossLineHide = 0;
 
   /** a Sovereign speaks mid-fight: portrait + typed line */
-  public showBossLine(kind: 'phase2' | 'defeat' | 'taunt' | 'hurt' | 'intro', text: string, island: number, name: string): void {
+  public showBossLine(kind: BossKind, text: string, island: number, name: string): void {
     if (!text) return;
     let el = this.root.querySelector('#boss-line') as HTMLElement | null;
     if (!el) {

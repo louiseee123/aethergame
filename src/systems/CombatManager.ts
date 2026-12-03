@@ -174,6 +174,13 @@ export class CombatManager {
   private enemyCounterStance: boolean = false;
   private enemyRemainingHeals: number = 0;
   private bossPhase2Triggered: boolean = false;
+  /** a Sovereign speaks at most once every few seconds (the big lines are exempt) */
+  private bossQuietUntil = 0;
+  /** which take of a two-take line comes next */
+  private bossTakes: { skill: number; strike: number; foiled: number } = { skill: 0, strike: 0, foiled: 0 };
+  private bossDesperateSaid = false;
+  private foeGloatSaid = false;
+  private stallTimer = 0;
   private bossProfile: BossProfile | null = null;
   private escapeAttempts: number = 0;
   private playerOverdrive: number = 35; // Starts at 35% charge and persists/builds dynamically!
@@ -232,6 +239,10 @@ export class CombatManager {
     this.foeDieSaid = false;
     this.bossHurtSaid = false;
     this.bossActs = 0;
+    this.bossQuietUntil = 0;
+    this.bossTakes = { skill: 0, strike: 0, foiled: 0 };
+    this.bossDesperateSaid = false;
+    this.foeGloatSaid = false;
     this.companionUsedCommandThisTurn = false;
     this.playerCounterStance = false;
     this.enemyCounterStance = false;
@@ -268,6 +279,7 @@ export class CombatManager {
     const uiState = this.buildUIState();
     this.uiHooks.onCombatStart(uiState);
     this.foeBark('engage', { delay: 0.5 });
+    this.armStall();
 
     if (ambushStrike) {
       this.uiHooks.onBattleLog(
@@ -298,6 +310,11 @@ export class CombatManager {
     }
   }
 
+  /** true once a Sovereign has entered its second phase (the theme changes with it) */
+  public isBossPhase2(): boolean {
+    return this.bossPhase2Triggered;
+  }
+
   public getPlayerSkills(): SkillDefinition[] {
     return this.weapons.getAvailableSkills(this.stats.level);
   }
@@ -319,6 +336,7 @@ export class CombatManager {
     if (!this.awaitingInput || !this.enemyCtrl || this.stateManager.state !== GameState.Combat) {
       return;
     }
+    window.clearTimeout(this.stallTimer);
 
     if (action.type === 'overdrive' && this.playerOverdrive < 100) {
       this.uiHooks.onBattleLog(
@@ -421,6 +439,7 @@ export class CombatManager {
     this.activeActorBanner = `TURN ${this.turnNumber} — YOUR ACTION`;
     this.cameraCtrl.returnToDefaultCombatFraming();
     this.uiHooks.onCombatStateUpdated(this.buildUIState());
+    this.armStall();
   }
 
   /** which recording the foe speaks with (null for beasts, monsters and Sovereigns: they roar or speak their own lines) */
@@ -435,12 +454,33 @@ export class CombatManager {
     if (v) this.sound.voices?.foe(v.tag, kind, { ...o, rate: v.rate });
   }
 
-  /** a Sovereign speaks: the portrait + typed line and the recording */
-  private bossSay(kind: BossKind, text: string, delay = 0): void {
+  /** a Sovereign speaks: the portrait + typed line and the recording (the big lines pass `force`, the rest wait their turn) */
+  private bossSay(kind: BossKind, text: string, delay = 0, force = false): void {
     const e = this.enemyCtrl;
-    if (!e || !e.def.isBoss || e.def.bossIsland === undefined || !text) return;
+    if (!e || !e.def.isBoss || e.isMonster || e.def.bossIsland === undefined || !text) return;
+    const now = performance.now();
+    if (!force) {
+      if (now < this.bossQuietUntil) return;
+      this.bossQuietUntil = now + 5200;
+    }
     this.uiHooks.onBossLine?.(kind, text, e.def.bossIsland, e.def.name);
     this.sound.voices?.boss(e.def.bossIsland, text, delay);
+  }
+
+  /** one of a Sovereign's two-take lines (its special moves, its plain blows), now and then */
+  private bossLine(kind: 'skill' | 'strike' | 'foiled', delay: number, chance: number): void {
+    const e = this.enemyCtrl;
+    if (!e || !e.def.isBoss || e.isMonster || e.def.bossIsland === undefined || Math.random() > chance) return;
+    const takes = BOSS_LINES[e.def.bossIsland]?.[kind];
+    if (!takes) return;
+    const text = typeof takes === 'string' ? takes : takes[(this.bossTakes[kind] = (this.bossTakes[kind] + 1) % takes.length)];
+    this.bossSay(kind, text, delay);
+  }
+
+  /** the foe gets impatient when the hero takes too long to act */
+  private armStall(): void {
+    window.clearTimeout(this.stallTimer);
+    this.stallTimer = window.setTimeout(() => this.foeBark('stall'), 17000);
   }
 
   private async executeSingleAction(action: CombatAction): Promise<boolean> {
@@ -717,6 +757,11 @@ export class CombatManager {
     }
 
     this.uiHooks.onBattleLog(`${actorName} uses ${moveLabel}!`, 'normal');
+    if (!isPlayer && skill && skill.powerMultiplier !== 0) {
+      // the special move gets a name: a Sovereign calls it out, a foe shouts something
+      if (this.enemyCtrl.def.isBoss) this.bossLine('skill', 0.2, 1);
+      else this.foeBark('skill', { delay: 0.2 });
+    }
 
     if (skill && skill.powerMultiplier === 0) {
       if (skill.isCounterStance) {
@@ -784,6 +829,7 @@ export class CombatManager {
           this.uiHooks.onBattleLog('THE ATTACK MISSED!', 'miss');
           this.uiHooks.onFloatingText(targetPos, 'MISS!', 'miss');
           if (isPlayer) this.foeBark('dodge', { delay: 0.15 });
+          else this.bossLine('foiled', 0.25, 0.7);
         }
         return;
       }
@@ -802,6 +848,7 @@ export class CombatManager {
           this.sound.playParry();
           this.sound.voices?.hero('parry', { force: true, delay: 0.1 });
           this.foeBark('parried', { delay: 0.3 });
+          this.bossLine('foiled', 0.5, 0.6);
           this.playerOverdrive = Math.min(100, this.playerOverdrive + 28);
           this.uiHooks.onFloatingText(targetPos, '⚡ PERFECT PARRY! (-80%)', 'buff');
           this.uiHooks.onBattleLog(
@@ -884,6 +931,15 @@ export class CombatManager {
       if (!isPlayer && !this.lowSaid && this.stats.base.hp > 0 && this.stats.base.hp < this.stats.base.maxHp * 0.3) {
         this.lowSaid = true;
         this.sound.voices?.hero('low', { delay: 0.8 });
+        // the foe presses its advantage: a Sovereign taunts the failing hero, a bandit gloats
+        const isl = this.enemyCtrl!.def.bossIsland;
+        if (!this.bossDesperateSaid && this.enemyCtrl!.def.isBoss && !this.enemyCtrl!.isMonster && isl !== undefined) {
+          this.bossDesperateSaid = true;
+          this.bossSay('desperate', BOSS_LINES[isl]?.desperate ?? '', 1.2, true);
+        } else if (!this.foeGloatSaid) {
+          this.foeGloatSaid = true;
+          this.foeBark('gloat', { delay: 1.4 });
+        }
       }
       if (isPlayer && this.enemyCtrl!.def.attributes.hp > 0) {
         const hpr = this.enemyCtrl!.def.attributes.hp / this.enemyCtrl!.def.attributes.maxHp;
@@ -893,7 +949,7 @@ export class CombatManager {
         }
         if (!this.bossHurtSaid && hpr < 0.72 && this.enemyCtrl!.def.isBoss && this.enemyCtrl!.def.bossIsland !== undefined) {
           this.bossHurtSaid = true;
-          this.bossSay('hurt', BOSS_LINES[this.enemyCtrl!.def.bossIsland]?.hurt ?? '', 0.6);
+          this.bossSay('hurt', BOSS_LINES[this.enemyCtrl!.def.bossIsland]?.hurt ?? '', 0.6, true);
         }
       }
       const lethal = isPlayer ? this.enemyCtrl!.def.attributes.hp <= 0 : this.stats.base.hp <= 0;
@@ -909,7 +965,10 @@ export class CombatManager {
       speed: speedBoost,
       onStrikeStart: () => {
         if (isPlayer) this.sound.voices?.hero(calc.hit && calc.isCritical ? 'crit' : isHeavy ? 'heavy' : 'atk');
-        else this.foeBark(isHeavy ? 'heavy' : 'atk');
+        else {
+          this.foeBark(isHeavy ? 'heavy' : 'atk');
+          this.bossLine('strike', 0, isHeavy ? 0.6 : 0.3);
+        }
         if (!isPlayer && !rangedStrike) this.cameraCtrl.triggerActionCutaway(actorPos, targetPos, { side: true, low: lowShot });
       },
       telegraph: isPlayer
@@ -1466,6 +1525,14 @@ export class CombatManager {
     const actorPos = actorIsPlayer ? this.playerCtrl.position : this.enemyCtrl.position;
     const targetPos = actorIsPlayer ? this.enemyCtrl.position : this.playerCtrl.position;
 
+    if (!actorIsPlayer) {
+      // a foe that powers itself up or curses the hero says so
+      const up = !!(skill.selfBuff || skill.selfStatus);
+      const down = !!(skill.targetDebuff || skill.targetStatus);
+      if (up && (!down || Math.random() < 0.5)) this.foeBark('buff', { delay: 0.35 });
+      else if (down) this.foeBark('debuff', { delay: 0.5 });
+    }
+
     if (skill.selfBuff) {
       const res = StatusEffectManager.applyStageChange(actorStages, skill.selfBuff.stat, skill.selfBuff.stages);
       if (!res.capped) {
@@ -1562,7 +1629,7 @@ export class CombatManager {
         this.enemyCtrl.def.phase2Quote || `${this.enemyCtrl.def.name} enters Phase II!`,
         'crit'
       );
-      if (this.enemyCtrl.def.bossIsland !== undefined) this.bossSay('phase2', BOSS_LINES[this.enemyCtrl.def.bossIsland]?.p2 ?? this.enemyCtrl.def.phase2Quote ?? '');
+      if (this.enemyCtrl.def.bossIsland !== undefined) this.bossSay('phase2', BOSS_LINES[this.enemyCtrl.def.bossIsland]?.p2 ?? this.enemyCtrl.def.phase2Quote ?? '', 0.4, true);
       this.uiHooks.onFloatingText(this.enemyCtrl.position, this.enemyCtrl.isMonster ? 'ENRAGED!' : 'PHASE II: OVERDRIVE!', 'crit');
       this.uiHooks.onCombatStateUpdated(this.buildUIState());
       await delay(850);
@@ -1810,7 +1877,8 @@ export class CombatManager {
       const levelUp = ExperienceManager.awardXp(this.stats, def.xpReward);
       const compRes = this.companions.awardCompanionXp(Math.round(def.xpReward * 0.75));
 
-      if (def.isBoss && def.bossIsland !== undefined) this.bossSay('defeat', BOSS_LINES[def.bossIsland]?.defeat ?? BOSSES[Math.min(BOSSES.length - 1, def.bossIsland)].defeat, 0.5);
+      if (def.isBoss && def.bossIsland !== undefined) this.bossSay('defeat', BOSS_LINES[def.bossIsland]?.defeat ?? BOSSES[Math.min(BOSSES.length - 1, def.bossIsland)].defeat, 0.5, true);
+      window.clearTimeout(this.stallTimer);
       await waitSim(this.enemyCtrl.isMonster ? 2500 : 1250);
       this.poofAway(this.enemyCtrl);
       this.enemyCtrl.markDefeated();
@@ -1837,6 +1905,11 @@ export class CombatManager {
       }
       this.sound.playBuff(false);
       this.foeBark('win', { force: true, delay: 0.7 });
+      const isl = this.enemyCtrl.def.bossIsland;
+      if (this.enemyCtrl.def.isBoss && !this.enemyCtrl.isMonster && isl !== undefined) {
+        this.bossSay('victory', BOSS_LINES[isl]?.victory ?? '', 0.6, true);
+      }
+      window.clearTimeout(this.stallTimer);
       this.stateManager.transitionTo(GameState.Defeat);
       const goldPenalty = Math.min(this.inventory.gold, Math.round(this.inventory.gold * 0.15));
       this.inventory.spendGold(goldPenalty);

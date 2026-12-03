@@ -3,3 +3,7 @@ node_modules/
 .shots/
 .sudo_as_admin_successful
 dist/
+
+# raw TTS takes (the cut clips in src/assets/voice are the tracked ones; archive takes as .flac if needed)
+voice_raw/*.wav
+__pycache__/
