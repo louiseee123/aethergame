@@ -401,6 +401,11 @@ export class ThirdPersonCameraController {
     return hit.length ? hit[0].distance : Infinity;
   }
 
+  /** terrain height under a point (scripted shots keep their lens off the ground) */
+  public groundAt(x: number, z: number): number {
+    return this.world.getTerrainHeight(x, z);
+  }
+
   /** Hands the camera to a scripted shot list until endCinematic(). */
   public startCinematic(fn: CineFn, progress: () => number): void {
     if (this.mode !== 'cinematic') this.modeBeforeCine = this.mode;

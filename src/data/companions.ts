@@ -1,4 +1,5 @@
-import { CompanionDefinition } from '../core/types';
+import { CompanionDefinition, LootRarity } from '../core/types';
+import { EVOLUTIONS } from './companionEvolutions';
 import { EXTRA_COMPANIONS } from './companionsExtra';
 import { LEGEND_COMPANIONS } from './companionsLegendary';
 
@@ -157,3 +158,77 @@ export const COMPANIONS_DB: Record<string, CompanionDefinition> = {
 Object.assign(COMPANIONS_DB, EXTRA_COMPANIONS);
 // the five Legends: no wild version, no shop; earned by a specific deed (data/companionsLegendary.ts)
 Object.assign(COMPANIONS_DB, LEGEND_COMPANIONS);
+// every beast's two evolved forms (data/companionEvolutions.ts)
+for (const [id, forms] of Object.entries(EVOLUTIONS)) {
+  if (COMPANIONS_DB[id]) COMPANIONS_DB[id].evolutions = forms;
+}
+
+const RARITY_LADDER: LootRarity[] = ['Common', 'Uncommon', 'Rare', 'Epic', 'Masterwork', 'Legendary', 'Mythic'];
+
+/** how many times a beast can evolve (0 when it has no evolution data) */
+export function maxStageOf(speciesId: string): number {
+  return COMPANIONS_DB[speciesId]?.evolutions?.length ?? 0;
+}
+
+const derived = new Map<string, CompanionDefinition>();
+
+/** "Pack Hunter Aura: +3 Player Attack & +4% Critical Chance while active" for any bonus block */
+function auraText(name: string, b: CompanionDefinition['passiveBonus']): string {
+  const parts: string[] = [];
+  if (b.attackBonus) parts.push(`+${b.attackBonus} Player Attack`);
+  if (b.defenseBonus) parts.push(`+${b.defenseBonus} Player Defense`);
+  if (b.speedBonus) parts.push(`+${b.speedBonus} Player Speed`);
+  if (b.critBonus) parts.push(`+${b.critBonus}% Critical Chance`);
+  return `${name}: ${parts.join(' & ')} while active`;
+}
+
+/**
+ * The definition of a beast in a given evolution stage. Stage 0 is the base species itself; every later stage is a baked copy
+ * (new name / look / signature move, bigger aura) cached per species + stage, so rigs, icons and combat can treat it as an
+ * ordinary CompanionDefinition.
+ */
+export function companionDefAt(speciesId: string, stage = 0): CompanionDefinition | undefined {
+  const base = COMPANIONS_DB[speciesId];
+  if (!base) return undefined;
+  const s = Math.max(0, Math.min(Math.floor(stage), base.evolutions?.length ?? 0));
+  if (s === 0) return base;
+  const key = `${speciesId}#${s}`;
+  const hit = derived.get(key);
+  if (hit) return hit;
+
+  let primary = base.visual.primaryColor;
+  let secondary = base.visual.secondaryColor;
+  let glow = base.visual.eyeOrGlowColor;
+  let scale = base.visual.scale;
+  for (let i = 0; i < s; i++) {
+    const e = base.evolutions![i];
+    primary = e.primaryColor ?? primary;
+    secondary = e.secondaryColor ?? secondary;
+    glow = e.eyeOrGlowColor ?? glow;
+    scale *= e.scaleMult;
+  }
+  const last = base.evolutions![s - 1];
+  const auraName = base.passiveAuraText.split(':')[0];
+  const k = 1 + 0.4 * s;
+  const passiveBonus: CompanionDefinition['passiveBonus'] = {};
+  if (base.passiveBonus.attackBonus) passiveBonus.attackBonus = Math.ceil(base.passiveBonus.attackBonus * k);
+  if (base.passiveBonus.defenseBonus) passiveBonus.defenseBonus = Math.ceil(base.passiveBonus.defenseBonus * k);
+  if (base.passiveBonus.speedBonus) passiveBonus.speedBonus = Math.ceil(base.passiveBonus.speedBonus * k);
+  if (base.passiveBonus.critBonus) passiveBonus.critBonus = Math.ceil(base.passiveBonus.critBonus * k);
+  const rank = RARITY_LADDER.indexOf(base.rarity);
+
+  const def: CompanionDefinition = {
+    ...base,
+    name: last.name,
+    title: last.title,
+    lore: last.lore,
+    rarity: RARITY_LADDER[Math.min(RARITY_LADDER.length - 1, rank + s)],
+    stage: s,
+    passiveBonus,
+    passiveAuraText: auraText(`${auraName} ${'I'.repeat(s + 1)}`, passiveBonus),
+    signatureSkill: { ...last.signatureSkill },
+    visual: { ...base.visual, primaryColor: primary, secondaryColor: secondary, eyeOrGlowColor: glow, scale },
+  };
+  derived.set(key, def);
+  return def;
+}

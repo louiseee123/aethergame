@@ -7,8 +7,11 @@ import { EnemyAIController } from './EnemyAIController';
 import { EnemyDetectionSystem } from './EnemyDetectionSystem';
 import { PlayerController } from './PlayerController';
 import { ThirdPersonCameraController } from './ThirdPersonCameraController';
+import type { CinePose } from './ThirdPersonCameraController';
 import { MenaceCinematic } from './MenaceCinematic';
 import type { MenaceHooks } from './MenaceCinematic';
+
+const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 
 export interface DuelStartCallbacks {
   onChallengeBanner: (enemy: EnemyAIController, isAmbush: boolean) => void;
@@ -50,25 +53,21 @@ export class DuelInitiationSystem {
   private readonly seen = new Set<string>();
   private skipFlag = false;
   private readonly ray = new THREE.Raycaster();
+  /** the quick push-in on the foe that opens an ordinary duel (monsters and Sovereigns get the full reveal instead) */
+  private introActive = false;
+  private introT = 0;
+  private introDur = 1.65;
+  private introSide = 1;
+  private iH = 1.85;
+  /** how far the hero stands from the foe when the shot opens */
+  private iD = 5;
+  private readonly iM = new THREE.Vector3();
+  private readonly iF = new THREE.Vector3();
+  private readonly iR = new THREE.Vector3();
+  private readonly iLook = new THREE.Vector3();
   private readonly menaceHooks: MenaceHooks = {
     ground: (x, z) => this.world.getTerrainHeight(x, z),
-    blocked: (from, to) => {
-      const dir = new THREE.Vector3().subVectors(to, from);
-      const len = dir.length();
-      if (len < 1e-3) return Infinity;
-      dir.divideScalar(len);
-      this.ray.set(from, dir);
-      this.ray.far = len;
-      const hit = this.ray.intersectObjects(this.world.occluderMeshes, false);
-      let best = hit.length ? hit[0].distance : Infinity;
-      // the colliders too (walls, pylons and gates are solid even where they are not drawn as occluders)
-      for (const b of this.world.obstacles) {
-        if (b.maxY > 11) continue;
-        const d = segmentBox(from, dir, Math.min(len, best), b);
-        if (d < best) best = d;
-      }
-      return best;
-    },
+    blocked: (from, to) => this.sightClear(from, to),
     quote: () => {
       const q = this.activeCombatEnemy?.def.challengeQuote;
       return q ? `“${q}”` : '';
@@ -113,6 +112,7 @@ export class DuelInitiationSystem {
       }
 
       this.challengeTimer -= dt;
+      if (this.introActive) this.introT += dt;
       // Weapon draw / beast roar flourish animation
       enemy.playChallengeFlourish(1.65 - this.challengeTimer, dt);
       this.player.rig.updateLocomotion(dt, 0, false, true, this.player['equippedCategory']);
@@ -206,6 +206,7 @@ export class DuelInitiationSystem {
   private enterCombat(enemy: EnemyAIController): void {
     const ambush = this.pendingAmbush;
     this.pendingAmbush = false;
+    this.endIntroShot();
     this.cameraCtrl.configureDuelFraming(this.player.position, enemy.position, false);
     this.stateManager.transitionTo(GameState.Combat);
     this.callbacks.onEnterCombat(enemy, ambush);
@@ -264,8 +265,54 @@ export class DuelInitiationSystem {
       const color = enemy.isMonster ? enemy.def.visual.coatColor : enemy.def.visual.trimColor;
       this.menace.start(enemy, this.player.position, first, this.menaceHooks, color, title, enemy.def.name);
     } else {
+      if (!isAmbush) this.startIntroShot(enemy);
       this.callbacks.onChallengeBanner(enemy, isAmbush);
     }
+  }
+
+  /**
+   * The opening beat of an ordinary duel: the lens starts low over the hero's shoulder and pushes in on the foe while it draws
+   * its weapon / roars. It is handed back when the fight proper begins.
+   */
+  private startIntroShot(enemy: EnemyAIController): void {
+    const P = this.player.position;
+    this.iM.copy(enemy.position);
+    this.iF.subVectors(this.iM, P).setY(0);
+    if (this.iF.lengthSq() < 0.01) this.iF.set(0, 0, -1);
+    this.iF.normalize();
+    this.iR.set(-this.iF.z, 0, this.iF.x);
+    this.iH = Math.max(1.2, enemy.bodyHeight);
+    this.iD = Math.max(2.5, this.iM.distanceTo(P));
+    // whichever side of the hero has the clearer view of the foe wins
+    const probe = (side: number): number => {
+      const from = new THREE.Vector3().copy(this.iM).addScaledVector(this.iF, -3.2).addScaledVector(this.iR, side * 1.8);
+      from.y += 1.3;
+      return this.sightClear(from, new THREE.Vector3(this.iM.x, this.iM.y + this.iH * 0.7, this.iM.z));
+    };
+    this.introSide = probe(-1) > probe(1) + 0.5 ? -1 : 1;
+    this.introT = 0;
+    this.introDur = this.challengeTimer;
+    this.introActive = true;
+    this.cameraCtrl.startCinematic((u, out) => this.introShot(u, out), () => this.introT / this.introDur);
+  }
+
+  private introShot(u: number, out: CinePose): void {
+    const e = u * u * (3 - 2 * u);
+    // starts a step behind the hero's shoulder (he fills the edge of the frame) and pushes past him onto the foe
+    const back = lerp(this.iD + 1.7, Math.max(2.6, this.iD - 1.3), e);
+    out.pos.copy(this.iM).addScaledVector(this.iF, -back).addScaledVector(this.iR, this.introSide * (1.15 - 0.5 * e));
+    const ground = this.world.getTerrainHeight(out.pos.x, out.pos.z) + 0.6;
+    out.pos.y = Math.max(ground, this.iM.y + 0.9 + 0.55 * e);
+    out.look.copy(this.iLook.copy(this.iM).setY(this.iM.y + this.iH * (0.62 + 0.18 * e)));
+    out.fov = 52 - 15 * e;
+    out.roll = this.introSide * 0.03 * (1 - e);
+    out.shake = 0.004;
+  }
+
+  private endIntroShot(): void {
+    if (!this.introActive) return;
+    this.introActive = false;
+    this.cameraCtrl.endCinematic();
   }
 
   public findStealthAmbushTarget(enemies: EnemyAIController[]): EnemyAIController | null {
@@ -295,9 +342,31 @@ export class DuelInitiationSystem {
     this.beginDuelChallengeSequence(enemy, allEnemies, true);
   }
 
+  /**
+   * How far the line from -> to runs before something solid is in the way (Infinity: clear). Counts the scenery that is drawn as
+   * an occluder and the colliders (stalls, walls, pylons, gates) alike, so a scripted lens never ends up behind a market stall.
+   */
+  public sightClear(from: THREE.Vector3, to: THREE.Vector3): number {
+    const dir = new THREE.Vector3().subVectors(to, from);
+    const len = dir.length();
+    if (len < 1e-3) return Infinity;
+    dir.divideScalar(len);
+    this.ray.set(from, dir);
+    this.ray.far = len;
+    const hit = this.ray.intersectObjects(this.world.occluderMeshes, false);
+    let best = hit.length ? hit[0].distance : Infinity;
+    for (const b of this.world.obstacles) {
+      if (b.maxY > 11) continue;
+      const d = segmentBox(from, dir, Math.min(len, best), b);
+      if (d < best) best = d;
+    }
+    return best;
+  }
+
   public finishEncounter(allEnemies: EnemyAIController[]): void {
     // however the encounter ends, a reveal that is still running is cut (idempotent)
     this.menace.finish();
+    this.endIntroShot();
     this.skipFlag = false;
     this.activeCombatEnemy = null;
     this.activeApproachingEnemy = null;

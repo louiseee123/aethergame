@@ -182,6 +182,10 @@ export class DayNightCycle {
   /** real seconds for one full game day */
   public dayLengthSec = 600;
   public paused = false;
+  /** a film has taken the stage: the sky dome and the haze step aside for a dark backdrop (the world's own light stays) */
+  public stageDark = false;
+  public readonly stageColor = new THREE.Color(0x070a14);
+  public stageDensity = 0.045;
   public onPhaseChange: ((phase: DayPhase, night: boolean) => void) | null = null;
 
   /** 0 = full day, 1 = deep night (smoothed, read by HUD / audio / AI) */
@@ -448,11 +452,20 @@ export class DayNightCycle {
 
     // ---- fog / background ------------------------------------------------------------------------------
     const fog = this.scene.fog as THREE.FogExp2 | null;
-    if (fog) {
-      fog.color.copy(horizon);
-      fog.density = this.pal.fogDensity * m.fogMul * (1 + 0.28 * twi + 0.3 * this.night);
+    if (this.stageDark) {
+      if (fog) {
+        fog.color.copy(this.stageColor);
+        fog.density = this.stageDensity;
+      }
+      if (this.scene.background instanceof THREE.Color) this.scene.background.copy(this.stageColor);
+    } else {
+      if (fog) {
+        fog.color.copy(horizon);
+        fog.density = this.pal.fogDensity * m.fogMul * (1 + 0.28 * twi + 0.3 * this.night);
+      }
+      if (this.scene.background instanceof THREE.Color) this.scene.background.copy(horizon);
     }
-    if (this.scene.background instanceof THREE.Color) this.scene.background.copy(horizon);
+    this.dome.visible = !this.stageDark;
 
     // ---- sky dome ---------------------------------------------------------------------------------------
     const u = this.domeMat.uniforms;

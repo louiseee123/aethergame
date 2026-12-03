@@ -9,6 +9,7 @@ import { DragonRig } from './creature/DragonRig';
 import { AnglerRig, SerpentRig } from './creature/SerpentAngler';
 import { KoiRig, MantaRig } from './creature/KoiManta';
 import type { SoftRig } from './creature/SoftRig';
+import { glowTexture } from './creature/Wisps';
 
 /** the species that are boneless / dragon rigs (the legendary beasts that can only be earned) */
 const SOFT_SPECIES: Record<string, new (def: CompanionDefinition, root: THREE.Object3D) => SoftRig> = {
@@ -28,9 +29,83 @@ interface Backend {
   die(): void;
   revive(): void;
   update(dt: number, ratio: number, combat: boolean): void;
+  /** optional: lie down beside an idle hero / wag and bounce when it is happy */
+  setResting?(resting: boolean): void;
+  setHappy?(seconds: number): void;
 }
 
 export type { CreatureAction };
+
+/**
+ * What an evolved beast wears: motes of its own light circling it (first evolution), and for the final form a sigil ring on
+ * the ground and a halo that follows its head. Lives in the rig's root space, so it turns and scales with the beast.
+ */
+class EvolutionAura {
+  public readonly group = new THREE.Group();
+  private readonly motes: { s: THREE.Sprite; r: number; h: number; w: number; ph: number; bob: number }[] = [];
+  private readonly ring = new THREE.Group();
+  private readonly halo: THREE.Mesh;
+  private readonly v = new THREE.Vector3();
+  private t = Math.random() * 10;
+
+  constructor(color: number, stage: number, private readonly centerY: number, private readonly head: THREE.Object3D, private readonly root: THREE.Object3D) {
+    const col = new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.35);
+    const n = stage >= 2 ? 8 : 5;
+    for (let i = 0; i < n; i++) {
+      const s = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: glowTexture(), color: col, transparent: true, depthWrite: false, toneMapped: false, opacity: 0.95, blending: THREE.AdditiveBlending })
+      );
+      s.scale.setScalar(0.2 + (i % 3) * 0.07);
+      s.renderOrder = 5;
+      this.group.add(s);
+      this.motes.push({ s, r: 0.75 + (i % 4) * 0.16, h: centerY - 0.45 + (i / (n - 1)) * 1.0, w: (i % 2 ? 1 : -1) * (0.7 + (i % 3) * 0.25), ph: (i / n) * Math.PI * 2, bob: 1.3 + (i % 3) * 0.5 });
+    }
+    if (stage >= 2) {
+      const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending });
+      const outer = new THREE.Mesh(new THREE.RingGeometry(0.98, 1.05, 56), mat);
+      outer.rotation.x = -Math.PI / 2;
+      this.ring.add(outer);
+      // six arcs that turn the other way
+      for (let i = 0; i < 6; i++) {
+        const arc = new THREE.Mesh(new THREE.RingGeometry(0.74, 0.82, 10, 1, (i / 6) * Math.PI * 2, (Math.PI * 2) / 9), mat);
+        arc.rotation.x = -Math.PI / 2;
+        this.ring.add(arc);
+      }
+      this.ring.position.y = 0.05;
+      this.group.add(this.ring);
+    }
+    this.halo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.2, 0.014, 8, 30),
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: stage >= 2 ? 0.95 : 0, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending })
+    );
+    this.halo.rotation.x = Math.PI / 2;
+    this.halo.visible = stage >= 2;
+    this.group.add(this.halo);
+  }
+
+  public update(dt: number): void {
+    this.t += dt;
+    const t = this.t;
+    for (const m of this.motes) {
+      const a = t * m.w + m.ph;
+      m.s.position.set(Math.cos(a) * m.r, m.h + Math.sin(t * m.bob + m.ph) * 0.12, Math.sin(a) * m.r);
+      (m.s.material as THREE.SpriteMaterial).opacity = 0.6 + 0.35 * Math.sin(t * 3.1 + m.ph * 2);
+    }
+    if (this.ring.parent) {
+      this.ring.rotation.y = t * 0.5;
+      this.ring.children.forEach((c, i) => {
+        if (i > 0) c.rotation.z = -t * 0.9;
+      });
+    }
+    if (this.halo.visible) {
+      this.head.updateWorldMatrix(true, false);
+      this.v.setFromMatrixPosition(this.head.matrixWorld);
+      this.root.worldToLocal(this.v);
+      this.halo.position.set(this.v.x, this.v.y + 0.42 + Math.sin(t * 2.2) * 0.03, this.v.z);
+      this.halo.rotation.z = t * 0.8;
+    }
+  }
+}
 
 /**
  * Sculpted creature rig facade (companions, mounts and wild beasts).
@@ -38,7 +113,7 @@ export type { CreatureAction };
  *  - the hawk            -> BirdRig + BirdAnimator (jointed wings with attached feathers)
  *  - dragon / koi / manta / tide serpent / angler -> the legendary soft rigs (re-skinned spines, bone-and-membrane wings)
  * Combat code drives it through playAction() (pounce / swipe / slam / gore / dive / roar / hurt / dodge), die() and
- * revive(); world code only calls updateAnimation().
+ * revive(); world code only calls updateAnimation(). An evolved beast (def.stage > 0) also wears an EvolutionAura.
  */
 export class AnimalRig {
   public readonly root: THREE.Group = new THREE.Group();
@@ -51,17 +126,24 @@ export class AnimalRig {
   public readonly saddleHeight: number;
   /** how high (world units, scale applied) the body hovers over the ground when it flies on its own (0 for walkers) */
   public readonly hoverHeight: number;
+  /** evolution stage this rig was built for */
+  public readonly stage: number;
 
   private readonly quad: QuadrupedModel | null = null;
   private readonly bird: BirdRig | null = null;
   private readonly anim: Backend;
   private readonly flashMats: THREE.MeshStandardMaterial[];
+  private readonly aura: EvolutionAura | null = null;
   private hitFlashTimer = 0;
+  private glow = 0;
+  private readonly glowColor = new THREE.Color(0xffffff);
 
   constructor(def: CompanionDefinition) {
     this.root.scale.setScalar(def.visual.scale);
     this.species = def.species;
+    this.stage = def.stage ?? 0;
     this.isFlying = Boolean(def.visual.flies) || def.species === 'hawk' || def.species in SOFT_SPECIES;
+    let centerY: number;
     const Soft = SOFT_SPECIES[def.species];
     if (Soft) {
       const soft = new Soft(def, this.root);
@@ -72,6 +154,7 @@ export class AnimalRig {
       this.flashMats = soft.flashMats;
       this.saddleHeight = 0;
       this.hoverHeight = soft.hoverY * def.visual.scale;
+      centerY = soft.hoverY;
     } else if (this.isFlying) {
       this.bird = new BirdRig(def);
       this.anim = new BirdAnimator(this.bird, this.root);
@@ -81,6 +164,7 @@ export class AnimalRig {
       this.flashMats = this.bird.flashMats;
       this.saddleHeight = 0;
       this.hoverHeight = 0;
+      centerY = this.bird.hoverY;
     } else {
       const sp: QuadSpecies = def.species === 'lynx' || def.species === 'bear' || def.species === 'stag' ? def.species : 'wolf';
       this.quad = new QuadrupedModel(def, sp);
@@ -91,12 +175,33 @@ export class AnimalRig {
       this.flashMats = this.quad.flashMats;
       this.saddleHeight = this.quad.seatY * def.visual.scale;
       this.hoverHeight = 0;
+      centerY = this.quad.centerY;
     }
     this.root.add(this.bodyPivot);
+    if (this.stage > 0) {
+      this.aura = new EvolutionAura(def.visual.eyeOrGlowColor, this.stage, centerY, this.headGroup, this.root);
+      this.root.add(this.aura.group);
+    }
   }
 
   public triggerHitFlash(): void {
     this.hitFlashTimer = 0.26;
+  }
+
+  /** the whole body lights up from within (0 = off, 1 = white-hot): the evolution film charges the beast with it */
+  public setGlow(amount: number, color = 0xffffff): void {
+    this.glow = Math.max(0, amount);
+    this.glowColor.set(color);
+  }
+
+  /** lie down (walkers) while the hero stands still */
+  public setResting(resting: boolean): void {
+    this.anim.setResting?.(resting);
+  }
+
+  /** a burst of joy: wagging and bouncing for a moment */
+  public setHappy(seconds: number): void {
+    this.anim.setHappy?.(seconds);
   }
 
   public get isDead(): boolean {
@@ -164,9 +269,13 @@ export class AnimalRig {
     if (this.hitFlashTimer > 0) {
       this.hitFlashTimer -= dt;
       for (const mat of this.flashMats) mat.emissive.setHex(0xaa2222);
+    } else if (this.glow > 0.001) {
+      // a rim of its own light, not a flat fill: the form has to stay readable while it burns
+      for (const mat of this.flashMats) mat.emissive.copy(this.glowColor).multiplyScalar(this.glow * 0.36);
     } else {
       for (const mat of this.flashMats) mat.emissive.setHex(0x000000);
     }
     this.anim.update(dt, moveSpeedRatio, isCombatIdle);
+    this.aura?.update(dt);
   }
 }

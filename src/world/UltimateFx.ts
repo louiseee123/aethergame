@@ -430,7 +430,7 @@ export class UltimateFx {
   }
 
   /** whirling wind column around `center` (the polearm whirl, the reaper's soul-storm) */
-  public vortex(center: THREE.Vector3, radius: number, height: number, color: number, life = 1.4, follow?: THREE.Object3D): void {
+  public vortex(center: THREE.Vector3, radius: number, height: number, color: number, life = 1.4, follow?: THREE.Object3D, strength = 1): void {
     const geo = new THREE.CylinderGeometry(1, 0.38, 1, 28, 1, true);
     geo.translate(0, 0.5, 0);
     const layers: THREE.Mesh[] = [];
@@ -440,7 +440,7 @@ export class UltimateFx {
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
       tex.repeat.set(2, 1);
       tex.needsUpdate = true;
-      const m = new THREE.Mesh(geo, additive(tex, i ? 0xffffff : color, i ? 0.55 : 0.85, 1.7));
+      const m = new THREE.Mesh(geo, additive(tex, i ? 0xffffff : color, (i ? 0.55 : 0.85) * strength, 1.7));
       m.renderOrder = 6;
       m.scale.set(radius * (1 - i * 0.28), height * (1 - i * 0.1), radius * (1 - i * 0.28));
       g.add(m);
@@ -460,7 +460,7 @@ export class UltimateFx {
           m.rotation.y += dt * (i ? -17 : 13);
           const tex = (m.material as THREE.MeshBasicMaterial).map!;
           tex.offset.y += dt * (i ? 0.9 : 0.5);
-          (m.material as THREE.MeshBasicMaterial).opacity = (i ? 0.55 : 0.85) * Math.min(1, open * 1.2);
+          (m.material as THREE.MeshBasicMaterial).opacity = (i ? 0.55 : 0.85) * strength * Math.min(1, open * 1.2);
           const s = (i ? 0.72 : 1) * radius * (0.35 + 0.65 * open);
           m.scale.set(s, height * (i ? 0.9 : 1) * (0.5 + 0.5 * open), s);
         });

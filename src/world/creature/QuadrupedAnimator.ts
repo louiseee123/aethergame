@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { TAU, clamp, damp, lerp, smin, solveTwoBone, sstep, wrapAngle } from '../ronin/RoninKit';
 import type { QuadrupedModel } from './QuadrupedModel';
+import { radiusAt } from './CreatureKit';
 
 export type CreatureAction = 'pounce' | 'swipe' | 'slam' | 'gore' | 'roar' | 'hurt' | 'dodge' | 'dive' | 'taunt';
 
@@ -142,6 +143,13 @@ export class QuadrupedAnimator {
   private earTimer = [1.5, 2.2];
   private pawW = [0, 0, 0, 0];
 
+  // lying down beside an idle hero / a burst of joy (petted, just evolved)
+  private resting = false;
+  private restW = 0;
+  private lieDepth = 0;
+  private happyT = 0;
+  private happyW = 0;
+
   constructor(private readonly m: QuadrupedModel, private readonly root: THREE.Object3D) {
     // widest comfortable half-stride: the ankle must stay within reach of the joint at standing height
     let s = Infinity;
@@ -151,6 +159,18 @@ export class QuadrupedAnimator {
       s = Math.min(s, Math.sqrt(Math.max(0.0004, reach * reach - vert * vert)));
     }
     this.sMax = clamp(s, 0.1, 0.5);
+    // how far the torso sinks when it lies down: until its belly is on the ground
+    this.lieDepth = Math.max(0.1, m.cfg.cy - radiusAt(m.cfg.ctrl, 0) * m.cfg.sy * 0.9);
+  }
+
+  /** lie down (only while it stands still and nothing else is going on) */
+  public setResting(resting: boolean): void {
+    this.resting = resting;
+  }
+
+  /** wag and bounce for a moment */
+  public setHappy(seconds: number): void {
+    this.happyT = Math.max(this.happyT, seconds);
   }
 
   public get isDead(): boolean {
@@ -205,6 +225,9 @@ export class QuadrupedAnimator {
     const vWant = moving ? clamp(Math.max(vMeas, 0.34 * ratio * 6.5), 0.5, 18) : 0;
     this.vEff = damp(this.vEff, vWant, 12, dt);
     this.gaitW = sstep(0.12, 0.55, this.vEff);
+    this.restW = damp(this.restW, this.resting && !moving && !this.dead && !this.act ? 1 : 0, 3, dt);
+    this.happyT = Math.max(0, this.happyT - dt);
+    this.happyW = damp(this.happyW, this.happyT > 0 ? 1 : 0, 7, dt);
     this.combatW = damp(this.combatW, combat && !this.dead ? 1 : 0, 6, dt);
     this.deadW = damp(this.deadW, this.dead ? 1 : 0, this.dead ? 7 : 5, dt);
     const g = this.g;
@@ -445,6 +468,23 @@ export class QuadrupedAnimator {
     P.tail = 0.4 * cw;
     P.ears = 0.3 * cw;
 
+    // lying down beside an idle hero; a happy beast bounces on its paws with its mouth open
+    const rw = this.restW * (1 - gw);
+    if (rw > 0.001) {
+      P.y -= rw * this.lieDepth;
+      P.pitch -= rw * 0.07;
+      P.neck += rw * 0.16;
+      P.head -= rw * 0.05;
+      P.jaw += rw * 0.06;
+      P.ears *= 1 - rw * 0.7;
+      P.tail *= 1 - rw * 0.6;
+    }
+    if (this.happyW > 0.001) {
+      P.y += Math.abs(Math.sin(t * 10)) * 0.05 * this.happyW;
+      P.head -= 0.18 * this.happyW;
+      P.jaw += 0.3 * this.happyW;
+    }
+
     // head look-around when idling
     this.lookTimer -= dt;
     if (this.lookTimer <= 0) {
@@ -655,7 +695,7 @@ export class QuadrupedAnimator {
     for (const tail of m.tails) {
       tail.base.rotation.x = tail.restPitch + (P.tail * 0.9) * (1 - dw) - 0.4 * dw;
       tail.base.rotation.y = tail.side * 0.0 + P.tailYaw * (1 - dw) + Math.sin(t * (combat ? 5.5 : 1.7) + tail.side) * (combat ? 0.14 : 0.1 + gw * 0.08) * (1 - dw);
-      const wag = Math.sin(t * (combat ? 6.2 : 2.4) + tail.side * 0.7) * (combat ? 5 : 2.6);
+      const wag = Math.sin(t * (combat ? 6.2 : 2.4) + tail.side * 0.7) * (combat ? 5 : 2.6) + this.happyW * Math.sin(t * 17) * 9;
       tail.chain.update(
         dt,
         -this.aLZ * 0.05 - this.yRate * 0.12 + Math.sin(t * 3.3) * gust * 0.8,

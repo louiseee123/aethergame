@@ -58,7 +58,7 @@ export class DialogueBox {
     this.el.className = 'dlg hidden';
     this.el.innerHTML = `
       <div class="dlg-card">
-        <div class="dlg-por"><img alt="" /></div>
+        <div class="dlg-por"><img alt="" style="visibility:hidden" /></div>
         <div class="dlg-name"></div>
         <div class="dlg-text"></div>
         <div class="dlg-opts"></div>
@@ -89,7 +89,8 @@ export class DialogueBox {
     this.openedAt = performance.now();
     this.el.style.setProperty('--dlg-accent', spec.accent ?? '#d4a338');
     this.nameEl.innerHTML = `<b>${esc(spec.name)}</b><small>${esc(spec.title)}</small>`;
-    this.porEl.src = spec.portrait;
+    if (spec.portrait) this.porEl.src = spec.portrait;
+    else this.porEl.removeAttribute('src');
     this.porEl.style.visibility = spec.portrait ? 'visible' : 'hidden';
     this.el.classList.remove('hidden');
     hooks.sfx?.('open');

@@ -4,7 +4,8 @@
 // Hover (mouse) or first tap (touch) shows a compact tooltip; click / second tap does the action.
 import type { ArmorDefinition, EnchantmentId, ItemDefinition, LootRarity, OwnedCompanion, WeaponDefinition } from '../core/types';
 import { ARMORS_DB } from '../data/armors';
-import { COMPANIONS_DB } from '../data/companions';
+import { companionDefAt, COMPANIONS_DB } from '../data/companions';
+import { bondTier, EVOLUTION_STAGE_NAMES } from '../data/companionEvolutions';
 import { LEGENDS } from '../data/companionsLegendary';
 import { classDef, shopWeaponsFor } from '../data/classes';
 import { ENCHANTMENTS_DB, GEAR_ENCHANTMENT_IDS, LAIR_RUNE_IDS, WEAPON_ENCHANTMENT_IDS } from '../data/enchantments';
@@ -39,6 +40,10 @@ export interface OverlayDeps {
   /** lair runes found so far */
   getKnownRunes: () => ReadonlySet<string>;
   onSelectActiveCompanion: (index: number) => void;
+  /** the beast is ready to evolve: the game pays for it and plays the film */
+  onEvolveCompanion?: (index: number) => void;
+  /** a pat on the head for the beast that is out */
+  onPetCompanion?: () => void;
   onFastTravelTo: (x: number, z: number, name: string) => void;
   onTeleportToIsland: (islandIndex: number) => void;
   onToggleMount: () => void;
@@ -244,7 +249,11 @@ export class MenuOverlay {
       .map(
         (t) =>
           `<button class="ov-tab ${this.tab === t.id ? 'on' : ''}" data-act="tab" data-tab="${t.id}">${glyph(t.icon, 18)}<span>${t.label}</span>${
-            t.id === 'stats' && pts > 0 ? `<em class="pip">${pts}</em>` : ''
+            t.id === 'stats' && pts > 0
+              ? `<em class="pip">${pts}</em>`
+              : t.id === 'beasts' && d.companions.anyEvolutionReady(shards)
+                ? `<em class="pip evo">${glyph('spark', 11)}</em>`
+                : ''
           }${t.key ? `<kbd>${t.key}</kbd>` : ''}</button>`
       )
       .join('');
@@ -409,13 +418,22 @@ export class MenuOverlay {
   }
 
   private beastTip(c: OwnedCompanion, active: boolean): string {
-    const def = COMPANIONS_DB[c.speciesId];
+    const def = this.d.companions.definitionOf(c) ?? COMPANIONS_DB[c.speciesId];
+    const stage = c.stage ?? 0;
     return `<div class="tn">${c.nickname}<span class="plus">Lv.${c.level}</span></div>
-      <div class="tt">${def.name} · <span style="color:${rc(def.rarity)}">${this.stars(def.rarity)} ${def.rarity}</span></div>
-      <div class="tg">${row('heart', `${c.hp}/${c.maxHp}`)}${row('sword', String(c.attack))}${row('shield', String(c.defense))}${row('bolt', String(c.speed))}${row('star', `${c.bond}%`)}</div>
+      <div class="tt">${def.name}${stage > 0 ? ` · <span style="color:#c084fc">${EVOLUTION_STAGE_NAMES[stage]}</span>` : ''} · <span style="color:${rc(def.rarity)}">${this.stars(def.rarity)} ${def.rarity}</span></div>
+      <div class="tg">${row('heart', `${c.hp}/${c.maxHp}`)}${row('sword', String(c.attack))}${row('shield', String(c.defense))}${row('bolt', String(c.speed))}${row('heart', `${c.bond}%`, '', 'bond')}</div>
       <div class="tx plain">${short(def.passiveAuraText.split(':')[0], 40)}</div>
       <div class="tk"><span>${def.signatureSkill.name}</span></div>
       <div class="th">${active ? 'Click · Dismiss' : 'Click · Summon'}</div>`;
+  }
+
+  /** the dots that show how far a beast has evolved (filled up to its stage) */
+  private stagePips(stage: number, maxStage: number): string {
+    if (maxStage <= 0) return '';
+    let out = '<span class="st-pips">';
+    for (let i = 0; i <= maxStage; i++) out += `<i class="${i <= stage ? 'on' : ''}"></i>`;
+    return `${out}</span>`;
   }
 
   // ===================================================================================================
@@ -644,6 +662,7 @@ export class MenuOverlay {
   private renderBeasts(): string {
     const d = this.d;
     const roster = d.companions.roster;
+    const shards = d.inventory.getCount('aether_shard');
     if (!roster.length) {
       return `<div class="empty-state">${glyph('paw', 54)}<b>No beasts yet</b><span>Weaken a wild beast, then throw an orb ${iconImg(itemIcon('capture_snare'), 'ic mini')}</span></div><div class="lg-foot">${this.legendStrip()}</div>`;
     }
@@ -651,28 +670,79 @@ export class MenuOverlay {
     const active = d.companions.getActiveIndex();
     const tiles = roster
       .map((c, i) => {
-        const def = COMPANIONS_DB[c.speciesId];
+        const def = d.companions.definitionOf(c) ?? COMPANIONS_DB[c.speciesId];
         const key = `b${i}`;
         this.tip(key, this.beastTip(c, i === active), rc(def.rarity));
         const hp = Math.round((c.hp / c.maxHp) * 100);
-        return `<div class="bcell">${this.tile({ key, icon: beastIcon(def), rar: def.rarity, act: 'bsel', data: { idx: i }, sel: i === this.beastIdx, eq: i === active, badge: `Lv${c.level}`, size: 'lg' })}<div class="hpbar"><i style="width:${hp}%"></i></div></div>`;
+        const st = d.companions.evolutionStatus(i, shards);
+        const extra = `${this.stagePips(st?.stage ?? 0, st?.maxStage ?? 0)}${st?.ready ? `<u class="evo-dot" title="Ready to evolve">${glyph('spark', 12)}</u>` : ''}`;
+        return `<div class="bcell">${this.tile({ key, icon: beastIcon(def), rar: def.rarity, act: 'bsel', data: { idx: i }, sel: i === this.beastIdx, eq: i === active, badge: `Lv${c.level}`, size: 'lg', extra })}<div class="hpbar"><i style="width:${hp}%"></i></div></div>`;
       })
       .join('');
     const c = roster[this.beastIdx];
-    const def = COMPANIONS_DB[c.speciesId];
+    const def = d.companions.definitionOf(c) ?? COMPANIONS_DB[c.speciesId];
     const isActive = this.beastIdx === active;
     const treats = d.inventory.getCount('beast_treat');
+    const st = d.companions.evolutionStatus(this.beastIdx, shards);
+    const stage = st?.stage ?? 0;
+    const tier = bondTier(c.bond);
+    const xpPct = Math.max(0, Math.min(100, Math.round((c.xp / Math.max(1, c.xpToNext)) * 100)));
+    const hpPct = Math.max(0, Math.min(100, Math.round((c.hp / Math.max(1, c.maxHp)) * 100)));
+
+    // ---- the next form: what it becomes, what it gains, what it needs ----
+    let evo = '';
+    if (st?.next) {
+      const next = st.next;
+      const nextDef = companionDefAt(c.speciesId, stage + 1) ?? def;
+      const after = d.companions.previewStats(this.beastIdx);
+      const up = (icon: string, from: number, to: number): string =>
+        `<div class="tr">${glyph(icon, 14)}<b>${to}</b>${delta(to - from)}</div>`;
+      const req = (ok: boolean, label: string): string => `<span class="rq ${ok ? 'ok' : 'no'}">${glyph(ok ? 'check' : 'lock', 12)}${label}</span>`;
+      evo = `<div class="bs-evo">
+        <div class="bs-evo-head">${glyph('spark', 14)}<span>Next form</span>
+          <button class="abtn gem evo-btn" data-act="bevolve" data-idx="${this.beastIdx}" ${st.ready ? '' : 'disabled'}>${glyph('spark', 14)}<span>${st.ready ? 'Evolve' : 'Not ready'}</span></button>
+        </div>
+        <div class="bs-evo-row">
+          <div class="bs-evo-pic" style="--rc:${rc(nextDef.rarity)}">${iconImg(beastIcon(nextDef), 'ic')}</div>
+          <div class="bs-evo-info">
+            <b>${nextDef.name}</b>
+            <span>${nextDef.title}</span>
+            ${after ? `<div class="bs-evo-stats">${up('heart', c.maxHp, after.maxHp)}${up('sword', c.attack, after.attack)}${up('shield', c.defense, after.defense)}${up('bolt', c.speed, after.speed)}</div>` : ''}
+          </div>
+        </div>
+        <div class="bs-evo-sig">${glyph('flash', 13)}<b>${next.signatureSkill.name}</b><span>${short(next.signatureSkill.description, 74)}</span></div>
+        <div class="bs-reqs">
+          ${req(st.levelMet, `Lv ${next.level}`)}${req(st.bondMet, `Bond ${next.bond}%`)}${req(st.shardsMet, `${next.shards} ${iconImg(itemIcon('aether_shard'), 'ic mini')}`)}
+        </div>
+      </div>`;
+    } else if (stage > 0) {
+      evo = `<div class="bs-evo max"><div class="bs-evo-head">${glyph('star', 14)}<span>Final form</span></div><div class="tx plain">${def.lore}</div></div>`;
+    }
+
     return `<div class="bs-wrap">
       <div class="bs-grid tl-scroll">${tiles}${this.legendStrip()}</div>
-      <div class="bs-detail">
-        <div class="bs-portrait" style="--rc:${rc(def.rarity)}">${iconImg(beastIcon(def), 'ic')}</div>
-        <div class="bs-name"><b>${c.nickname}</b>${c.nickname !== def.name ? `<span>${def.name}</span>` : ''}</div>
-        <div class="bs-stats">${row('heart', `${c.hp}/${c.maxHp}`)}${row('sword', String(c.attack))}${row('shield', String(c.defense))}${row('bolt', String(c.speed))}${row('star', `${c.bond}%`)}</div>
+      <div class="bs-detail tl-scroll">
+        <div class="bs-top">
+          <div class="bs-portrait" style="--rc:${rc(def.rarity)}">${iconImg(beastIcon(def), 'ic')}${this.stagePips(stage, st?.maxStage ?? 0)}</div>
+          <div class="bs-id">
+            <div class="bs-name"><b>${c.nickname}</b><span>${def.name}${stage > 0 ? ` · ${EVOLUTION_STAGE_NAMES[stage]}` : ''}</span></div>
+            <div class="bs-bar hp"><i style="width:${hpPct}%"></i><span>HP ${c.hp}/${c.maxHp}</span></div>
+            <div class="bs-bar xp"><i style="width:${xpPct}%"></i><span>Lv ${c.level} · ${Math.floor(c.xp)}/${c.xpToNext} XP</span></div>
+            <div class="bs-bar bond"><i style="width:${c.bond}%"></i><span>${glyph('heart', 11)} ${tier.name} · ${c.bond}%</span></div>
+          </div>
+        </div>
         <div class="bs-actions">
           <button class="abtn ${isActive ? '' : 'go'}" data-act="bsummon" data-idx="${this.beastIdx}">${glyph(isActive ? 'close' : 'paw', 16)}<span>${isActive ? 'Dismiss' : 'Summon'}</span></button>
           ${isActive && !def.visual.flies ? `<button class="abtn go" data-act="bride" data-idx="${this.beastIdx}">${glyph('horse', 16)}<span>Ride</span></button>` : ''}
           <button class="abtn" data-act="bfeed" data-idx="${this.beastIdx}" ${treats <= 0 ? 'disabled' : ''}>${iconImg(itemIcon('beast_treat'), 'ic mini')}<span>Feed ${treats}</span></button>
+          ${isActive ? `<button class="abtn" data-act="bpet" data-idx="${this.beastIdx}">${glyph('heart', 16)}<span>Pet <kbd>H</kbd></span></button>` : ''}
         </div>
+        <div class="bs-stats">${row('heart', String(c.maxHp))}${row('sword', String(c.attack))}${row('shield', String(c.defense))}${row('bolt', String(c.speed))}</div>
+        <div class="bs-moves">
+          <div class="bs-move"><b>${glyph('flash', 13)}${def.signatureSkill.name}</b><span>${def.signatureSkill.description}</span></div>
+          <div class="bs-move"><b>${glyph('rune', 13)}${def.passiveAuraText.split(':')[0]}</b><span>${def.passiveAuraText.split(':')[1]?.replace(' while active', '').trim() ?? ''}</span></div>
+        </div>
+        ${evo}
       </div>
     </div>`;
   }
@@ -944,6 +1014,20 @@ export class MenuOverlay {
         d.close();
         d.onToggleMount();
         return;
+      case 'bevolve': {
+        const idx = n(ds.idx);
+        if (!d.companions.evolutionStatus(idx, d.inventory.getCount('aether_shard'))?.ready) {
+          d.sfx('deny');
+          return;
+        }
+        // the game closes the menu and plays the film
+        d.onEvolveCompanion?.(idx);
+        return;
+      }
+      case 'bpet':
+        d.onPetCompanion?.();
+        d.sfx('select');
+        break;
       case 'bfeed': {
         const c = d.companions.roster[n(ds.idx)];
         if (c && d.inventory.removeItem('beast_treat', 1)) {

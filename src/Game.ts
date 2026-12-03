@@ -37,6 +37,8 @@ import { ThirdPersonCameraController } from './systems/ThirdPersonCameraControll
 import { UIManager } from './systems/UIManager';
 import { UnsealCinematic } from './systems/UnsealCinematic';
 import { LegendCinematic } from './systems/LegendCinematic';
+import { EvolutionCinematic } from './systems/EvolutionCinematic';
+import { EVOLUTION_STAGE_NAMES } from './data/companionEvolutions';
 import { LEGEND_BY_ISLAND_HOARD, MANTA_SPARE } from './data/companionsLegendary';
 import { COMPANIONS_DB } from './data/companions';
 import { WeaponManager } from './systems/WeaponManager';
@@ -115,6 +117,13 @@ export class Game {
   /** the film in which a Legend steps out of its relic (see awardLegend) */
   private legendFilm!: LegendCinematic;
   private legendSkip = false;
+  /** the film in which a beast sheds its form and becomes what it was meant to be (see beginEvolution) */
+  private evolutionFilm!: EvolutionCinematic;
+  private evolutionStage = false;
+  private stageHidden: THREE.Object3D[] = [];
+  private evolutionSkip = false;
+  /** seconds until the active beast next turns up something while exploring */
+  private forageTimer = 45;
   /** treats thrown into the Moon Pond so far */
   private moonFed = 0;
   /** Legends whose film has played (the roster alone cannot say: it is filled before the film so that a save keeps the beast) */
@@ -199,9 +208,11 @@ export class Game {
     this.cameraCtrl = new ThirdPersonCameraController(this.camera, canvas, this.world);
     this.unseal = new UnsealCinematic(this.cameraCtrl, this.sound);
     this.legendFilm = new LegendCinematic(this.scene, this.cameraCtrl, this.sound, this.vfx);
+    this.evolutionFilm = new EvolutionCinematic(this.scene, this.cameraCtrl, this.sound, this.vfx);
     window.addEventListener('pointerdown', () => {
       if (this.unseal.active) this.unsealSkip = true;
       if (this.legendFilm.active) this.legendSkip = true;
+      if (this.evolutionFilm.active) this.evolutionSkip = true;
     });
     this.detectionSystem = new EnemyDetectionSystem(this.world);
 
@@ -350,6 +361,12 @@ export class Game {
           this.player.setControlsEnabled(!open);
         }
       },
+        onEvolveCompanion: (idx) => {
+          this.beginEvolution(idx);
+        },
+        onPetCompanion: () => {
+          this.petCompanion();
+        },
         onSelectActiveCompanion: (idx) => {
           if (this.player.isMounted) {
             this.player.setMounted(false, 0);
@@ -557,6 +574,7 @@ export class Game {
   }
 
   public teleportToIsland(targetIdx: number, fromBossAscension = false): void {
+    if (this.evolutionFilm?.active) return;
     const clamped = Math.max(0, Math.min(ISLANDS_DB.length - 1, targetIdx));
     if (clamped > this.unlockedIslandIndex) {
       this.ui.showToast('Fell the lair monster first', 2200, 'lock');
@@ -649,7 +667,7 @@ export class Game {
   }
 
   private toggleBeastMount(): void {
-    if (!this.stateManager.isExplorationAllowed()) return;
+    if (!this.stateManager.isExplorationAllowed() || this.evolutionFilm.active) return;
     if (this.player.isMounted) {
       this.player.setMounted(false, 0);
       this.sound.playDodgeWhoosh();
@@ -1167,6 +1185,8 @@ export class Game {
       } else if (e.code === 'KeyY' && !this.ui.isModalOpen() && this.gameStarted) {
         const label = this.skipTime();
         this.ui.showToast(`${label} ${this.dayNight.clockText}`, 1600, 'clock');
+      } else if (e.code === 'KeyH' && !this.ui.isModalOpen()) {
+        this.petCompanion();
       } else if (e.code === 'KeyF' && !this.ui.isModalOpen()) {
         const ambushTarget = this.duelSystem.findStealthAmbushTarget(this.enemies);
         if (ambushTarget) {
@@ -1297,7 +1317,7 @@ export class Game {
 
   private triggerInteraction(): void {
     const obj = this.nearestInteractable;
-    if (!obj || this.unseal.active || this.legendFilm.active) return;
+    if (!obj || this.unseal.active || this.legendFilm.active || this.evolutionFilm.active) return;
 
     // Smoothly turn the 3D Player Character to face the interacted object!
     const dx = obj.position.x - this.player.position.x;
@@ -1562,6 +1582,140 @@ export class Game {
     this.companions.addCapturedCompanion(id, Math.max(8, Math.min(60, this.stats.level)), this.player.position, false);
   }
 
+  /** a beast is ready to become its next form: pay the shards, grow, and play the film */
+  private beginEvolution(idx: number): void {
+    if (this.evolutionFilm.active || this.legendFilm.active || this.unseal.active) return;
+    if (!this.stateManager.isExplorationAllowed() || !this.gameStarted) return;
+    const status = this.companions.evolutionStatus(idx, this.inventory.getCount('aether_shard'));
+    const next = status?.next;
+    if (!status || !next) {
+      this.ui.showToast('Final form', 1600, 'star');
+      this.sound.playUi('deny');
+      return;
+    }
+    if (!status.ready) {
+      const miss = !status.levelMet ? `Level ${next.level}` : !status.bondMet ? `Bond ${next.bond}%` : `${next.shards} Aether Shards`;
+      this.ui.showToast(miss, 1900, 'lock');
+      this.sound.playUi('deny');
+      return;
+    }
+    // the one that evolves is the one standing beside the hero
+    if (this.player.isMounted) this.player.setMounted(false, 0);
+    if (this.companions.getActiveIndex() !== idx) this.companions.setActiveCompanion(idx, this.player.position);
+    const rig = this.companions.activeRig;
+    if (!rig) return;
+    this.inventory.removeItem('aether_shard', next.shards);
+    const res = this.companions.evolve(idx);
+    if (!res) return;
+    const stage = res.comp.stage ?? 1;
+    this.ui.closeMenuModal();
+    this.ui.setInteractionPrompt(null);
+    this.evolutionSkip = false;
+    this.voices.hero('tame', { force: true, delay: 6.4 });
+    // the film plays on its own dark stage: the world steps out of the picture for its length, so no stall, lamp post or
+    // townsperson can ever crowd the lens
+    const stageY = this.world.getTerrainHeight(this.companions.worldPosition.x, this.companions.worldPosition.z);
+    this.setEvolutionStage(true);
+    this.evolutionFilm.start({
+      from: res.from,
+      to: res.to,
+      stage,
+      rig,
+      pos: this.companions.worldPosition.clone(),
+      yaw: this.companions.facingYaw,
+      hero: this.player,
+      hooks: {
+        ground: () => stageY,
+        done: (newRig, pos, yaw) => {
+          this.companions.activateWithRig(idx, newRig, pos, yaw);
+          this.ui.pushLootFeed(res.to.name, `Evolved · ${EVOLUTION_STAGE_NAMES[stage] ?? 'Ascended'}`, res.to.rarity);
+          this.ui.showToast(`${res.comp.nickname} evolved!`, 3200, 'star');
+          this.saveGameToStorage(true);
+        },
+        leave: () => this.setEvolutionStage(false),
+      },
+    });
+  }
+
+  /** the evolution film takes over the picture: the world (and anything roaming it) is put away until it is over */
+  private setEvolutionStage(on: boolean): void {
+    if (on === this.evolutionStage) return;
+    this.evolutionStage = on;
+    this.world.group.visible = !on;
+    this.dayNight.stageDark = on;
+    if (on) {
+      this.stageHidden = [];
+      for (const e of this.enemies) {
+        if (e.rootObject.visible) {
+          e.rootObject.visible = false;
+          this.stageHidden.push(e.rootObject);
+        }
+      }
+      for (const g of this.ringTrialMeshes) {
+        if (g.visible) {
+          g.visible = false;
+          this.stageHidden.push(g);
+        }
+      }
+    } else {
+      for (const o of this.stageHidden) o.visible = true;
+      this.stageHidden = [];
+    }
+  }
+
+
+  /** a pat on the head: the beast lights up and the bond grows a little */
+  private petCompanion(): void {
+    const comp = this.companions.activeCompanion;
+    if (!comp || !this.companions.activeRig) {
+      this.ui.showToast('Summon a beast first', 1500, 'paw');
+      return;
+    }
+    if (this.player.position.distanceTo(this.companions.worldPosition) > 4.4) {
+      this.ui.showToast(`${comp.nickname} is too far away`, 1500, 'paw');
+      return;
+    }
+    const res = this.companions.petActive(performance.now() / 1000);
+    if (!res) {
+      this.ui.showToast(`${comp.nickname} is content`, 1200, 'heart');
+      return;
+    }
+    const at = this.companions.worldPosition.clone();
+    this.vfx.spawnAuraRing(at, 0xf472b6);
+    this.sound.playBuff(true);
+    this.ui.spawnFloatingCombatText(at, this.camera, `♥ +${res.gained}`, 'heal');
+    this.ui.showToast(res.tierUp ? `${comp.nickname}: ${res.tier}!` : `${comp.nickname} · bond ${res.bond}%`, 1700, 'heart');
+  }
+
+  /** a beast that walks with the hero sniffs out a little something every so often (better finds the more it trusts him) */
+  private updateCompanionLife(dt: number): void {
+    const gs = this.stateManager.state;
+    const exploring = gs === GameState.Exploration || gs === GameState.EnemyDetected;
+    if (!exploring || !this.companions.activeCompanion || this.player.isMounted || this.ui.isModalOpen()) return;
+    // time passes faster while the hero is on the move
+    this.forageTimer -= dt * (0.35 + this.player.lastAnimRatio);
+    if (this.forageTimer > 0) return;
+    this.forageTimer = 55 + Math.random() * 40;
+    const nick = this.companions.activeCompanion.nickname;
+    const isl = ISLANDS_DB[this.currentIslandIndex];
+    const find = this.companions.rollForage(isl?.statMultiplier ?? 1);
+    const at = this.companions.worldPosition.clone();
+    this.vfx.spawnAuraRing(at, 0xfde68a);
+    this.companions.activeRig?.playAction('taunt', 0.9);
+    this.sound.playBuff(true);
+    if (find.kind === 'gold') {
+      this.inventory.addGold(find.amount);
+      this.ui.spawnFloatingCombatText(at, this.camera, `+${find.amount} Crowns`, 'buff');
+      this.ui.pushLootFeed(`+${find.amount} Crowns`, `${nick} dug it up`, 'Common');
+    } else {
+      const it = ITEMS_DB[find.itemId];
+      if (!it) return;
+      this.inventory.addItem(it.id, find.qty);
+      this.ui.spawnFloatingCombatText(at, this.camera, it.name, 'buff');
+      this.ui.pushLootFeed(it.name, `${nick} dug it up`, it.rarity ?? 'Uncommon');
+    }
+  }
+
   /**
    * A Legend steps out of its relic and joins the hero. `then` runs when the film is over. Returns false when there is nothing to
    * show (an unknown id, or the beast already walks with the hero)
@@ -1581,7 +1735,7 @@ export class Game {
     this.legendFilm.start(def, this.player, {
       spot: o.spot,
       ground: (x, z) => this.world.getTerrainHeight(x, z),
-      free: (a, b) => this.cameraCtrl.freeDistance(a, b, this.world.occluderMeshes),
+      free: (a, b) => this.duelSystem.sightClear(a, b),
       done: (rig, pos, yaw) => {
         const idx = this.companions.roster.findIndex((c) => c.speciesId === id);
         this.companions.activateWithRig(idx, rig, pos, yaw);
@@ -2012,7 +2166,7 @@ export class Game {
   }
 
   private updateNearestInteractable(): void {
-    if (!this.stateManager.isExplorationAllowed() || this.ui.isModalOpen() || this.unseal.active || this.legendFilm.active) {
+    if (!this.stateManager.isExplorationAllowed() || this.ui.isModalOpen() || this.unseal.active || this.legendFilm.active || this.evolutionFilm.active) {
       this.nearestInteractable = null;
       this.ui.setInteractionPrompt(null);
       return;
@@ -2095,6 +2249,9 @@ export class Game {
       } else if (this.legendFilm.active) {
         this.legendFilm.update(dt, this.legendSkip);
         this.legendSkip = false;
+      } else if (this.evolutionFilm.active) {
+        this.evolutionFilm.update(dt, this.evolutionSkip);
+        this.evolutionSkip = false;
       } else {
         this.duelSystem.update(dt, this.enemies);
       }
@@ -2107,7 +2264,7 @@ export class Game {
       // matrix updates) and comes back when the player nears. Colossal monsters are seen from far; people and beasts are not.
       // Between, far figures are re-posed only every 2nd / 3rd frame.
       for (const e of this.enemies) {
-        if (e.state === 'defeated') continue;
+        if (e.state === 'defeated' || this.evolutionStage) continue;
         const d = Math.hypot(e.position.x - this.player.position.x, e.position.z - this.player.position.z);
         const calm = e.state === 'patrol' || e.state === 'returning' || e.state === 'suspicious';
         const hide = calm && d > (e.isMonster ? 170 : e.isWildBeast ? 62 : 58);
@@ -2136,15 +2293,19 @@ export class Game {
       }
 
       // Update 3D Animal Companion following, riding mount, OR standing beside player in duels!
-      this.companions.updateWorldFollow(
-        dt,
-        this.player.position,
-        this.player.facingYaw,
-        inCombatPose,
-        this.duelSystem.activeCombatEnemy?.position,
-        this.player.isMounted,
-        this.player.lastAnimRatio
-      );
+      // (the evolution film owns the beast's rig while it plays)
+      if (!this.evolutionFilm.active) {
+        this.companions.updateWorldFollow(
+          dt,
+          this.player.position,
+          this.player.facingYaw,
+          inCombatPose,
+          this.duelSystem.activeCombatEnemy?.position,
+          this.player.isMounted,
+          this.player.lastAnimRatio
+        );
+        this.updateCompanionLife(dt);
+      }
 
       this.cameraCtrl.update(dt, this.player.position, this.player.facingYaw);
       this.heroRimLight.position.set(

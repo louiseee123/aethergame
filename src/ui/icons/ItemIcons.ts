@@ -294,13 +294,15 @@ export function weaponIcon(w: WeaponDefinition): IconSpec {
 
 let beastRigs = new Map<string, AnimalRig>();
 export function beastIcon(def: CompanionDefinition): IconSpec {
-  const key = `beast:${def.id}`;
+  // every evolution stage is its own picture (the evolved forms are bigger, recoloured and wear an aura)
+  const stage = def.stage ?? 0;
+  const key = `beast:${def.id}:${stage}`;
   let hit = cache.get(key);
   if (hit) return hit;
-  let rig = beastRigs.get(def.id);
+  let rig = beastRigs.get(key);
   if (!rig) {
     rig = new AnimalRig(def);
-    beastRigs.set(def.id, rig);
+    beastRigs.set(key, rig);
   }
   const wrap = new THREE.Group();
   wrap.add(rig.root);

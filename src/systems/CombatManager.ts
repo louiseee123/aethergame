@@ -21,6 +21,8 @@ import { foeVoice } from '../data/foeBarks';
 import type { FoeKind } from '../data/foeBarks';
 import { RARITY_ORDER, WEAPONS_DB } from '../data/weapons';
 import { CombatVFX } from '../world/CombatVFX';
+import { CineOverlay } from '../ui/CineOverlay';
+import { COMPANIONS_DB } from '../data/companions';
 import { weaponEffectColor } from '../world/ronin/weaponIcons';
 import { CombatChoreography } from './CombatChoreography';
 import { UltimateDirector } from './UltimateDirector';
@@ -91,6 +93,8 @@ export interface CombatUIState {
     nickname: string;
     speciesTitle: string;
     level: number;
+    /** 0 = base form, 1 / 2 = evolved */
+    stage: number;
     hp: number;
     maxHp: number;
     signatureName: string;
@@ -124,6 +128,23 @@ export interface CombatUIState {
 }
 
 const delay = (ms: number) => new Promise<void>((res) => setTimeout(res, ms));
+/**
+ * Wait `ms` of *simulated* time. A staged beat (a finisher, the taming reveal) must play out in full: slow-motion stretches
+ * this wait the way it stretches the animation, and a machine that renders slowly cannot cut the beat short.
+ */
+const waitSim = (ms: number) =>
+  new Promise<void>((res) => {
+    let left = ms;
+    let last = performance.now();
+    const tick = () => {
+      const now = performance.now();
+      left -= Math.min(100, now - last) * TimeScale.value;
+      last = now;
+      if (left <= 0) res();
+      else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
 
 export class CombatManager {
   private enemyCtrl: EnemyAIController | null = null;
@@ -494,9 +515,25 @@ export class CombatManager {
         const levelUp = ExperienceManager.awardXp(this.stats, xpGain);
         const compUp = this.companions.awardCompanionXp(Math.round(xpGain * 0.6));
 
-        await delay(650);
+        // the tamed beat: the orb empties and the new beast steps out at the hero's side under its own name card
         this.enemyCtrl.rootObject.scale.setScalar(this.enemyCtrl.def.visual.scale);
         this.poofAway(this.enemyCtrl);
+        const tamePos = this.companions.worldPosition.clone();
+        const wild = COMPANIONS_DB[this.enemyCtrl.def.wildSpeciesId];
+        const tameColor = wild?.visual.eyeOrGlowColor ?? 0x2dd4bf;
+        const ownShot = this.startTameShot(actorPos, tamePos, 2.3);
+        CineOverlay.begin(tameColor, 'Beast Tamed', captured.nickname, 'bond');
+        CineOverlay.flash(tameColor, 320, 0.5);
+        this.sound.playMountSummon();
+        this.cameraCtrl.triggerShake(0.22, 0.5);
+        this.vfx.spawnShockwave(tamePos.clone(), tameColor, 2.2);
+        this.vfx.spawnAuraRing(tamePos, tameColor);
+        this.companions.activeRig?.setHappy(2.3);
+        await waitSim(2300);
+        CineOverlay.end();
+        if (ownShot) this.cameraCtrl.endCinematic();
+        this.cameraCtrl.returnToDefaultCombatFraming();
+        await delay(350);
         this.enemyCtrl.markDefeated();
         this.stateManager.transitionTo(GameState.Victory);
 
@@ -1281,7 +1318,9 @@ export class CombatManager {
     const snap = this.createPlayerSnapshot();
     const eDef = this.enemyCtrl.def.attributes.defense;
     const bondMult = 1 + (comp.bond / 100) * 0.2;
-    const raw = (snap.attributes.attack * 1.25 + w.baseDamage * 1.15 + comp.attack * 1.9 * bondMult) * combo.power * (34 / (34 + eDef * 0.55));
+    // an evolved beast hits harder in the combo: +15% per stage
+    const evoMult = 1 + 0.15 * (comp.stage ?? 0);
+    const raw = (snap.attributes.attack * 1.25 + w.baseDamage * 1.15 + comp.attack * 1.9 * bondMult) * combo.power * evoMult * (34 / (34 + eDef * 0.55));
     const total = Math.max(24, Math.round(raw * (0.95 + Math.random() * 0.1)));
     const lethal = total >= this.enemyCtrl.def.attributes.hp;
     const n = combo.def.impacts.length;
@@ -1530,6 +1569,65 @@ export class CombatManager {
     }
   }
 
+  /**
+   * The taming beat's own two-shot: the hero and the new beast face to face, both fully in frame, the lens drifting in.
+   * The beast takes the right of the frame (its name card sits on the left) unless a prop or a wall is in the way there.
+   * Returns false when another film already owns the camera.
+   */
+  private startTameShot(heroPos: THREE.Vector3, beastPos: THREE.Vector3, secs: number): boolean {
+    if (this.cameraCtrl.cinematicActive) return false;
+    const u = beastPos.clone().sub(heroPos).setY(0);
+    const span = u.length();
+    if (span < 0.05) u.set(1, 0, 0);
+    else u.divideScalar(span);
+    const up = new THREE.Vector3(0, 1, 0);
+    const mid = heroPos.clone().lerp(beastPos, 0.5);
+    // how tall is the new beast? a great bear needs the lens further back than a cat
+    const rig = this.companions.activeRig;
+    const box = rig ? new THREE.Box3().setFromObject(rig.root) : null;
+    const tall = box && isFinite(box.max.y) ? Math.max(0.5, box.max.y - box.min.y) : 1.2;
+    const fitH = Math.max(1, (tall + 0.5) / 2.1);
+    // portrait phones need the lens further back to hold both figures
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    const fit = Math.max(1, 1.5 / aspect) * fitH;
+    // the pair sits in the middle of the picture (the letterbox bars eat the top and bottom of the frame)
+    const look = mid.clone().addScaledVector(up, Math.max(0.9, tall * 0.45));
+    const beastLook = beastPos.clone().addScaledVector(up, Math.max(0.9, tall * 0.45));
+    const far = 5.9 * fit;
+    // the lens stands square to the pair; of the two sides keep the one with more room (props, walls, stalls)
+    const sides = [-1, 1].map((k) => new THREE.Vector3(u.z * k, 0, -u.x * k));
+    const room = (n: THREE.Vector3): number => {
+      const a = look.clone().addScaledVector(n, far).addScaledVector(u, -0.9);
+      const b = look.clone().addScaledVector(n, 4.3 * fit).addScaledVector(u, -1.3);
+      return Math.min(this.cameraCtrl.obstacleDistance(look, a), this.cameraCtrl.obstacleDistance(look, b));
+    };
+    const d0 = room(sides[0]);
+    const d1 = room(sides[1]);
+    const n = d0 >= d1 ? sides[0] : sides[1];
+    const free = Math.max(d0, d1);
+    const pull = free === Infinity ? 1 : Math.min(1, Math.max(1.4, free - 0.35) / far);
+    const t0 = performance.now();
+    const progress = (): number => Math.min(1, (performance.now() - t0) / (secs * 1000));
+    this.cameraCtrl.startCinematic((_p, out) => {
+      const e = progress();
+      const k = 1 - Math.pow(1 - e, 2.4); // ease-out push-in
+      const dist = (5.9 - 1.3 * k) * fit * pull;
+      const turn = 0.1 + 0.16 * k; // a few degrees around the pair, toward the beast's face
+      const c = Math.cos(turn);
+      const s = Math.sin(turn);
+      const dx = n.x * c - u.x * s;
+      const dz = n.z * c - u.z * s;
+      out.pos.set(look.x + dx * dist, look.y + 0.5 - 0.2 * k, look.z + dz * dist);
+      const floor = this.cameraCtrl.groundAt(out.pos.x, out.pos.z) + 0.5;
+      if (out.pos.y < floor) out.pos.y = floor;
+      out.look.copy(look).lerp(beastLook, 0.3 + 0.2 * k);
+      out.fov = 46 - 6 * k;
+      out.shake = 0;
+      out.roll = 0;
+    }, progress);
+    return true;
+  }
+
   /** the body goes up in a cloud of dust right before the model is taken out of the world */
   private poofAway(foe: EnemyAIController): void {
     const big = foe.isMonster || foe.def.isBoss;
@@ -1713,7 +1811,7 @@ export class CombatManager {
       const compRes = this.companions.awardCompanionXp(Math.round(def.xpReward * 0.75));
 
       if (def.isBoss && def.bossIsland !== undefined) this.bossSay('defeat', BOSS_LINES[def.bossIsland]?.defeat ?? BOSSES[Math.min(BOSSES.length - 1, def.bossIsland)].defeat, 0.5);
-      await delay(this.enemyCtrl.isMonster ? 2500 : 1250);
+      await waitSim(this.enemyCtrl.isMonster ? 2500 : 1250);
       this.poofAway(this.enemyCtrl);
       this.enemyCtrl.markDefeated();
 
@@ -1880,6 +1978,7 @@ export class CombatManager {
               nickname: comp.nickname,
               speciesTitle: compDef.name,
               level: comp.level,
+              stage: comp.stage ?? 0,
               hp: comp.hp,
               maxHp: comp.maxHp,
               signatureName: compDef.signatureSkill.name,

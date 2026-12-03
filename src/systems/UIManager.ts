@@ -58,6 +58,10 @@ export interface UIManagerActions {
   onDefeatRespawn: () => void;
   onModalVisibilityChange: (open: boolean) => void;
   onSelectActiveCompanion: (index: number) => void;
+  /** the Beasts tab: this beast is ready to evolve (the game pays the shards and plays the film) */
+  onEvolveCompanion?: (index: number) => void;
+  /** a pat on the head for the beast that is out */
+  onPetCompanion?: () => void;
   onFastTravelTo: (x: number, z: number, name: string) => void;
   onTeleportToIsland: (islandIndex: number) => void;
   getIslandProgress: () => { currentIslandIndex: number; unlockedIslandIndex: number };
@@ -106,6 +110,7 @@ export class UIManager {
   private hudGoldText!: HTMLElement;
   private hudWeaponText!: HTMLElement;
   private hudCompanionBox!: HTMLElement;
+  private hudPetsBtn!: HTMLElement;
   private hudCompassEl!: HTMLElement;
   private hudIslandPill!: HTMLElement;
   private hudClockPill!: HTMLElement;
@@ -167,6 +172,7 @@ export class UIManager {
       getIslandProgress: () => actions.getIslandProgress(),
       getKnownRunes: () => actions.getKnownRunes(),
       onSelectActiveCompanion: (i) => actions.onSelectActiveCompanion(i),
+      onEvolveCompanion: (i) => actions.onEvolveCompanion?.(i),
       onFastTravelTo: (x, z, n) => actions.onFastTravelTo(x, z, n),
       onTeleportToIsland: (i) => actions.onTeleportToIsland(i),
       onToggleMount: () => actions.onToggleMount(),
@@ -246,6 +252,7 @@ export class UIManager {
             <button id="touch-btn-mount" class="touch-action-btn teal-ring" type="button" aria-label="Ride">${glyph('horse', 26)}</button>
             <button id="touch-btn-warp" class="touch-action-btn warp-btn" type="button" aria-label="Realms">${glyph('planet', 26)}</button>
             <button id="touch-btn-swap" class="touch-action-btn" type="button" aria-label="Swap weapon">${glyph('swap', 26)}</button>
+            <button id="touch-btn-pet" class="touch-action-btn" type="button" aria-label="Pet">${glyph('heart', 26)}</button>
           </div>
         </div>
 
@@ -324,6 +331,7 @@ export class UIManager {
     this.hudGoldText = this.root.querySelector('#hud-gold-text')!;
     this.hudWeaponText = this.root.querySelector('#hud-weapon-text')!;
     this.hudCompanionBox = this.root.querySelector('#hud-companion-box')!;
+    this.hudPetsBtn = this.root.querySelector('#btn-open-pets')!;
     this.hudCompassEl = this.root.querySelector('#hud-compass')!;
     this.hudIslandPill = this.root.querySelector('#hud-island-pill')!;
     this.hudClockPill = this.root.querySelector('#hud-clock-pill')!;
@@ -592,6 +600,7 @@ export class UIManager {
     bindTap('#touch-btn-mount', () => this.actions.onToggleMount());
     bindTap('#touch-btn-warp', () => this.openMenuModal('realms'));
     bindTap('#touch-btn-swap', () => this.actions.onTouchSwapWeapon());
+    bindTap('#touch-btn-pet', () => this.actions.onPetCompanion?.());
     bindTap('#touch-btn-interact', () => this.actions.onTouchPrimaryInteractOrAmbush());
     bindTap('#touch-btn-stealth', (btn) => {
       const sneaking = this.actions.onTouchStealthToggle();
@@ -902,20 +911,28 @@ export class UIManager {
     const compDef = this.companions.activeDefinition;
     if (comp && compDef) {
       const cHpPct = Math.round((comp.hp / comp.maxHp) * 100);
-      const sig = `${comp.uid}|${compDef.id}`;
+      const stage = comp.stage ?? 0;
+      const sig = `${comp.uid}|${compDef.id}|${stage}`;
       if (this.hudCompanionBox.dataset.sig !== sig) {
         this.hudCompanionBox.dataset.sig = sig;
-        this.hudCompanionBox.innerHTML = `<div class="pet-pic" style="--rc:${RARITY_CONFIG[compDef.rarity]?.cssColor ?? '#2dd4bf'}">${iconImg(beastIcon(compDef), 'ic')}</div><div class="pet-bars"><div class="pet-hp"><i></i></div><span class="pet-lv">Lv ${comp.level}</span></div>`;
+        this.hudCompanionBox.innerHTML = `<div class="pet-pic" style="--rc:${RARITY_CONFIG[compDef.rarity]?.cssColor ?? '#2dd4bf'}">${iconImg(beastIcon(compDef), 'ic')}${
+          stage > 0 ? `<u class="pet-st">${'I'.repeat(stage)}</u>` : ''
+        }</div><div class="pet-bars"><div class="pet-hp"><i></i></div><div class="pet-xp"><i></i></div><span class="pet-lv">Lv ${comp.level}</span></div>`;
       }
       const hpEl = this.hudCompanionBox.querySelector('.pet-hp i') as HTMLElement | null;
       if (hpEl) hpEl.style.width = `${cHpPct}%`;
+      const xpEl = this.hudCompanionBox.querySelector('.pet-xp i') as HTMLElement | null;
+      if (xpEl) xpEl.style.width = `${Math.max(0, Math.min(100, Math.round((comp.xp / Math.max(1, comp.xpToNext)) * 100)))}%`;
       const lvEl = this.hudCompanionBox.querySelector('.pet-lv');
       if (lvEl && lvEl.textContent !== `Lv ${comp.level}`) lvEl.textContent = `Lv ${comp.level}`;
+      this.hudCompanionBox.classList.toggle('evo', this.companions.anyEvolutionReady(this.inventory.getCount('aether_shard')));
       this.hudCompanionBox.classList.remove('hidden');
     } else {
       this.hudCompanionBox.classList.add('hidden');
       this.hudCompanionBox.dataset.sig = '';
     }
+    // the Beasts button twinkles while one of them is ready to evolve
+    this.hudPetsBtn.classList.toggle('rdy', this.companions.anyEvolutionReady(this.inventory.getCount('aether_shard')));
 
     // compass tape: current heading, nearest bastion distance
     const deg = (((THREE.MathUtils.radToDeg(-cameraYaw) % 360) + 360) % 360);
@@ -1511,6 +1528,12 @@ export class UIManager {
       const odReady = state.playerOverdrive >= 100;
       const healCount = this.inventory.getCombatItems().reduce((n, x) => n + x.entry.quantity, 0);
       const wTip = `<div class="tn">${w.name}</div><div class="tt">${w.subType}</div><div class="tg"><div class="tr">${glyph('target', 15)}<b>${w.accuracy}%</b></div></div>`;
+      // the Beast tile is the beast itself: its portrait, its form, its bond
+      const petDef = this.companions.activeDefinition;
+      const pet = this.companions.activeCompanion;
+      const petImg = petDef && pet ? iconImg(beastIcon(petDef), 'ic') : null;
+      const petStage = pet?.stage ?? 0;
+      const petTip = petDef && pet ? `<div class="tn">${pet.nickname}<span class="plus">Lv.${pet.level}</span></div><div class="tt">${petDef.name}${petStage > 0 ? ` · ${'I'.repeat(petStage)}` : ''}</div><div class="tx plain">${petDef.signatureSkill.name}</div>` : '';
 
       this.commandDeckEl.innerHTML = `
         ${odReady || state.canQuickSwapStrike ? `<div class="deck-special">
@@ -1520,7 +1543,7 @@ export class UIManager {
         <div class="deck-grid">
           ${this.deckTile({ id: 'cmd-attack', icon: w.category === 'firearm' ? 'target' : 'sword', img: iconImg(weaponIcon(w), 'ic'), label: 'Attack', key: '1', cls: 'atk', tip: wTip })}
           ${this.deckTile({ id: 'cmd-skill', icon: 'flash', label: 'Arts', key: '2', cls: 'art' })}
-          ${this.deckTile({ id: 'cmd-companion', icon: 'paw', label: 'Beast', key: '3', cls: 'pet', disabled: !hasCompanion })}
+          ${this.deckTile({ id: 'cmd-companion', img: petImg ?? undefined, icon: petImg ? undefined : 'paw', label: 'Beast', key: '3', cls: 'pet', disabled: !hasCompanion, tip: petTip })}
           ${this.deckTile({ id: 'cmd-item', img: iconImg(itemIcon('health_potion'), 'ic'), label: 'Items', key: '4', chips: healCount > 0 ? String(healCount) : '' })}
           ${this.deckTile({ id: 'cmd-capture', img: iconImg(itemIcon('capture_snare'), 'ic'), label: 'Capture', key: '5', cls: state.isWildBeast ? 'cap' : '', disabled: !(state.isWildBeast && totalOrbs > 0), chips: state.isWildBeast ? String(totalOrbs) : '' })}
           ${this.deckTile({ id: 'cmd-escape', icon: 'bolt', label: 'Flee', key: '6', disabled: state.isBoss && !state.isMonster })}
@@ -1595,11 +1618,18 @@ export class UIManager {
 
     if (this.currentSubmenu === 'companion' && state.companionInfo) {
       const ci = state.companionInfo;
+      const petDef = this.companions.activeDefinition;
+      const pet = this.companions.activeCompanion;
+      const petStage = pet?.stage ?? 0;
+      const head = petDef && pet
+        ? `<div class="pet-head"><div class="pet-pic" style="--rc:${RARITY_CONFIG[petDef.rarity]?.cssColor ?? '#2dd4bf'}">${iconImg(beastIcon(petDef), 'ic')}</div><div class="pet-head-t"><b>${pet.nickname}</b><span>${petDef.name}${petStage > 0 ? ` · ${'I'.repeat(petStage)}` : ''} · ${glyph('heart', 11)} ${pet.bond}%</span></div></div>`
+        : '';
+      const sigMult = petDef ? Math.round(petDef.signatureSkill.powerMultiplier * 100) : 0;
       this.commandDeckEl.innerHTML = `
-        <div class="deck-head">${back()}</div>
+        <div class="deck-head">${back()}${head}</div>
         <div class="deck-grid skills">
-          ${this.deckTile({ icon: 'paw', label: 'Strike', key: '1', cls: 'comp-move pet', data: { move: 'strike' } })}
-          ${this.deckTile({ icon: 'flash', label: ci.signatureName, key: '2', cls: 'comp-move cap', data: { move: 'signature' }, disabled: ci.signatureCooldown > 0, cd: ci.signatureCooldown, tip: `<div class="tn">${ci.signatureName}</div><div class="tx plain">${ci.signatureDesc.split(/[.!](?:\s|$)/)[0]}</div>` })}
+          ${this.deckTile({ icon: 'paw', label: 'Strike', key: '1', cls: 'comp-move pet', data: { move: 'strike' }, chips: '<span>×110</span>', tip: `<div class="tn">Coordinated Fang Strike</div><div class="tx plain">${pet?.nickname ?? 'Your beast'} lunges on your command (1.1x beast damage).</div>` })}
+          ${this.deckTile({ icon: 'flash', label: ci.signatureName, key: '2', cls: 'comp-move cap', data: { move: 'signature' }, disabled: ci.signatureCooldown > 0, cd: ci.signatureCooldown, chips: `<span>×${sigMult}</span>`, tip: `<div class="tn">${ci.signatureName}</div><div class="tx plain">${ci.signatureDesc.split(/[.!](?:\s|$)/)[0]}</div>` })}
           ${ci.comboName ? this.deckTile({ icon: 'combo', label: 'Combo', key: '3', cls: 'comp-move combo', style: this.comboStyle(ci.comboColor), data: { move: 'combo' }, disabled: ci.comboCooldown > 0, cd: ci.comboCooldown, tip: `<div class=\"tn\">${ci.comboName}</div><div class=\"tx plain\">${ci.comboDesc}</div>` }) : ''}
         </div>`;
       wireBack();
