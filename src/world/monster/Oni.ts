@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { CreatureAction } from '../creature/QuadrupedAnimator';
 import { MonsterBase, type Ch } from './MonsterBase';
-import { G, Limb, coneAt, grp, hornGeometry, lerp, mergeGeos, mesh, spike, wob } from './MonsterKit';
+import { G, Limb, coneAt, grp, hornGeometry, lerp, mergeGeos, mesh, rbox, spike, wob } from './MonsterKit';
 
 interface Arm {
   sh: THREE.Group;
@@ -64,7 +64,7 @@ export class Oni extends MonsterBase {
     const bars: THREE.BufferGeometry[] = [];
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2 + 0.3;
-      const g = new THREE.BoxGeometry(0.18, 0.7, 0.05);
+      const g = rbox(0.18, 0.7, 0.05).clone();
       g.rotateZ(Math.sin(a) * 0.3);
       g.translate(Math.sin(a) * 1.27 * 1.0, 3.05, Math.cos(a) * 1.0 * 0.78);
       g.rotateY(0);
@@ -86,7 +86,7 @@ export class Oni extends MonsterBase {
       mesh(T, G.sphere(8), skinDark, [sx * 0.4, 0.7, 0.72], [0.4, 0.34, 0.14]);
     }
     // bead necklace + a pauldron of iron plates on the right shoulder
-    mesh(T, new THREE.TorusGeometry(0.78, 0.09, 6, 14), bead, [0, 2.0, 0.12], [1, 1, 1], [Math.PI / 2 - 0.3, 0, 0]);
+    mesh(T, new THREE.TorusGeometry(0.78, 0.09, 12, 28), bead, [0, 2.0, 0.12], [1, 1, 1], [Math.PI / 2 - 0.3, 0, 0]);
     mesh(T, G.sphere(10), iron, [-1.75, 2.0, 0], [0.7, 0.4, 0.7]);
     for (let k = 0; k < 4; k++) spike(T, ironLight, [-1.75 + Math.cos(k * 1.57) * 0.4, 2.2, Math.sin(k * 1.57) * 0.4], [Math.cos(k * 1.57), 1.2, Math.sin(k * 1.57)], 0.1, 0.38, 4);
 

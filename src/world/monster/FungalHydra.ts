@@ -66,7 +66,7 @@ export class FungalHydra extends MonsterBase {
       const a = i * 2.4;
       const r = 0.45 + (i % 4) * 0.5;
       const y = 0.82 * Math.sqrt(Math.max(0.05, 1 - (r / 2.7) ** 2));
-      const s = new THREE.SphereGeometry(0.2 + (i % 3) * 0.07, 6, 4);
+      const s = new THREE.SphereGeometry(0.2 + (i % 3) * 0.07, 20, 14);
       s.scale(1, 0.4, 1);
       s.translate(Math.cos(a) * r, y - 0.04, Math.sin(a) * r);
       spots.push(s);

@@ -33,7 +33,7 @@ import { EnemyDetectionSystem } from './systems/EnemyDetectionSystem';
 import { EquipmentManager } from './systems/EquipmentManager';
 import { ExperienceManager } from './systems/ExperienceManager';
 import { InventoryManager } from './systems/InventoryManager';
-import { PlayerController } from './systems/PlayerController';
+import { ARRIVAL_POINT, PlayerController } from './systems/PlayerController';
 import { SaveSystem } from './systems/SaveSystem';
 import { ThirdPersonCameraController } from './systems/ThirdPersonCameraController';
 import { UIManager } from './systems/UIManager';
@@ -101,6 +101,8 @@ export class Game {
   private vfx: CombatVFX;
   private player: PlayerController;
   private companions: CompanionManager;
+  /** a new game opens the primer once the hero has landed (not during the drop) */
+  private primerAfterArrival = false;
   private cameraCtrl: ThirdPersonCameraController;
   private detectionSystem: EnemyDetectionSystem;
   private duelSystem: DuelInitiationSystem;
@@ -225,6 +227,17 @@ export class Game {
     this.player.setControlsEnabled(false);
     this.companions = new CompanionManager(this.scene, this.world);
     this.cameraCtrl = new ThirdPersonCameraController(this.camera, canvas, this.world);
+    // the skyfall arrival ends with a shockwave on the village road; the primer waits for the touchdown
+    this.player.onSkyfallLanded = (pos) => {
+      this.vfx.spawnShockwave(pos, 0x7dd3fc, 1.7);
+      this.vfx.spawnOverdriveBurst(pos, 0x38bdf8);
+      this.sound.playSlamBoom();
+      this.cameraCtrl.triggerShake(0.55, 0.42);
+      if (this.primerAfterArrival) {
+        this.primerAfterArrival = false;
+        window.setTimeout(() => this.openTutorial(), 900);
+      }
+    };
     this.unseal = new UnsealCinematic(this.cameraCtrl, this.sound);
     this.legendFilm = new LegendCinematic(this.scene, this.cameraCtrl, this.sound, this.vfx);
     this.evolutionFilm = new EvolutionCinematic(this.scene, this.cameraCtrl, this.sound, this.vfx);
@@ -312,7 +325,6 @@ export class Game {
         applyClassMods(this.stats.base, cls);
         this.stats.look = sanitizeLook(profile.look);
         this.player.rig.setHeroClass(cls, coatHex, glowHex, this.stats.look);
-        this.player.rig.root.rotation.y = this.player.facingYaw;
         this.weapons.startKit(cls, true);
         const sw = this.weapons.weapons.findIndex((w) => w.id === profile.startWeapon);
         if (sw >= 0) this.weapons.equipByIndex(sw);
@@ -320,8 +332,9 @@ export class Game {
         this.grantArmory(5600);
 
         this.gameStarted = true;
-        this.player.setControlsEnabled(true);
+        this.player.setControlsEnabled(true); // input is ignored until the skyfall lands
         this.sound.startAmbientWind();
+        this.arriveAtVillage(13);
         this.ui.showToast('Find the Marshal', 4200, 'chat');
         // the primer comes up over the first seconds of the adventure (unless the player asked never to see it again)
         let off = false;
@@ -330,7 +343,7 @@ export class Game {
         } catch {
           /* storage unavailable */
         }
-        if (!off) this.openTutorial();
+        if (!off) this.primerAfterArrival = true;
       },
       onContinueSavedGame: () => {
         this.stage.exit(this.camera);
@@ -374,10 +387,8 @@ export class Game {
           }
         }
         this.player.rig.revive();
-        this.player.rig.root.rotation.set(0, 0, 0);
         TimeScale.reset();
-        this.player.position.set(0, this.world.getTerrainHeight(0, 8), 8);
-        this.player.rig.root.position.copy(this.player.position);
+        this.arriveAtVillage(9);
         this.stats.fullRestore();
         this.companions.healAllCompanions();
         this.cameraCtrl.setExplorationMode();
@@ -629,6 +640,22 @@ export class Game {
     this.dayNight.snap();
   }
 
+  /**
+   * The hero's entrance into a village: a skyfall onto the road at the north gate, the camera cutting to a wide shot
+   * behind them and easing in. Far from the well, with the plaza, the hall and the clock tower in view.
+   */
+  private arriveAtVillage(dropHeight = 12): void {
+    const { x, z, yaw } = ARRIVAL_POINT;
+    const y = this.world.getTerrainHeight(x, z);
+    this.player.beginSkyfall(x, z, yaw, dropHeight);
+    this.cameraCtrl.beginArrivalShot(this.player.position, yaw, 2.8);
+    this.sound.playDodgeWhoosh();
+    if (this.companions.activeRig) {
+      this.companions.worldPosition.set(x + 1.8, y, z - 0.9);
+      this.companions.activeRig.root.position.copy(this.companions.worldPosition);
+    }
+  }
+
   public teleportToIsland(targetIdx: number, fromBossAscension = false): void {
     if (this.evolutionFilm?.active) return;
     const clamped = Math.max(0, Math.min(ISLANDS_DB.length - 1, targetIdx));
@@ -669,22 +696,12 @@ export class Game {
     }
     this.world.setLairBeam(this.monstersSlain.has(clamped));
 
-    // Spawn player right in front of the Sanctuary Astral Nexus Gate!
-    const sx = 0;
-    const sz = 10;
-    const sy = this.world.getTerrainHeight(sx, sz);
-    this.player.position.set(sx, sy, sz);
-    this.player.rig.root.position.set(sx, sy + this.player.mountSaddleOffset, sz);
-    if (this.companions.activeRig) {
-      this.companions.worldPosition.set(sx + 1.6, sy, sz + 1.2);
-      this.companions.activeRig.root.position.copy(this.companions.worldPosition);
-    }
+    // the hero drops in on the village road, the whole town in front of them
+    this.arriveAtVillage(11);
 
     this.stats.fullRestore();
     this.companions.healAllCompanions();
     this.sound.playVictory();
-    this.vfx.spawnOverdriveBurst(this.player.position, island.palette.crystalColor);
-    this.vfx.spawnAuraRing(this.player.position, 0xe879f9);
 
     if (fromBossAscension) {
       this.ui.pushLootFeed(island.name.split(': ')[1] ?? island.name, island.subtitle, 'Mythic');

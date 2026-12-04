@@ -94,7 +94,7 @@ export class Griffin extends MonsterBase {
     const crest: THREE.BufferGeometry[] = [];
     for (let i = 0; i < 6; i++) crest.push(coneAt([(i - 2.5) * 0.1, 0.4, -0.05 - Math.abs(i - 2.5) * 0.06], [(i - 2.5) * 0.15, 1, -0.5], 0.07, 0.7 - Math.abs(i - 2.5) * 0.08, 4));
     mesh(head, mergeGeos(crest), gold, [0, 0, 0], 1);
-    this.halo = mesh(head, new THREE.TorusGeometry(1.0, 0.045, 6, 28), this.haloMat, [0, 0.1, -0.7], 1, [0.2, 0, 0]);
+    this.halo = mesh(head, new THREE.TorusGeometry(1.0, 0.045, 12, 56), this.haloMat, [0, 0.1, -0.7], 1, [0.2, 0, 0]);
 
     // ---- tail: lion's tuft ----
     this.tail = new SkinChain(3.6, 6, (t) => 0.3 - 0.14 * t, marble, { sides: 7 });

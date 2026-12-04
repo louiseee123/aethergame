@@ -58,9 +58,9 @@ export class Kraken extends MonsterBase {
     mesh(Mt, G.sphere(16), skin, [0, 0.5, -0.5], [1.75, 2.15, 1.85], [0, 0, 0], true);
     mesh(Mt, G.sphere(14), skin, [0, -0.5, 0.65], [1.55, 1.15, 1.45], [0, 0, 0], true);
     // brass plate shell over the crown (a partial sphere), riveted
-    const shellGeo = new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.46);
+    const shellGeo = new THREE.SphereGeometry(1, 60, 30, 0, Math.PI * 2, 0, Math.PI * 0.46);
     mesh(Mt, shellGeo, brass, [0, 0.98, -0.62], [1.86, 2.32, 1.98], [-0.18, 0, 0], true);
-    const bands = new THREE.TorusGeometry(1, 0.045, 5, 24);
+    const bands = new THREE.TorusGeometry(1, 0.045, 12, 48);
     for (let i = 0; i < 4; i++) {
       const y = 0.0 + i * 0.5;
       const r = Math.sqrt(Math.max(0.1, 1 - ((y - 0.55) / 2.2) ** 2));
@@ -75,7 +75,7 @@ export class Kraken extends MonsterBase {
     const rv: THREE.BufferGeometry[] = [];
     for (let i = 0; i < 14; i++) {
       const a = (i / 14) * Math.PI * 2;
-      const s = new THREE.SphereGeometry(0.07, 5, 4);
+      const s = new THREE.SphereGeometry(0.07, 22, 14);
       s.translate(Math.cos(a) * 1.5, 1.9 - (i % 2) * 0.25, Math.sin(a) * 1.55 - 0.55);
       rv.push(s);
     }
@@ -93,7 +93,7 @@ export class Kraken extends MonsterBase {
       this.eyes.push(eye);
     }
     mesh(head, G.sphere(10), skinLight, [0, -0.45, 0.2], [0.9, 0.62, 0.85]);
-    mesh(head, new THREE.TorusGeometry(0.62, 0.11, 6, 14), suck, [0, -0.48, 0.5], [1, 1, 1], [Math.PI / 2 - 0.3, 0, 0]);
+    mesh(head, new THREE.TorusGeometry(0.62, 0.11, 12, 28), suck, [0, -0.48, 0.5], [1, 1, 1], [Math.PI / 2 - 0.3, 0, 0]);
     this.beakTop.position.set(0, -0.35, 0.55);
     head.add(this.beakTop);
     mesh(this.beakTop, hornGeometry(0.95, 0.3, 1.5, 6, 5), beakMat, [0, 0.0, 0.0], 1, [Math.PI * 0.55, 0, 0]);

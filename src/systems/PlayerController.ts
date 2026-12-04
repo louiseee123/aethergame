@@ -6,9 +6,15 @@ import { WorldEnvironment } from '../world/WorldEnvironment';
 
 export type LocomotionMode = 'idle' | 'walk' | 'run' | 'sprint' | 'crouch' | 'dodge' | 'mounted';
 
+/**
+ * Where the hero enters every village: on the road at the north gate, turned towards the clock tower and the Astral
+ * gate, with the Marshal and the hall beyond the plaza. Neither the well nor the fountain is behind the hero here.
+ */
+export const ARRIVAL_POINT = { x: -1, z: -8, yaw: (-30 * Math.PI) / 180 };
+
 export class PlayerController {
   public rig: CharacterRig;
-  public position: THREE.Vector3 = new THREE.Vector3(0, 0, 8);
+  public position: THREE.Vector3 = new THREE.Vector3(ARRIVAL_POINT.x, 0, ARRIVAL_POINT.z);
   public velocityY: number = 0;
   public isGrounded: boolean = true;
   public isCrouching: boolean = false;
@@ -16,8 +22,15 @@ export class PlayerController {
   public isMounted: boolean = false;
   public mountSaddleOffset: number = 0;
   public locomotionMode: LocomotionMode = 'idle';
-  public facingYaw: number = Math.PI; // Facing North (-Z) initially
+  public facingYaw: number = ARRIVAL_POINT.yaw;
   public lastAnimRatio: number = 0;
+
+  // skyfall arrival: the hero drops out of the sky and lands in a crouch
+  private skyfall = false;
+  private skyfallTrail = 0;
+  private landingTimer = 0;
+  /** called once, with the landing spot, the moment a skyfall touches down */
+  public onSkyfallLanded: ((pos: THREE.Vector3) => void) | null = null;
 
   // Stamina & Aether-Step Dodge Dash
   public stamina: number = 100;
@@ -51,7 +64,7 @@ export class PlayerController {
       scale: 1.0,
       archetype: 'ronin',
     });
-    this.position.set(0, this.world.getTerrainHeight(0, 8), 8);
+    this.position.set(ARRIVAL_POINT.x, this.world.getTerrainHeight(ARRIVAL_POINT.x, ARRIVAL_POINT.z), ARRIVAL_POINT.z);
     this.rig.root.position.copy(this.position);
     this.rig.root.rotation.y = this.facingYaw;
     scene.add(this.rig.root);
@@ -156,6 +169,31 @@ export class PlayerController {
     this.vfx.spawnFootstepDust(this.position, true);
   }
 
+  /** true while the hero is dropping in from the sky */
+  public get isArriving(): boolean {
+    return this.skyfall;
+  }
+
+  /**
+   * Drop the hero in from `height` metres above the ground at (x, z), facing `yaw`. Input is ignored until the
+   * landing; `onSkyfallLanded` fires on touchdown (shockwave, camera shake, ...).
+   */
+  public beginSkyfall(x: number, z: number, yaw: number, height = 12): void {
+    const ground = this.world.getTerrainHeight(x, z);
+    this.position.set(x, ground + Math.max(2, height), z);
+    this.facingYaw = yaw;
+    this.velocityY = -5;
+    this.isGrounded = false;
+    this.isCrouching = false;
+    this.skyfall = true;
+    this.skyfallTrail = 0;
+    this.landingTimer = 0;
+    this.locomotionMode = 'idle';
+    this.lastAnimRatio = 0;
+    this.rig.root.position.copy(this.position);
+    this.rig.root.rotation.y = yaw;
+  }
+
   public setControlsEnabled(enabled: boolean): void {
     this.controlsEnabled = enabled;
     if (!enabled) {
@@ -179,11 +217,39 @@ export class PlayerController {
     if (this.dodgeCooldown > 0) {
       this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
     }
+    if (this.landingTimer > 0) {
+      this.landingTimer = Math.max(0, this.landingTimer - dt);
+    }
+    // the pose sinks into a crouch while dropping and for a beat after the touchdown
+    const crouched = this.isCrouching || this.landingTimer > 0;
+
+    if (this.skyfall) {
+      this.velocityY -= 30 * dt;
+      this.position.y += this.velocityY * dt;
+      this.skyfallTrail -= dt;
+      if (this.skyfallTrail <= 0) {
+        this.skyfallTrail = 0.045;
+        this.vfx.spawnDashAfterimage(this.position, this.facingYaw, 0x7dd3fc);
+      }
+      const ground = this.world.getTerrainHeight(this.position.x, this.position.z);
+      if (this.position.y <= ground) {
+        this.position.y = ground;
+        this.velocityY = 0;
+        this.isGrounded = true;
+        this.skyfall = false;
+        this.landingTimer = 0.42;
+        this.onSkyfallLanded?.(this.position);
+      }
+      this.rig.root.position.set(this.position.x, this.position.y + this.mountSaddleOffset, this.position.z);
+      this.rig.root.rotation.y = this.facingYaw;
+      this.rig.updateLocomotion(dt, 0, true, false, this.equippedCategory, false);
+      return;
+    }
 
     if (!this.controlsEnabled) {
       this.stamina = Math.min(this.maxStamina, this.stamina + 25 * dt);
       this.lastAnimRatio = 0;
-      this.rig.updateLocomotion(dt, 0, false, inCombatPose, this.equippedCategory, false);
+      this.rig.updateLocomotion(dt, 0, crouched, inCombatPose, this.equippedCategory, false);
       return;
     }
 
@@ -339,7 +405,7 @@ export class PlayerController {
     this.rig.updateLocomotion(
       dt,
       animRatio,
-      this.isCrouching,
+      crouched,
       false,
       this.equippedCategory,
       this.isMounted

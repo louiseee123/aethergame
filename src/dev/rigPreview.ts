@@ -254,6 +254,30 @@ const api = {
     });
     return n;
   },
+  /** triangle / vertex count of everything on screen (the model, its weapon, a mount, an animal, a monster) */
+  stats(): { meshes: number; triangles: number; vertices: number; calls: number } {
+    let meshes = 0;
+    let triangles = 0;
+    let vertices = 0;
+    const seen = new Set<THREE.BufferGeometry>();
+    const visit = (o: THREE.Object3D): void => {
+      if (!o.visible) return;
+      const m = o as THREE.Mesh;
+      if (m.isMesh && m.geometry) {
+        meshes++;
+        const g = m.geometry;
+        if (!seen.has(g)) {
+          seen.add(g);
+          const n = g.index ? g.index.count : g.attributes.position ? g.attributes.position.count : 0;
+          triangles += Math.round(n / 3);
+          vertices += g.attributes.position ? g.attributes.position.count : 0;
+        }
+      }
+      for (const c of o.children) visit(c);
+    };
+    for (const c of scene.children) if (c !== ground) visit(c);
+    return { meshes, triangles, vertices, calls: renderer.info.render.calls };
+  },
   /** Advances the rig by `seconds` of simulated time (60 Hz by default), translating the root at `mps`. */
   sim(o: SimOptions): void {
     const dt = o.dt ?? 1 / 60;
