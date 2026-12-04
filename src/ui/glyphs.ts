@@ -74,6 +74,9 @@ const P: Record<string, string> = {
   flame: '<path d="M12 2c1.200 4.200 6.400 6.600 6.400 12.200a6.400 6.400 0 01-12.800 0c0-2.600 1.200-4.300 2.500-5.800.5 1.800 1.200 2.500 2.100 2.900C9.800 8 10.800 4.800 12 2z" fill="currentColor"/><path d="M12 21.200a3 3 0 01-3-3c0-1.800 1.500-2.700 3-4.600 1.500 1.900 3 2.800 3 4.600a3 3 0 01-3 3z" fill="#0b1020" opacity=".5"/>',
   pearl: '<circle cx="12" cy="10.500" r="6.600" fill="currentColor"/><circle cx="9.800" cy="8.300" r="2" fill="#fff" opacity=".7"/><path d="M3 18.200c2.600 3 6 4 9 4s6.400-1 9-4" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/>',
   chest: '<path d="M3 10.500a4.500 4.500 0 014.500-4.500h9a4.500 4.500 0 014.500 4.500V12.500H3z" fill="currentColor"/><path d="M3 14h18v5.500a1.500 1.500 0 01-1.500 1.500h-15A1.500 1.500 0 013 19.500z" fill="currentColor"/><rect x="10.400" y="11.200" width="3.200" height="4.600" rx=".7" fill="#0b1020"/>',
+  pause: '<rect x="5.500" y="4" width="4.500" height="16" rx="1.400" fill="currentColor"/><rect x="14" y="4" width="4.500" height="16" rx="1.400" fill="currentColor"/>',
+  play: '<path d="M7 4.500v15l12.500-7.500z" fill="currentColor"/>',
+  sliders: '<path d="M4 7h9m4 0h3M4 12h3m4 0h9M4 17h11m4 0h1" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/><circle cx="15" cy="7" r="2.300" fill="currentColor"/><circle cx="9" cy="12" r="2.300" fill="currentColor"/><circle cx="17" cy="17" r="2.300" fill="currentColor"/>',
   style_bare: '<path d="M6 15.500a6 6 0 0112 0v3l-2.300 2.500H8.300L6 18.500z" fill="currentColor"/><path d="M8.600 15.800h6.800" stroke="#0b1020" stroke-width="1.600" stroke-linecap="round"/>',
 };
 

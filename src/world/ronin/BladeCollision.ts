@@ -124,14 +124,14 @@ export class BladeGuard {
   }
 
   /** Sample distances along the weapon from the grip (negative = behind it). */
-  public setExtent(e: BladeExtent | null): void {
+  public setExtent(e: BladeExtent | null, butt = true): void {
     const s = this.samples;
     s.length = 0;
     if (!e) return;
     const step = 0.09;
     const n = Math.min(20, Math.max(2, Math.ceil((e.tip - 0.15) / step)));
     for (let i = 0; i <= n; i++) s.push(0.15 + ((e.tip - 0.15) * i) / n);
-    if (e.butt < -0.24) {
+    if (butt && e.butt < -0.24) {
       const m = Math.min(8, Math.max(1, Math.ceil((-0.16 - e.butt) / 0.14)));
       for (let i = 0; i <= m; i++) s.push(-0.16 + ((e.butt + 0.16) * i) / m);
     }
@@ -261,7 +261,8 @@ export class BladeGuard {
       const sg = ws < 0 ? -1 : 1;
       const c0 = clamp(d.dot(_n), -1, 1);
       const need = clamp(c0 + (sg * worst) / Math.max(Math.abs(ws), 0.2), -1, 1);
-      _np.copy(_n).addScaledVector(d, -c0);
+      // the blade's own component across the normal: the new direction stays in the plane of (blade, normal)
+      _np.copy(d).addScaledVector(_n, -c0);
       let len = _np.length();
       if (len < 1e-3) {
         // the blade points straight into the surface: no preferred way out, so swing it aside about its own flat

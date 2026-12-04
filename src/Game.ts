@@ -38,6 +38,8 @@ import { setBladeWorld } from './world/ronin/BladeCollision';
 import { SaveSystem } from './systems/SaveSystem';
 import { ThirdPersonCameraController } from './systems/ThirdPersonCameraController';
 import { UIManager } from './systems/UIManager';
+import type { GameSettings } from './systems/UIManager';
+import { BlobShadows } from './world/BlobShadows';
 import { UnsealCinematic } from './systems/UnsealCinematic';
 import { LegendCinematic } from './systems/LegendCinematic';
 import { EvolutionCinematic } from './systems/EvolutionCinematic';
@@ -99,6 +101,8 @@ export class Game {
   private inventory = new InventoryManager();
 
   private world: WorldEnvironment;
+  /** the soft pools of shade under every character (see BlobShadows) */
+  private blobs!: BlobShadows;
   private vfx: CombatVFX;
   private player: PlayerController;
   private companions: CompanionManager;
@@ -114,6 +118,8 @@ export class Game {
   private quests: QuestObjective[] = [];
   private nearestInteractable: InteractableObject | null = null;
   private gameStarted: boolean = false;
+  /** the pause / settings panel is open: the world (and everything in it) holds still */
+  private paused = false;
   private metNpcs = new Set<string>();
   /** how many times the hero has spoken to each townsperson (greetings rotate), who has already thanked him for the monster */
   private npcVisits = new Map<string, number>();
@@ -193,7 +199,7 @@ export class Game {
     );
 
     this.setupLighting();
-    this.heroRimLight = new THREE.PointLight(0x7dd3fc, 0.85, 9.5, 1.6);
+    this.heroRimLight = new THREE.PointLight(0x7dd3fc, 0.7, 9.5, 1.6);
     this.scene.add(this.heroRimLight);
 
     // Post-Processing Pipeline: RenderPass -> Subtle Selective UnrealBloomPass -> ACES Filmic OutputPass!
@@ -223,6 +229,7 @@ export class Game {
 
     this.world = new WorldEnvironment(this.scene);
     this.world.isLairOpen = (i) => this.isLairOpen(i);
+    this.blobs = new BlobShadows(this.scene, this.world);
     this.pointBladeGuardAtWorld();
     this.vfx = new CombatVFX(this.scene);
     this.player = new PlayerController(this.scene, this.world, this.sound, this.vfx);
@@ -500,6 +507,19 @@ export class Game {
           return ImpactFx.enabled;
         },
         getImpactFramesEnabled: () => ImpactFx.enabled,
+        onPauseChange: (paused) => {
+          this.paused = paused;
+          this.sound.setPaused(paused);
+        },
+        getSettings: () => ({
+          sound: this.sound.getVolume(),
+          muted: this.sound.isMuted(),
+          music: this.music.getVolume(),
+          musicOn: this.music.isEnabled(),
+          shadows: this.renderer.shadowMap.enabled,
+          impact: ImpactFx.enabled,
+        }),
+        onSettingsChanged: (patch) => this.applySettings(patch),
         onUiSound: (k) => {
           if (k === 'equip') this.sound.playEquip();
           else this.sound.playUi(k);
@@ -604,6 +624,10 @@ export class Game {
       }
     );
 
+    this.combatManager.setCollisionResolver((pos, radius) => {
+      this.world.resolveHorizontalCollision(pos, radius);
+    });
+
     this.bindGlobalShortcuts();
     window.addEventListener('resize', () => this.onResize());
     // the score starts with the first click or key press (browsers keep audio locked until then)
@@ -612,6 +636,12 @@ export class Game {
     window.addEventListener('keydown', unlockAudio);
     try {
       if (localStorage.getItem('ci_music') === '0') this.music.setEnabled(false);
+      const mv = Number(localStorage.getItem('ci_music_volume'));
+      if (localStorage.getItem('ci_music_volume') !== null && Number.isFinite(mv)) this.music.setVolume(mv);
+      const sv = Number(localStorage.getItem('ci_sound_volume'));
+      if (localStorage.getItem('ci_sound_volume') !== null && Number.isFinite(sv)) this.sound.setVolume(sv);
+      if (localStorage.getItem('ci_muted') === '1') this.sound.setMuted(true);
+      if (localStorage.getItem('ci_shadows') === '0') this.setShadowsEnabled(false);
     } catch {
       /* storage unavailable */
     }
@@ -1221,6 +1251,56 @@ export class Game {
   }
 
   /** saves from before the monsters existed get the quest of the current island */
+  /**
+   * The pause / settings panel's switches. Everything here is applied at once and remembered for the next session.
+   */
+  private applySettings(patch: Partial<GameSettings>): void {
+    const store = (k: string, v: string): void => {
+      try {
+        localStorage.setItem(k, v);
+      } catch {
+        /* storage unavailable */
+      }
+    };
+    if (patch.sound !== undefined) {
+      this.sound.setVolume(patch.sound);
+      store('ci_sound_volume', String(this.sound.getVolume()));
+    }
+    if (patch.muted !== undefined) {
+      this.sound.setMuted(patch.muted);
+      store('ci_muted', patch.muted ? '1' : '0');
+    }
+    if (patch.music !== undefined) {
+      this.music.setVolume(patch.music);
+      store('ci_music_volume', String(this.music.getVolume()));
+    }
+    if (patch.musicOn !== undefined) {
+      this.music.setEnabled(patch.musicOn);
+      store('ci_music', patch.musicOn ? '1' : '0');
+    }
+    if (patch.shadows !== undefined) {
+      this.setShadowsEnabled(patch.shadows);
+      store('ci_shadows', patch.shadows ? '1' : '0');
+    }
+    if (patch.impact !== undefined) {
+      ImpactFx.enabled = patch.impact;
+      store('ci_impact_frames', patch.impact ? '1' : '0');
+    }
+  }
+
+  /** Turning the shadows off and on again needs every lit material rebuilt, so the game asks the shaders to recompile once. */
+  private setShadowsEnabled(on: boolean): void {
+    if (this.renderer.shadowMap.enabled === on) return;
+    this.renderer.shadowMap.enabled = on;
+    this.sunLight.castShadow = on;
+    this.scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      if (!m) return;
+      if (Array.isArray(m)) m.forEach((x) => (x.needsUpdate = true));
+      else m.needsUpdate = true;
+    });
+  }
+
   private ensureMonsterQuest(): void {
     const isl = ISLANDS_DB[this.currentIslandIndex];
     const mon = MONSTER_BY_ISLAND[this.currentIslandIndex];
@@ -1233,8 +1313,17 @@ export class Game {
       if (!this.gameStarted) return;
 
       if (e.code === 'Escape') {
-        if (!this.ui.isModalOpen()) return;
-        this.ui.closeMenuModal();
+        // Esc toggles the pause / settings panel; with another panel open it closes that one first
+        if (this.ui.isPauseOpen()) {
+          this.ui.closePauseModal();
+          return;
+        }
+        if (this.ui.isModalOpen()) {
+          this.ui.closeMenuModal();
+          return;
+        }
+        if (!this.stateManager.isExplorationAllowed()) return;
+        this.ui.openPauseModal();
         return;
       }
 
@@ -2338,7 +2427,9 @@ export class Game {
   private animate = (): void => {
     requestAnimationFrame(this.animate);
     // hit-stop / finisher slow-mo scales every simulation system together (rig poses, VFX, camera); UI stays real-time
-    const rawDt = Math.min(0.05, this.clock.getDelta());
+    const frameDt = Math.min(0.05, this.clock.getDelta());
+    // the pause panel freezes the whole simulation: the world, its people, its sounds and its clocks
+    const rawDt = this.paused ? 0 : frameDt;
     const dt = rawDt * TimeScale.value;
     TimeScale.frameDt = dt;
 
@@ -2349,13 +2440,14 @@ export class Game {
       this.stateManager.state === GameState.Victory ||
       this.stateManager.state === GameState.Defeat;
     if (duelNow && this.ui?.isDialogueOpen?.()) this.ui.closeDialogue();
-    this.dayNight.paused = !this.gameStarted || duelNow || this.tutorial.isOpen || (this.ui?.isModalOpen?.() ?? false);
+    this.dayNight.paused =
+      !this.gameStarted || duelNow || this.tutorial.isOpen || (this.ui?.isModalOpen?.() ?? false) || this.paused;
     this.dayNight.update(rawDt, this.player.position);
     // the film look of a cinematic (real time): the grade pass, and a flare of bloom on top of the day / night level
     CineGrade.update(rawDt);
     this.bloomPass.strength += CineGrade.bloomAdd;
     this.detectionSystem.visibilityScale = this.dayNight.stealthFactor;
-    this.sound.setAmbience(this.dayNight.night, !duelNow);
+    this.sound.setAmbience(this.dayNight.night, !duelNow && !this.paused);
     this.updateMusic();
     ImpactFx.update(rawDt);
 
@@ -2427,7 +2519,8 @@ export class Game {
           inCombatPose,
           this.duelSystem.activeCombatEnemy?.position,
           this.player.isMounted,
-          this.player.lastAnimRatio
+          this.player.lastAnimRatio,
+          this.player.velocityY
         );
         this.updateCompanionLife(dt);
       }
@@ -2467,6 +2560,20 @@ export class Game {
       this.player.rig.updateLocomotion(dt, 0, false, true, this.weapons.equippedWeapon.category, false);
       this.stage.update(dt, this.camera);
     }
+
+    // soft pools of shade under every character (the sun's shadow map supplies the long shadows)
+    this.blobs.begin();
+    if (this.gameStarted) {
+      this.blobs.add(this.player.position, this.player.isMounted ? 0.95 : 0.62);
+      const cr = this.companions.activeRig;
+      if (cr) this.blobs.add(this.companions.worldPosition, this.player.isMounted ? 0 : 0.78);
+      for (const e of this.enemies) {
+        if (e.state === 'defeated') continue;
+        this.blobs.add(e.position, e.isMonster ? 2.3 : e.isWildBeast ? 0.95 : 0.6);
+      }
+    }
+    for (const n of this.world.npcs) this.blobs.add(n.root.position, 0.55);
+    this.blobs.end();
 
     this.composer.render();
   };

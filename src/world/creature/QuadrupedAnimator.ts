@@ -150,6 +150,14 @@ export class QuadrupedAnimator {
   private happyT = 0;
   private happyW = 0;
 
+  // a ridden leap: the beast leaves the ground under its rider
+  private airH = 0;
+  private airVyIn = 0;
+  private airW = 0;
+  private airVy = 0;
+  private wasAir = false;
+  private landT = 0;
+
   constructor(private readonly m: QuadrupedModel, private readonly root: THREE.Object3D) {
     // widest comfortable half-stride: the ankle must stay within reach of the joint at standing height
     let s = Infinity;
@@ -171,6 +179,12 @@ export class QuadrupedAnimator {
   /** wag and bounce for a moment */
   public setHappy(seconds: number): void {
     this.happyT = Math.max(this.happyT, seconds);
+  }
+
+  /** the mount is leaping under its rider: `height` metres above the ground, `vy` its vertical speed */
+  public setAir(height: number, vy: number): void {
+    this.airH = height;
+    this.airVyIn = vy;
   }
 
   public get isDead(): boolean {
@@ -224,7 +238,14 @@ export class QuadrupedAnimator {
     const vMeas = Math.hypot(this.vLX, this.vLZ);
     const vWant = moving ? clamp(Math.max(vMeas, 0.34 * ratio * 6.5), 0.5, 18) : 0;
     this.vEff = damp(this.vEff, vWant, 12, dt);
-    this.gaitW = sstep(0.12, 0.55, this.vEff);
+    // in the air the legs leave the gait and take the leap pose
+    const air = this.airH > 0.05 && !this.dead && !this.act;
+    this.airW = damp(this.airW, air ? 1 : 0, air ? 16 : 10, dt);
+    this.airVy = damp(this.airVy, clamp(this.airVyIn / 7, -1, 1), 12, dt);
+    if (this.wasAir && !air) this.landT = 0.3;
+    this.wasAir = air;
+    this.landT = Math.max(0, this.landT - dt);
+    this.gaitW = sstep(0.12, 0.55, this.vEff) * (1 - this.airW);
     this.restW = damp(this.restW, this.resting && !moving && !this.dead && !this.act ? 1 : 0, 3, dt);
     this.happyT = Math.max(0, this.happyT - dt);
     this.happyW = damp(this.happyW, this.happyT > 0 ? 1 : 0, 7, dt);
@@ -511,6 +532,36 @@ export class QuadrupedAnimator {
       P.tail += 0.35 * gw * gal + 0.1 * gw;
       P.jaw += 0.18 * gw * gal;
       P.ears += 0.4 * gw * gal;
+    }
+
+    // ---- ridden leap: forelegs tucked, hind legs trailing, the body following the arc; a squash as it lands ----
+    const lw = this.airW;
+    if (lw > 0.001) {
+      const up = this.airVy; // +1 climbing, -1 dropping
+      P.pitch += -0.3 * up * lw;
+      P.neck += (0.12 - 0.1 * up) * lw;
+      P.head += 0.1 * up * lw;
+      P.tail += 0.5 * lw;
+      P.ears += 0.5 * lw;
+      for (const i of [0, 1]) {
+        const lg = P.leg[i];
+        lg.z += 0.2 * lw;
+        lg.y += (0.2 - 0.06 * up) * lw;
+        lg.pitch += -0.55 * lw;
+      }
+      for (const i of [2, 3]) {
+        const lg = P.leg[i];
+        lg.z += -0.2 * lw;
+        lg.y += (0.16 - 0.05 * up) * lw;
+        lg.pitch += 0.65 * lw;
+      }
+    }
+    if (this.landT > 0) {
+      const sq = Math.sin(Math.PI * (1 - this.landT / 0.3));
+      P.y -= 0.09 * sq;
+      P.pitch += 0.05 * sq;
+      P.neck += 0.1 * sq;
+      P.head += 0.12 * sq;
     }
 
     // ---- blend action ----

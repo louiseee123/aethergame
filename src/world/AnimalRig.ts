@@ -32,6 +32,8 @@ interface Backend {
   /** optional: lie down beside an idle hero / wag and bounce when it is happy */
   setResting?(resting: boolean): void;
   setHappy?(seconds: number): void;
+  /** optional: leap under a rider (height above the ground, vertical speed) */
+  setAir?(height: number, vy: number): void;
 }
 
 export type { CreatureAction };
@@ -202,6 +204,11 @@ export class AnimalRig {
   /** a burst of joy: wagging and bouncing for a moment */
   public setHappy(seconds: number): void {
     this.anim.setHappy?.(seconds);
+  }
+
+  /** a ridden beast leaps with its rider: `height` metres above the ground, `vy` its vertical speed (0 = on the ground) */
+  public setAir(height: number, vy: number): void {
+    this.anim.setAir?.(height, vy);
   }
 
   public get isDead(): boolean {

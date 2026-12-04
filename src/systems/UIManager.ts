@@ -42,6 +42,18 @@ import { beastIcon, gearIcon, iconImg, itemIcon, runeIcon, weaponIcon } from '..
 import { LAIR_KEYS } from '../data/lairKeys';
 import { tooltip } from '../ui/Tooltip';
 
+/** everything the pause / settings panel can change (all of it is remembered between sessions) */
+export interface GameSettings {
+  /** sound effects, ambience and voices: 0..1 */
+  sound: number;
+  muted: boolean;
+  /** the score: 0..1 */
+  music: number;
+  musicOn: boolean;
+  shadows: boolean;
+  impact: boolean;
+}
+
 export interface UIManagerActions {
   /** the start screen's creator changed something: dress the live hero on the stage */
   onPreviewHero?: (st: CreatorState) => void;
@@ -85,6 +97,10 @@ export interface UIManagerActions {
   onOpenHelp?: () => void;
   onToggleImpactFrames: () => boolean;
   getImpactFramesEnabled: () => boolean;
+  /** the pause / settings panel: the world holds still while it is open */
+  onPauseChange?: (paused: boolean) => void;
+  getSettings: () => GameSettings;
+  onSettingsChanged: (patch: Partial<GameSettings>) => void;
   onUiSound?: (kind: 'tick' | 'tab' | 'select' | 'buy' | 'deny' | 'open' | 'close' | 'equip') => void;
   onBlip?: (voice: number) => void;
   onSpeak?: (role: string, text: string) => number;
@@ -100,6 +116,9 @@ export class UIManager {
   private combatRoot!: HTMLElement;
   private resultModal!: HTMLElement;
   private menuModal!: HTMLElement;
+  private pauseModal!: HTMLElement;
+  private paintPause: () => void = () => {};
+  private paintDockToggles: () => void = () => {};
   private overlay!: MenuOverlay;
   private dialogue!: DialogueBox;
   private promptKey = '';
@@ -280,6 +299,8 @@ export class UIManager {
           <button id="btn-impact-fx" class="dk tog" data-n="Impact frames">${glyph('flash', 24)}</button>
           <button id="btn-toggle-music" class="dk tog" data-n="Music">${glyph('music', 24)}</button>
           <button id="btn-mute-audio" class="dk tog" data-n="Sound">${glyph('sound', 24)}</button>
+          <i class="sep"></i>
+          <button id="btn-pause" class="dk" data-n="Pause" data-k="Esc">${glyph('pause', 24)}</button>
           <button id="btn-open-gear" class="hidden" aria-hidden="true"></button>
         </div>
       </div>
@@ -319,6 +340,46 @@ export class UIManager {
 
       <!-- INVENTORY / COMPANIONS / STATS / BLACKSMITH / SHOP MODAL -->
       <div id="menu-modal" class="modal-backdrop hidden"></div>
+
+      <!-- PAUSE / SETTINGS -->
+      <div id="pause-modal" class="modal-backdrop hidden">
+        <div class="pz-box">
+          <div class="pz-head">
+            <span class="pz-title">${glyph('pause', 18)} Paused</span>
+            <button id="pz-close" class="ov-x" type="button" aria-label="Resume">${glyph('close', 16)}</button>
+          </div>
+          <div class="pz-body">
+            <div class="pz-row">
+              <span class="pz-lab">${glyph('sound', 16)} Sound</span>
+              <input id="pz-sound" class="pz-range" type="range" min="0" max="100" step="1" aria-label="Sound volume" />
+              <b id="pz-sound-val" class="pz-val">80</b>
+              <button id="pz-sound-on" class="pz-tog" type="button">On</button>
+            </div>
+            <div class="pz-row">
+              <span class="pz-lab">${glyph('music', 16)} Music</span>
+              <input id="pz-music" class="pz-range" type="range" min="0" max="100" step="1" aria-label="Music volume" />
+              <b id="pz-music-val" class="pz-val">50</b>
+              <button id="pz-music-on" class="pz-tog" type="button">On</button>
+            </div>
+            <div class="pz-row">
+              <span class="pz-lab">${glyph('sun', 16)} Shadows</span>
+              <button id="pz-shadows" class="pz-tog wide" type="button">On</button>
+            </div>
+            <div class="pz-row">
+              <span class="pz-lab">${glyph('flash', 16)} Impact frames</span>
+              <button id="pz-impact" class="pz-tog wide" type="button">On</button>
+            </div>
+          </div>
+          <div class="pz-foot">
+            <button id="pz-resume" class="pz-btn primary" type="button">${glyph('play', 14)} Resume</button>
+            <button id="pz-save" class="pz-btn" type="button">${glyph('save', 14)} Save</button>
+            <button id="pz-help" class="pz-btn" type="button">${glyph('scroll', 14)} How to play</button>
+          </div>
+          <div class="pz-keys">
+            <span><kbd>WASD</kbd> move</span><span><kbd>Q</kbd> dash</span><span><kbd>Space</kbd> jump</span><span><kbd>C</kbd> sneak</span><span><kbd>E</kbd> interact</span><span><kbd>I</kbd> pack</span><span><kbd>Esc</kbd> pause</span>
+          </div>
+        </div>
+      </div>
     `;
 
     this.startModal = this.root.querySelector('#start-modal')!;
@@ -327,6 +388,7 @@ export class UIManager {
     this.combatRoot = this.root.querySelector('#combat-ui')!;
     this.resultModal = this.root.querySelector('#result-modal')!;
     this.menuModal = this.root.querySelector('#menu-modal')!;
+    this.pauseModal = this.root.querySelector('#pause-modal')!;
 
     this.hudNameEl = this.root.querySelector('#hud-name')!;
     this.hudLvlEl = this.root.querySelector('#hud-lvl')!;
@@ -364,6 +426,7 @@ export class UIManager {
 
     this.wireStartScreenEvents();
     this.wireExplorationButtons();
+    this.wirePausePanel();
     this.wireCombatKeyboardShortcuts();
   }
 
@@ -475,28 +538,32 @@ export class UIManager {
       this.actions.onSaveRequested();
     });
     const fxBtn = this.root.querySelector('#btn-impact-fx') as HTMLButtonElement;
-    const paintFx = (on: boolean): void => {
-      fxBtn.classList.toggle('off', !on);
-    };
-    paintFx(this.actions.getImpactFramesEnabled());
-    fxBtn.addEventListener('click', () => {
-      const on = this.actions.onToggleImpactFrames();
-      paintFx(on);
-    });
     const musicBtn = this.root.querySelector('#btn-toggle-music') as HTMLButtonElement;
-    const paintMusic = (on: boolean): void => {
-      musicBtn.classList.toggle('off', !on);
-      musicBtn.innerHTML = glyph(on ? 'music' : 'music_off', 24);
-    };
-    paintMusic(this.actions.getMusicEnabled());
-    musicBtn.addEventListener('click', () => {
-      paintMusic(this.actions.onToggleMusic());
-    });
     const muteBtn = this.root.querySelector('#btn-mute-audio') as HTMLButtonElement;
+    // the three dock toggles and the pause panel read and write the same settings
+    this.paintDockToggles = (): void => {
+      const st = this.actions.getSettings();
+      fxBtn.classList.toggle('off', !st.impact);
+      musicBtn.classList.toggle('off', !st.musicOn);
+      musicBtn.innerHTML = glyph(st.musicOn ? 'music' : 'music_off', 24);
+      muteBtn.classList.toggle('off', st.muted);
+      muteBtn.innerHTML = glyph(st.muted ? 'mute' : 'sound', 24);
+    };
+    this.paintDockToggles();
+    fxBtn.addEventListener('click', () => {
+      this.actions.onSettingsChanged({ impact: !this.actions.getSettings().impact });
+      this.paintDockToggles();
+    });
+    musicBtn.addEventListener('click', () => {
+      this.actions.onSettingsChanged({ musicOn: !this.actions.getSettings().musicOn });
+      this.paintDockToggles();
+    });
     muteBtn.addEventListener('click', () => {
-      const muted = this.actions.onToggleMute();
-      muteBtn.classList.toggle('off', muted);
-      muteBtn.innerHTML = glyph(muted ? 'mute' : 'sound', 24);
+      this.actions.onSettingsChanged({ muted: !this.actions.getSettings().muted });
+      this.paintDockToggles();
+    });
+    this.root.querySelector('#btn-pause')!.addEventListener('click', () => {
+      if (!this.isModalOpen()) this.openPauseModal();
     });
 
     // dock tooltips
@@ -666,8 +733,80 @@ export class UIManager {
       this.dialogue?.isOpen() ||
       !this.startModal.classList.contains('hidden') ||
       !this.menuModal.classList.contains('hidden') ||
-      !this.resultModal.classList.contains('hidden')
+      !this.resultModal.classList.contains('hidden') ||
+      this.isPauseOpen()
     );
+  }
+
+  // ============ PAUSE / SETTINGS ============
+  private wirePausePanel(): void {
+    const q = <T extends HTMLElement>(sel: string): T => this.root.querySelector(sel) as T;
+    const sound = q<HTMLInputElement>('#pz-sound');
+    const music = q<HTMLInputElement>('#pz-music');
+    const tog = (el: HTMLElement, on: boolean): void => {
+      el.classList.toggle('off', !on);
+      el.textContent = on ? 'On' : 'Off';
+    };
+    this.paintPause = (): void => {
+      const st = this.actions.getSettings();
+      sound.value = String(Math.round(st.sound * 100));
+      q('#pz-sound-val').textContent = String(Math.round(st.sound * 100));
+      music.value = String(Math.round(st.music * 100));
+      q('#pz-music-val').textContent = String(Math.round(st.music * 100));
+      tog(q('#pz-sound-on'), !st.muted);
+      tog(q('#pz-music-on'), st.musicOn);
+      tog(q('#pz-shadows'), st.shadows);
+      tog(q('#pz-impact'), st.impact);
+      sound.classList.toggle('dim', st.muted);
+      music.classList.toggle('dim', !st.musicOn);
+    };
+    const change = (patch: Partial<GameSettings>): void => {
+      this.actions.onSettingsChanged(patch);
+      this.paintPause();
+      this.paintDockToggles();
+    };
+    sound.addEventListener('input', () => change({ sound: Number(sound.value) / 100 }));
+    music.addEventListener('input', () => change({ music: Number(music.value) / 100 }));
+    q('#pz-sound-on').addEventListener('click', () => change({ muted: !this.actions.getSettings().muted }));
+    q('#pz-music-on').addEventListener('click', () => change({ musicOn: !this.actions.getSettings().musicOn }));
+    q('#pz-shadows').addEventListener('click', () => change({ shadows: !this.actions.getSettings().shadows }));
+    q('#pz-impact').addEventListener('click', () => change({ impact: !this.actions.getSettings().impact }));
+    q('#pz-close').addEventListener('click', () => this.closePauseModal());
+    q('#pz-resume').addEventListener('click', () => this.closePauseModal());
+    q('#pz-save').addEventListener('click', () => {
+      this.actions.onSaveRequested();
+      this.showToast('Saved', 1600, 'save');
+    });
+    q('#pz-help').addEventListener('click', () => {
+      this.closePauseModal();
+      this.actions.onOpenHelp?.();
+    });
+    // a click on the dimmed backdrop (not on the card) resumes too
+    this.pauseModal.addEventListener('pointerdown', (e) => {
+      if (e.target === this.pauseModal) this.closePauseModal();
+    });
+  }
+
+  public openPauseModal(): void {
+    if (this.isPauseOpen() || this.isModalOpen()) return;
+    this.hideTooltipNow();
+    this.paintPause();
+    this.pauseModal.classList.remove('hidden');
+    this.actions.onUiSound?.('open');
+    this.actions.onModalVisibilityChange(true);
+    this.actions.onPauseChange?.(true);
+  }
+
+  public closePauseModal(): void {
+    if (!this.isPauseOpen()) return;
+    this.pauseModal.classList.add('hidden');
+    this.actions.onUiSound?.('close');
+    this.actions.onModalVisibilityChange(false);
+    this.actions.onPauseChange?.(false);
+  }
+
+  public isPauseOpen(): boolean {
+    return !this.pauseModal.classList.contains('hidden');
   }
 
   public showToast(msg: string, durationMs = 2600, icon = 'spark'): void {

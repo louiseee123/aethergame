@@ -354,21 +354,23 @@ export class CompanionManager {
     inCombat: boolean,
     combatTargetPos?: THREE.Vector3,
     isMounted = false,
-    playerMoveRatio = 0
+    playerMoveRatio = 0,
+    playerVy = 0
   ): void {
     if (!this.activeRig || !this.activeCompanion) return;
+    this.activeRig.setAir(0, 0);
 
     // When the player is RIDING their companion mount, lock the beast directly beneath the player!
     if (isMounted && !inCombat && this.canMountActive()) {
-      this.worldPosition.set(
-        playerPos.x,
-        this.world.getTerrainHeight(playerPos.x, playerPos.z),
-        playerPos.z
-      );
+      const groundY = this.world.getTerrainHeight(playerPos.x, playerPos.z);
+      // a mounted jump takes the beast with it: its root leaves the ground by exactly the rider's height
+      const air = Math.max(0, playerPos.y - groundY);
+      this.worldPosition.set(playerPos.x, groundY + air, playerPos.z);
       this.facingYaw = playerYaw;
       this.activeRig.root.position.copy(this.worldPosition);
       this.activeRig.root.rotation.y = this.facingYaw;
       this.activeRig.setResting(false);
+      this.activeRig.setAir(air, playerVy);
       this.activeRig.updateAnimation(dt, playerMoveRatio > 0.05 ? Math.max(0.85, playerMoveRatio) : 0);
       return;
     }

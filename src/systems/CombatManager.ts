@@ -208,6 +208,11 @@ export class CombatManager {
     this.ultimate = new UltimateDirector(cameraCtrl.camera, cameraCtrl, vfx, sound);
   }
 
+  /** The duel stage's lunges, side-steps and knock-backs are kept out of the world's walls by this. */
+  public setCollisionResolver(fn: (pos: THREE.Vector3, radius: number) => void): void {
+    this.choreo.collide = fn;
+  }
+
   /** Stage handle for the choreography: root, rig and idle mark of either duelist. */
   private combatantOf(who: 'player' | 'enemy'): Combatant {
     if (who === 'player') {

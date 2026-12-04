@@ -211,6 +211,8 @@ export class DuelInitiationSystem {
     const ambush = this.pendingAmbush;
     this.pendingAmbush = false;
     this.endIntroShot();
+    // whatever the hero was doing in the air when the duel began, the fight starts with both feet on the ground
+    this.player.settleOnGround();
     this.cameraCtrl.configureDuelFraming(this.player.position, enemy.position, false);
     this.stateManager.transitionTo(GameState.Combat);
     this.callbacks.onEnterCombat(enemy, ambush);
@@ -226,10 +228,8 @@ export class DuelInitiationSystem {
     this.pendingAmbush = isAmbush;
     enemy.state = 'challenging';
 
-    // Dismount cleanly when entering a duel so companion stands beside you!
-    if (this.player.isMounted) {
-      this.player.setMounted(false, 0);
-    }
+    // Dismount cleanly when entering a duel so companion stands beside you! (a rider hops down, a mid-air hero drops)
+    this.player.dismountForDuel();
 
     // Hide other enemies' ground cones during combat for clean presentation
     for (const other of allEnemies) {

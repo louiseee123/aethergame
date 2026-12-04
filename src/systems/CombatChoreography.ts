@@ -135,6 +135,19 @@ const _b = new THREE.Vector3();
 export class CombatChoreography {
   constructor(private readonly vfx: CombatVFX, private readonly sound: SoundManager) {}
 
+  /**
+   * Keeps a body out of the world's walls (set by the game). A lunge, a knock-back or a side-step beside a house then
+   * stops at the wall instead of sinking into it.
+   */
+  public collide: ((pos: THREE.Vector3, radius: number) => void) | null = null;
+
+  private keepClear(c: Combatant): void {
+    if (!this.collide) return;
+    const y = c.root.position.y;
+    this.collide(c.root.position, Math.min(1.6, Math.max(0.5, c.radius ?? 0.5)));
+    c.root.position.y = y;
+  }
+
   /** Picks the animation for an attack: species move for beasts, weapon + skill (+ variety) for humans. */
   public chooseStrike(a: Combatant, weapon: WeaponDefinition, skill: SkillDefinition | undefined, variant: number): Strike {
     if (a.beast) return a.beast.attackAction(!!skill);
@@ -358,6 +371,7 @@ export class CombatChoreography {
           attacker.root.position.addScaledVector(dirV, -akb);
           akb *= Math.exp(-dtS * 7);
         }
+        this.keepClear(attacker);
 
         // defender: pre-impact reaction so the dodge / guard starts BEFORE the blow lands
         const first = spec.impacts[0];
@@ -380,6 +394,7 @@ export class CombatChoreography {
         } else {
           target.root.position.copy(target.home).addScaledVector(dirV, kb + slideDone);
         }
+        this.keepClear(target);
         kb *= Math.exp(-dtS * 5.5);
         if (killed) slideDone += (deathSlide - slideDone) * (1 - Math.exp(-dtS * 7));
 
@@ -396,6 +411,8 @@ export class CombatChoreography {
     attacker.root.position.copy(attacker.home);
     target.root.position.copy(target.home);
     if (killed) target.root.position.addScaledVector(dirV, deathSlide); // the body stays where it fell
+    this.keepClear(attacker);
+    this.keepClear(target);
     attacker.root.rotation.y = yaw;
   }
 

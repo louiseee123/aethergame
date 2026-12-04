@@ -866,6 +866,7 @@ export class MusicEngine {
   private night = 0;
   private on = true;
   private level = 0.5;
+  private levelNode: GainNode | null = null;
   private stingGain: GainNode | null = null;
 
   constructor(private readonly sound: SoundManager) {}
@@ -915,6 +916,7 @@ export class MusicEngine {
     const level = ctx.createGain();
     level.gain.value = this.level;
     level.connect(bus);
+    this.levelNode = level;
     const b = MusicEngine.buildBus(ctx, level);
     this.ctx = ctx;
     this.out = b.out;
@@ -1062,6 +1064,11 @@ export class MusicEngine {
 
   public setVolume(v: number): void {
     this.level = Math.max(0, Math.min(1, v));
+    if (this.ctx && this.levelNode) this.levelNode.gain.setTargetAtTime(this.level, this.ctx.currentTime, 0.05);
+  }
+
+  public getVolume(): number {
+    return this.level;
   }
 
   /** a one-off cue on top of whatever is playing */

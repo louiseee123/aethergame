@@ -167,6 +167,10 @@ export interface LakeSite {
   x: number;
   z: number;
   r: number;
+  /** height of the water surface (ponds that sit in a bowl) */
+  level?: number;
+  /** a round islet that stays above the water (the Moon Pond stands on one) */
+  islet?: { x: number; z: number; r: number };
 }
 
 export interface TerrainDef {
@@ -179,10 +183,9 @@ export interface TerrainDef {
   lakes: LakeSite[];
 }
 
-const POND_SITES: LakeSite[] = [
-  { x: 21, z: -15, r: 6.4 },
-  { x: -36, z: -38, r: 7.0 },
-];
+const MOON_ISLET = { x: -36, z: -38, r: 5 };
+const MOON_LAKE: LakeSite = { x: -36, z: -44, r: 10.5, islet: MOON_ISLET };
+const POND_SITES: LakeSite[] = [{ x: 40, z: -10, r: 6.4 }, MOON_LAKE];
 
 export function makeTerrain(index: number, pal: Pal): TerrainDef {
   const raw = RAW[Math.min(RAW.length - 1, index)];
@@ -195,6 +198,7 @@ export function makeTerrain(index: number, pal: Pal): TerrainDef {
   const cTown0 = new THREE.Color(pal.roadColor).lerp(new THREE.Color(0x94a3b8), 0.35);
   const cAsh0 = new THREE.Color(pal.citadelColor);
   const tmp = new THREE.Color();
+  const MUD = new THREE.Color(0x4a3f2e);
   const cBase = new THREE.Color(colors?.base ?? 0);
   const cCrest = new THREE.Color(colors?.crest ?? 0);
   const cTrough = new THREE.Color(colors?.trough ?? 0);
@@ -202,9 +206,11 @@ export function makeTerrain(index: number, pal: Pal): TerrainDef {
   const cRoad = colors ? new THREE.Color(colors.road) : cRoad0;
   const cTown = colors ? new THREE.Color(colors.town) : cTown0;
   const cCit = colors ? new THREE.Color(colors.cit) : cAsh0;
-  const lakes = index === 2 ? POND_SITES.map((p) => ({ ...p, r: p.r + 4 })) : index === 1 ? [{ x: -36, z: -38, r: 9 }] : index === 6 ? [{ x: 21, z: -15, r: 8 }] : POND_SITES;
+  const lakes = (index === 2 ? POND_SITES.map((p) => ({ ...p, r: p.r + 4 })) : index === 1 ? [{ ...MOON_LAKE, r: 11 }] : index === 6 ? [MOON_LAKE] : POND_SITES).map((p) => ({ ...p }));
+  // only the islands that really show water at their lakes get a bowl (see islands/Biomes.ts)
+  const WET = index === 0 || index === 1 || index === 5 || index === 6 || index === 8 || index === 9;
 
-  const height = (x: number, z: number): number => {
+  const ground = (x: number, z: number): number => {
     const r = Math.hypot(x, z);
     if (r < 25) return 0;
     const rim = Math.pow(Math.max(0, r - 96) * 0.11, 1.65);
@@ -224,6 +230,29 @@ export function makeTerrain(index: number, pal: Pal): TerrainDef {
     const w = 1 - ss(22, 36, dC);
     return h * (1 - w) + 2.1 * w;
   };
+
+  // Ponds sit in a real bowl: a flat bed under the water, a low bank that keeps the water in on the downhill side,
+  // and a round islet where the Moon Pond stands. The surface is a little below the surrounding ground.
+  for (const l of lakes) l.level = ground(l.x, l.z) - 0.14;
+  const bowl = (x: number, z: number, h: number): number => {
+    if (!WET) return h;
+    for (const l of lakes) {
+      const d = Math.hypot(x - l.x, z - l.z);
+      if (d > l.r + 4.6) continue;
+      const level = l.level ?? h;
+      const floor = level - 0.62;
+      const rim = level + 0.2;
+      let y = d <= l.r + 1.2 ? floor + (rim - floor) * ss(l.r * 0.3, l.r + 1.2, d) : h + (rim - h) * (1 - ss(l.r + 1.2, l.r + 4.6, d));
+      const it = l.islet;
+      if (it) {
+        const di = Math.hypot(x - it.x, z - it.z);
+        if (di < it.r * 1.4) y += (Math.max(ground(it.x, it.z), level + 0.28) - y) * (1 - ss(it.r * 0.82, it.r * 1.4, di));
+      }
+      return y;
+    }
+    return h;
+  };
+  const height = (x: number, z: number): number => bowl(x, z, ground(x, z));
 
   const paint = (x: number, z: number, h: number, out: THREE.Color): void => {
     const dx = height(x + 1.4, z) - height(x - 1.4, z);
@@ -251,6 +280,14 @@ export function makeTerrain(index: number, pal: Pal): TerrainDef {
     if (Math.hypot(x, z - 4) < 20) out.copy(cTown);
     else if (Math.hypot(x, z + 92) < 28) out.copy(cCit);
     else if (onMain || onEast || onWest) out.copy(cRoad);
+    // wet mud on the bed and the bank of every pond
+    if (WET) {
+      for (const l of lakes) {
+        if (Math.hypot(x - l.x, z - l.z) > l.r + 4.6) continue;
+        const under = (l.level ?? h) - h;
+        if (under > -0.3) out.lerp(tmp.copy(out).multiplyScalar(0.5).lerp(MUD, 0.45), ss(-0.3, 0.12, under) * 0.8);
+      }
+    }
     out.offsetHSL(0, 0, Math.sin(x * 0.31) * Math.cos(z * 0.29) * 0.04);
   };
 
