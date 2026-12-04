@@ -1,7 +1,8 @@
 // Building blocks for the island monsters: stylised materials with a shared hit-flash, skinned tubes (tails, necks,
 // tentacles, serpent bodies), two-bone limbs, and a few odd shapes (cogs, horns, fangs, crystal shards).
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Ch } from './MonsterBase';
 
 export const lerp = THREE.MathUtils.lerp;
@@ -27,6 +28,7 @@ export interface MatOpts {
   metal?: number;
   emissive?: number;
   ei?: number;
+  /** faceted shading (crystals, shards): off by default - the models are smooth-shaded now */
   flat?: boolean;
   side?: THREE.Side;
   opacity?: number;
@@ -46,7 +48,7 @@ export class MonsterMaterials {
       color,
       roughness: o.rough ?? 0.82,
       metalness: o.metal ?? 0.05,
-      flatShading: o.flat ?? true,
+      flatShading: o.flat ?? false,
       side: o.side ?? THREE.FrontSide,
       emissive: o.emap ? 0xffffff : o.emissive ?? 0x000000,
       emissiveIntensity: o.ei ?? 0,
@@ -118,32 +120,58 @@ function cached(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeom
   return g;
 }
 
+// The shapes used to be faceted (8 sides, 12-segment spheres, hard boxes). The models are smooth-shaded now, so every
+// round shape gets enough segments to read as round, and every box gets a soft edge that catches the light.
+const more = (n: number, min: number, max: number, k: number): number => Math.min(max, Math.max(min, Math.round(n * k)));
+
+/** a box with softly rounded edges; the radius defaults to 14% of the thinnest side */
+export function rbox(w: number, h: number, d: number, r?: number, seg = 1): THREE.BufferGeometry {
+  w = Math.abs(w);
+  h = Math.abs(h);
+  d = Math.abs(d);
+  const thinnest = Math.min(w, h, d);
+  const rad = Math.max(0.0004, Math.min(r ?? thinnest * 0.14, thinnest * 0.49));
+  return cached(`rb${w.toFixed(3)}|${h.toFixed(3)}|${d.toFixed(3)}|${rad.toFixed(3)}|${seg}`, () => new RoundedBoxGeometry(w, h, d, seg, rad));
+}
+
+const UNIT_BOX = cached('box', () => new RoundedBoxGeometry(1, 1, 1, 1, 0.07));
+
 export const G = {
-  sphere: (seg = 12): THREE.BufferGeometry => cached(`sph${seg}`, () => new THREE.SphereGeometry(1, seg, Math.max(6, Math.round(seg * 0.7)))),
-  ico: (detail = 0): THREE.BufferGeometry => cached(`ico${detail}`, () => new THREE.IcosahedronGeometry(1, detail)),
-  oct: (): THREE.BufferGeometry => cached('oct', () => new THREE.OctahedronGeometry(1, 0)),
-  box: (): THREE.BufferGeometry => cached('box', () => new THREE.BoxGeometry(1, 1, 1)),
+  sphere: (seg = 12): THREE.BufferGeometry => {
+    const s = more(seg, 20, 48, 2.6);
+    return cached(`sph${s}`, () => new THREE.SphereGeometry(1, s, Math.max(12, Math.round(s * 0.7))));
+  },
+  ico: (detail = 0): THREE.BufferGeometry => cached(`ico${detail + 1}`, () => new THREE.IcosahedronGeometry(1, detail + 1)),
+  oct: (): THREE.BufferGeometry => cached('oct', () => new THREE.OctahedronGeometry(1, 1)),
+  /** the unit box: mesh() swaps in a box rounded to its real size */
+  box: (): THREE.BufferGeometry => UNIT_BOX,
   /** unit cone: base radius 1 at y=0, apex at y=1 */
-  cone: (sides = 6): THREE.BufferGeometry =>
-    cached(`cone${sides}`, () => {
-      const g = new THREE.ConeGeometry(1, 1, sides, 1);
+  cone: (sides = 6): THREE.BufferGeometry => {
+    const n = more(sides, 12, 32, 3);
+    return cached(`cone${n}`, () => {
+      const g = new THREE.ConeGeometry(1, 1, n, 1);
       g.translate(0, 0.5, 0);
       return g;
-    }),
+    });
+  },
   /** tapered limb hanging down from the origin: radius r0 at the top, r1 at the bottom, length len */
-  taper: (r0: number, r1: number, len: number, sides = 8): THREE.BufferGeometry =>
-    cached(`tp${r0.toFixed(3)}_${r1.toFixed(3)}_${len.toFixed(3)}_${sides}`, () => {
-      const g = new THREE.CylinderGeometry(r0, r1, len, sides, 1);
+  taper: (r0: number, r1: number, len: number, sides = 8): THREE.BufferGeometry => {
+    const n = more(sides, 16, 40, 2);
+    return cached(`tp${r0.toFixed(3)}_${r1.toFixed(3)}_${len.toFixed(3)}_${n}`, () => {
+      const g = new THREE.CylinderGeometry(r0, r1, len, n, 1);
       g.translate(0, -len / 2, 0);
       return g;
-    }),
+    });
+  },
   /** tapered cylinder standing up from the origin: radius r0 at y=0, r1 at y=len */
-  mast: (r0: number, r1: number, len: number, sides = 8): THREE.BufferGeometry =>
-    cached(`ms${r0.toFixed(3)}_${r1.toFixed(3)}_${len.toFixed(3)}_${sides}`, () => {
-      const g = new THREE.CylinderGeometry(r1, r0, len, sides, 1);
+  mast: (r0: number, r1: number, len: number, sides = 8): THREE.BufferGeometry => {
+    const n = more(sides, 16, 40, 2);
+    return cached(`ms${r0.toFixed(3)}_${r1.toFixed(3)}_${len.toFixed(3)}_${n}`, () => {
+      const g = new THREE.CylinderGeometry(r1, r0, len, n, 1);
       g.translate(0, len / 2, 0);
       return g;
-    }),
+    });
+  },
 };
 
 /** gear / cog: a flat toothed wheel (one mesh) facing +Z */
@@ -164,7 +192,7 @@ export function cogGeometry(r: number, teeth: number, depth: number, hole = 0.35
     const h = new THREE.Path();
     h.absarc(0, 0, r * hole, 0, Math.PI * 2, true);
     s.holes.push(h);
-    const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false });
+    const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelSize: r * 0.035, bevelThickness: depth * 0.16, bevelSegments: 2, curveSegments: 24 });
     g.translate(0, 0, -depth / 2);
     return g;
   });
@@ -182,10 +210,23 @@ export function mesh(
   rot: [number, number, number] = [0, 0, 0],
   shadow = false
 ): THREE.Mesh {
-  const m = new THREE.Mesh(geo, mat);
+  // the unit box is replaced by one rounded at its real size (a bevel stretched by a non-uniform scale looks wrong), so
+  // the mesh keeps only the mirror signs of the scale it was given
+  let g = geo;
+  let sc: number | [number, number, number] = scale;
+  if (geo === UNIT_BOX) {
+    if (typeof scale === 'number') {
+      g = rbox(scale, scale, scale);
+      sc = 1;
+    } else {
+      g = rbox(scale[0], scale[1], scale[2]);
+      sc = [Math.sign(scale[0]), Math.sign(scale[1]), Math.sign(scale[2])];
+    }
+  }
+  const m = new THREE.Mesh(g, mat);
   m.position.set(pos[0], pos[1], pos[2]);
-  if (typeof scale === 'number') m.scale.setScalar(scale);
-  else m.scale.set(scale[0], scale[1], scale[2]);
+  if (typeof sc === 'number') m.scale.setScalar(sc);
+  else m.scale.set(sc[0], sc[1], sc[2]);
   m.rotation.set(rot[0], rot[1], rot[2]);
   m.castShadow = shadow;
   parent.add(m);
@@ -212,6 +253,8 @@ export function spike(parent: THREE.Object3D, mat: THREE.Material, pos: [number,
 
 /** a curved horn: stack of tapering cones following an arc, as ONE merged mesh */
 export function hornGeometry(len: number, r: number, curl: number, sides = 6, segs = 5): THREE.BufferGeometry {
+  sides = more(sides, 12, 28, 2);
+  segs = more(segs, 10, 24, 2);
   return cached(`horn${len.toFixed(2)}_${r.toFixed(3)}_${curl.toFixed(2)}_${sides}_${segs}`, () => {
     const pos: number[] = [];
     const idx: number[] = [];
@@ -263,8 +306,8 @@ export class SkinChain {
     mat: THREE.Material,
     opts: { sides?: number; rings?: number; roundTip?: boolean; roundBase?: boolean; color?: (t: number, a: number) => THREE.Color } = {}
   ) {
-    const sides = opts.sides ?? 9;
-    const rings = Math.max(n * 2, opts.rings ?? n * 3);
+    const sides = more(opts.sides ?? 9, 18, 36, 2);
+    const rings = Math.max(n * 3, opts.rings ? Math.round(opts.rings * 1.6) : n * 5);
     this.segLen = len / n;
     const pos: number[] = [];
     const col: number[] = [];
@@ -381,7 +424,7 @@ export class Limb {
     mats: { skin: THREE.Material; end?: THREE.Material },
     opts: { sides?: number; joint?: boolean } = {}
   ) {
-    const sides = opts.sides ?? 7;
+    const sides = more(opts.sides ?? 7, 16, 32, 2);
     this.hip = grp(parent, pos);
     mesh(this.hip, G.taper(r[0], r[1], l1, sides), mats.skin, [0, 0, 0], 1, [0, 0, 0], true);
     if (opts.joint !== false) mesh(this.hip, G.sphere(8), mats.skin, [0, 0, 0], r[0] * 1.02);
@@ -478,7 +521,7 @@ export function mergeGeos(list: THREE.BufferGeometry[]): THREE.BufferGeometry {
 
 /** a cone placed in space as a geometry (for mergeGeos): base at pos, pointing along dir */
 export function coneAt(pos: [number, number, number], dir: [number, number, number], r: number, len: number, sides = 5): THREE.BufferGeometry {
-  const g = new THREE.ConeGeometry(r, len, sides, 1);
+  const g = new THREE.ConeGeometry(r, len, more(sides, 10, 28, 2), 1);
   g.translate(0, len / 2, 0);
   const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dir[0], dir[1], dir[2]).normalize());
   g.applyQuaternion(q);

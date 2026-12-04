@@ -27,13 +27,105 @@ function make(seed: number, h: number, r: number, fn: (s: Batch, g: Batch, rnd: 
 
 const blob = (b: Batch, r: number, col: number, x: number, y: number, z: number, sy = 0.82, det = 1): Batch => b.geo(new THREE.IcosahedronGeometry(r, det), col, x, y, z, { sy });
 
-/** slightly lumpy rock: a squashed dodecahedron with jittered vertices */
-function rockGeo(rnd: () => number, r: number, sx = 1, sy = 0.7, sz = 1): THREE.BufferGeometry {
-  const g = new THREE.DodecahedronGeometry(r, 0);
+const _ca = new THREE.Color();
+const _cb = new THREE.Color();
+const _n = new THREE.Vector3();
+
+/** stable pseudo-random 0..1 for a point: the same point always gives the same value, so the shared corners of neighbouring faces agree */
+const hash3 = (x: number, y: number, z: number): number => {
+  const s = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453;
+  return s - Math.floor(s);
+};
+
+/** a lumpy ball of leaves: an icosphere whose vertices are pushed in and out */
+function leafBlob(r: number, sy = 0.82, lump = 0.17, det = 1): THREE.BufferGeometry {
+  const g = new THREE.IcosahedronGeometry(r, det);
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
-    const k = 0.84 + rnd() * 0.32;
-    p.setXYZ(i, p.getX(i) * k * sx, p.getY(i) * k * sy, p.getZ(i) * k * sz);
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const k = 1 + (hash3(x / r + 3.1, y / r + 1.7, z / r + 5.3) - 0.5) * 2 * lump;
+    p.setXYZ(i, x * k, y * k * sy, z * k);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+/** one clump of leaves: deep shade underneath, sunlit on top */
+export function leafClump(s: Batch, rnd: () => number, col: number, x: number, y: number, z: number, r: number, sy = 0.82): void {
+  const g = leafBlob(r, sy, 0.18);
+  const k = 0.9 + rnd() * 0.2;
+  _ca.setHex(col).multiplyScalar(0.5 * k);
+  _cb.setHex(col).multiplyScalar(1.24 * k);
+  const hr = r * sy;
+  s.geoPaint(g, x, y, z, { ry: rnd() * 6 }, (_px, py, _pz, _nx, ny, _nz, out) => {
+    const t = Math.max(0, Math.min(1, (py / hr) * 0.5 + 0.5 + ny * 0.22));
+    out.copy(_ca).lerp(_cb, t);
+  });
+  g.dispose();
+}
+
+/** one tier of a conifer: a drooping, star-edged skirt of boughs, open and dark underneath */
+function skirtGeo(rTop: number, rBot: number, h: number, n: number, droop: number, rnd: () => number): THREE.BufferGeometry {
+  const top: number[][] = [];
+  const rim: number[][] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * P * 2;
+    const long = i % 2 === 0;
+    const rr = rBot * (long ? 1 : 0.7) * (0.92 + rnd() * 0.16);
+    top.push([Math.cos(a) * rTop, h, Math.sin(a) * rTop]);
+    rim.push([Math.cos(a) * rr, long ? -droop : -droop * 0.25, Math.sin(a) * rr]);
+  }
+  const pos: number[] = [];
+  const push = (a: number[], b: number[], c: number[], ref: number[]): void => {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const mx = (a[0] + b[0] + c[0]) / 3 - ref[0], my = (a[1] + b[1] + c[1]) / 3 - ref[1], mz = (a[2] + b[2] + c[2]) / 3 - ref[2];
+    if (nx * mx + ny * my + nz * mz >= 0) pos.push(...a, ...b, ...c);
+    else pos.push(...a, ...c, ...b);
+  };
+  const axis = [0, h * 0.5, 0];
+  const above = [0, h, 0];
+  const heart = [0, h * 0.3, 0];
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    push(top[i], rim[i], top[j], axis);
+    push(top[j], rim[i], rim[j], axis);
+    push(heart, rim[i], rim[j], above);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * A weathered boulder: an icosphere, lumpy, then sliced by a few random planes (the flat faces of a split rock),
+ * squashed and sat on a flat underside.
+ */
+function rockGeo(rnd: () => number, r: number, sx = 1, sy = 0.7, sz = 1, cuts = 0, flat = true): THREE.BufferGeometry {
+  const g = new THREE.IcosahedronGeometry(r, 1);
+  const p = g.attributes.position;
+  const planes: [number, number, number, number][] = [];
+  for (let i = 0; i < cuts; i++) {
+    const a = rnd() * P * 2;
+    const e = (rnd() - 0.25) * 1.5;
+    const ce = Math.cos(e);
+    planes.push([Math.cos(a) * ce, Math.sin(e), Math.sin(a) * ce, r * (0.6 + rnd() * 0.26)]);
+  }
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.set(p.getX(i), p.getY(i), p.getZ(i));
+    v.multiplyScalar(0.88 + hash3((v.x / r) * 2.3 + 7.7, (v.y / r) * 2.3 + 1.3, (v.z / r) * 2.3 + 4.1) * 0.26);
+    for (const [nx, ny, nz, d] of planes) {
+      const over = v.x * nx + v.y * ny + v.z * nz - d;
+      if (over > 0) v.addScaledVector(_n.set(nx, ny, nz), -over);
+    }
+    v.x *= sx;
+    v.y *= sy;
+    v.z *= sz;
+    if (flat && v.y < -0.38 * r * sy) v.y = -0.38 * r * sy;
+    p.setXYZ(i, v.x, v.y, v.z);
   }
   g.computeVertexNormals();
   return g;
@@ -43,47 +135,129 @@ function rockGeo(rnd: () => number, r: number, sx = 1, sy = 0.7, sz = 1): THREE.
 // trees
 // ====================================================================================================================
 export const pine = (seed: number, c: { trunk: number; a: number; b: number; snow?: boolean }): Tpl =>
-  make(seed, 6.5, 0.5, (s, _g, rnd) => {
-    const k = 0.9 + rnd() * 0.25;
-    s.cyl(0.26 * k, 0.4 * k, 2.4 * k, 7, c.trunk, 0, 1.2 * k, 0);
-    ([[1.75, 3.0, 2.6], [1.35, 2.6, 4.2], [0.95, 2.2, 5.6]] as [number, number, number][]).forEach(([r, h, y], i) => {
-      s.cone(r * k, h * k, 7, i % 2 ? c.b : c.a, 0, y * k, 0, { ry: rnd() * 3 });
-      if (c.snow) s.cone(r * 0.84 * k, h * 0.6 * k, 7, 0xf4f8fc, 0, (y + h * 0.22) * k, 0);
+  make(seed, 7.4, 0.5, (s, _g, rnd) => conifer(s, rnd, c, 0.9 + rnd() * 0.25));
+
+/** a fir: bare trunk, then six skirts of boughs that get smaller and higher (the village trees use it too) */
+export function conifer(s: Batch, rnd: () => number, c: { trunk: number; a: number; b: number; snow?: boolean }, k = 1): void {
+  // a trunk with a flared foot, bare for the first metre
+  s.cyl(0.3 * k, 0.46 * k, 0.5 * k, 8, c.trunk, 0, 0.25 * k, 0);
+  s.cyl(0.15 * k, 0.3 * k, 3.0 * k, 8, c.trunk, 0, 1.9 * k, 0);
+  // six skirts of boughs, each smaller and higher than the last
+  const tiers = 6;
+  for (let i = 0; i < tiers; i++) {
+    const t = i / (tiers - 1);
+    const r = (2.0 - t * 1.45) * k;
+    const h = (1.75 - t * 0.6) * k;
+    const y = (1.35 + t * 4.2) * k;
+    const col = i % 2 ? c.b : c.a;
+    const g = skirtGeo(r * 0.16, r, h, 9, h * 0.3, rnd);
+    _ca.setHex(col).multiplyScalar(0.5);
+    _cb.setHex(col).multiplyScalar(1.22);
+    s.geoPaint(g, 0, y, 0, { ry: rnd() * 3 }, (_px, py, _pz, _nx, ny, _nz, out) => {
+      // the boughs are brightest at their tips; the inside of the skirt is in shade
+      const tip = Math.max(0, Math.min(1, (h - py) / (h * 1.3)));
+      out.copy(_cb).lerp(_ca, ny < -0.2 ? 1 : tip * 0.78);
     });
-  });
+    g.dispose();
+    if (c.snow) {
+      const sg = skirtGeo(r * 0.16, r * 0.8, h * 0.86, 9, h * 0.2, rnd);
+      _ca.setHex(0xc4d8ea);
+      _cb.setHex(0xffffff);
+      s.geoPaint(sg, 0, y + h * 0.1, 0, { ry: rnd() * 3 }, (_px, py, _pz, _nx, _ny, _nz, out) => out.copy(_cb).lerp(_ca, Math.max(0, Math.min(1, (h - py) / h))));
+      sg.dispose();
+    }
+  }
+  s.cone(0.16 * k, 0.95 * k, 6, c.b, 0, 6.65 * k, 0);
+  if (c.snow) s.cone(0.13 * k, 0.6 * k, 6, 0xffffff, 0, 6.75 * k, 0);
+}
 
 export const oak = (seed: number, c: { trunk: number; a: number; b: number }): Tpl =>
-  make(seed, 6, 0.6, (s, _g, rnd) => {
-    s.cyl(0.32, 0.5, 2.6, 7, c.trunk, 0, 1.3, 0);
-    s.cyl(0.14, 0.2, 1.4, 6, c.trunk, 0.55, 2.8, 0.1, { rz: -0.7 });
-    s.cyl(0.14, 0.2, 1.3, 6, c.trunk, -0.5, 2.7, -0.1, { rz: 0.7 });
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * P * 2 + rnd();
-      blob(s, 1.1 + rnd() * 0.5, i % 2 ? c.a : c.b, Math.cos(a) * 1.1, 3.6 + rnd() * 1.0, Math.sin(a) * 1.1);
+  make(seed, 6.6, 0.6, (s, _g, rnd) => broadleaf(s, rnd, c));
+
+/** a broadleaf: flared trunk, roots, three limbs and a round crown of leaf clumps (the village trees use it too) */
+export function broadleaf(s: Batch, rnd: () => number, c: { trunk: number; a: number; b: number }, k = 1): void {
+  // trunk with a flared foot and four roots
+  s.cyl(0.42 * k, 0.6 * k, 0.5 * k, 8, c.trunk, 0, 0.25 * k, 0);
+  s.cyl(0.3 * k, 0.42 * k, 2.4 * k, 8, c.trunk, 0, 1.7 * k, 0, { rz: 0.05 });
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * P * 2 + rnd() * 0.6;
+    s.cone(0.17 * k, 0.75 * k, 5, c.trunk, Math.cos(a) * 0.52 * k, 0.1 * k, Math.sin(a) * 0.52 * k, { rz: -(P / 2 - 0.12), ry: -a });
+  }
+  // three limbs reaching into the crown
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * P * 2 + rnd() * 0.8;
+    s.cyl(0.11 * k, 0.19 * k, 1.8 * k, 6, c.trunk, Math.cos(a) * 0.62 * k, 3.05 * k, Math.sin(a) * 0.62 * k, { rz: -Math.cos(a) * 0.8, rx: Math.sin(a) * 0.8 });
+  }
+  // the crown: two rings of leaf clumps and a topknot
+  const ring = (n: number, rr: number, y: number, size: number): void => {
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * P * 2 + rnd() * 0.7;
+      const d = rr * (0.8 + rnd() * 0.4) * k;
+      leafClump(s, rnd, i % 2 ? c.a : c.b, Math.cos(a) * d, (y + (rnd() - 0.5) * 0.5) * k, Math.sin(a) * d, size * (0.85 + rnd() * 0.35) * k);
     }
-    blob(s, 1.6, c.a, 0, 4.7, 0);
-  });
+  };
+  ring(5, 1.4, 3.75, 1.15);
+  ring(4, 0.85, 4.7, 1.25);
+  leafClump(s, rnd, c.a, 0, 5.45 * k, 0, 1.3 * k);
+}
 
 export const birch = (seed: number, c: { a: number; b: number }): Tpl =>
-  make(seed, 6, 0.35, (s, _g, rnd) => {
-    s.cyl(0.17, 0.24, 4.2, 7, 0xe9e6dc, 0, 2.1, 0, { rz: (rnd() - 0.5) * 0.08 });
-    for (let i = 0; i < 5; i++) s.box(0.42, 0.06, 0.05, 0x3a3834, 0, 0.8 + i * 0.7, 0.2, { ry: rnd() * 3 });
-    for (let i = 0; i < 4; i++) {
-      const a = i * 1.6 + rnd();
-      blob(s, 0.9 + rnd() * 0.3, i % 2 ? c.a : c.b, Math.cos(a) * 0.6, 4.3 + rnd() * 0.9, Math.sin(a) * 0.6);
+  make(seed, 6.8, 0.35, (s, _g, rnd) => {
+    const bark = 0xe9e6dc;
+    // a slender white trunk that wanders a little as it climbs
+    const lean = (rnd() - 0.5) * 0.12;
+    let x = 0;
+    let y = 0;
+    for (const [r0, r1, h] of [[0.21, 0.17, 1.5], [0.17, 0.14, 1.4], [0.14, 0.11, 1.3], [0.11, 0.07, 1.2]] as [number, number, number][]) {
+      const tilt = lean + (rnd() - 0.5) * 0.1;
+      s.cyl(r1, r0, h + 0.05, 7, bark, x - Math.sin(tilt) * h * 0.5, y + Math.cos(tilt) * h * 0.5, 0, { rz: tilt });
+      x -= Math.sin(tilt) * h;
+      y += Math.cos(tilt) * h;
     }
+    // the dark dashes of birch bark
+    for (let i = 0; i < 8; i++) {
+      const t = 0.07 + (i / 8) * 0.8 + rnd() * 0.05;
+      const rr = 0.21 - t * 0.14;
+      s.box(rr * 2.3, 0.05, rr * 1.2, 0x34312c, x * t, t * y, 0, { ry: rnd() * 3, rz: lean });
+    }
+    // a few thin boughs
+    for (let i = 0; i < 3; i++) {
+      const a = i * 2.1 + rnd();
+      const t = 0.6 + i * 0.1;
+      s.cyl(0.03, 0.06, 1.2, 5, 0xd8d4c8, x * t + Math.cos(a) * 0.42, y * t + 0.35, Math.sin(a) * 0.42, { rz: -Math.cos(a) * 0.9, rx: Math.sin(a) * 0.9 });
+    }
+    // an airy, oval crown of small clumps
+    const ring = (n: number, rr: number, cy: number, size: number): void => {
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * P * 2 + rnd() * 0.9;
+        const d = rr * (0.75 + rnd() * 0.5);
+        leafClump(s, rnd, i % 2 ? c.a : c.b, x + Math.cos(a) * d, cy + (rnd() - 0.5) * 0.4, Math.sin(a) * d, size * (0.8 + rnd() * 0.4), 0.92);
+      }
+    };
+    ring(5, 0.85, y * 0.82, 0.72);
+    ring(3, 0.5, y * 0.97, 0.78);
+    leafClump(s, rnd, c.a, x, y + 0.35, 0, 0.8, 0.92);
   });
 
 export const blossomTree = (seed: number, c: { a: number; b: number; trunk: number }): Tpl =>
-  make(seed, 5.5, 0.5, (s, _g, rnd) => {
-    s.cyl(0.24, 0.4, 1.8, 7, c.trunk, 0, 0.9, 0);
-    s.cyl(0.15, 0.24, 1.8, 6, c.trunk, 0.5, 2.2, 0, { rz: -0.8 });
-    s.cyl(0.13, 0.2, 1.6, 6, c.trunk, -0.45, 2.1, 0.1, { rz: 0.8 });
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * P * 2 + rnd();
-      blob(s, 0.95 + rnd() * 0.45, i % 2 ? c.a : c.b, Math.cos(a) * 1.5, 3.2 + rnd() * 0.9, Math.sin(a) * 1.5, 0.7);
+  make(seed, 5.6, 0.5, (s, _g, rnd) => {
+    s.cyl(0.32, 0.5, 0.45, 8, c.trunk, 0, 0.225, 0);
+    s.cyl(0.22, 0.32, 1.9, 8, c.trunk, 0, 1.35, 0, { rz: 0.06 });
+    // low, wide limbs: the crown spreads like an umbrella
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * P * 2 + rnd() * 0.7 + 0.4;
+      s.cyl(0.09, 0.16, 1.9, 6, c.trunk, Math.cos(a) * 0.75, 2.55, Math.sin(a) * 0.75, { rz: -Math.cos(a) * 0.95, rx: Math.sin(a) * 0.95 });
     }
-    blob(s, 1.5, c.a, 0, 4.1, 0, 0.7);
+    const ring = (n: number, rr: number, y: number, size: number): void => {
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * P * 2 + rnd() * 0.7;
+        const d = rr * (0.8 + rnd() * 0.4);
+        leafClump(s, rnd, i % 2 ? c.a : c.b, Math.cos(a) * d, y + (rnd() - 0.5) * 0.4, Math.sin(a) * d, size * (0.85 + rnd() * 0.35), 0.7);
+      }
+    };
+    ring(5, 1.65, 3.25, 1.0);
+    ring(3, 0.95, 3.95, 1.15);
+    leafClump(s, rnd, c.a, 0, 4.45, 0, 1.3, 0.7);
   });
 
 export const palm = (seed: number): Tpl =>
@@ -185,11 +359,38 @@ export const twistedPine = (seed: number, c: { trunk: number; leaf: number; leaf
 // plants & mushrooms
 // ====================================================================================================================
 export const bush = (seed: number, c: { a: number; b: number; dots?: number }): Tpl =>
-  make(seed, 1, 0, (s, g, rnd) => {
-    blob(s, 0.62, c.a, 0, 0.38, 0, 0.78);
-    blob(s, 0.45, c.b, 0.38, 0.28, 0.18, 0.8);
-    blob(s, 0.42, c.b, -0.34, 0.26, -0.2, 0.8);
-    if (c.dots !== undefined) for (let i = 0; i < 4; i++) g.sph(0.07, c.dots, Math.cos(i * 1.57 + rnd()) * 0.5, 0.5, Math.sin(i * 1.57 + rnd()) * 0.5, {}, 5, 4);
+  make(seed, 1.15, 0, (s, g, rnd) => {
+    // a mound of seven leaf clumps of different sizes
+    const clumps: [number, number, number, number][] = [
+      [0, 0.44, 0, 0.6],
+      [0.44, 0.3, 0.14, 0.44],
+      [-0.4, 0.28, -0.2, 0.43],
+      [0.08, 0.27, -0.46, 0.38],
+      [-0.14, 0.3, 0.44, 0.4],
+      [0.52, 0.19, -0.3, 0.3],
+      [-0.54, 0.18, 0.24, 0.28],
+    ];
+    for (const [cx, cy, cz, r0] of clumps) {
+      const x = cx + (rnd() - 0.5) * 0.08;
+      const z = cz + (rnd() - 0.5) * 0.08;
+      const r = r0 * (0.92 + rnd() * 0.2);
+      leafClump(s, rnd, rnd() < 0.5 ? c.a : c.b, x, cy, z, r, 0.8);
+      if (c.dots !== undefined) {
+        // berries / blossoms sit on the surface of the clump
+        const n = r0 > 0.35 ? 2 : 1;
+        for (let i = 0; i < n; i++) {
+          const a = rnd() * P * 2;
+          const e = 0.3 + rnd() * 0.95;
+          g.sph(0.062, c.dots, x + Math.cos(a) * Math.cos(e) * r * 0.97, cy + Math.sin(e) * r * 0.8 * 0.97, z + Math.sin(a) * Math.cos(e) * r * 0.97, {}, 6, 5);
+        }
+      }
+    }
+    // sprigs that break the outline
+    for (let i = 0; i < 10; i++) {
+      const a = rnd() * P * 2;
+      const d = 0.1 + rnd() * 0.5;
+      s.cone(0.06, 0.3, 4, c.b, Math.cos(a) * d, 0.86 - d * 0.45 + rnd() * 0.1, Math.sin(a) * d, { rz: Math.cos(a) * 0.55, rx: -Math.sin(a) * 0.55 });
+    }
   });
 
 export const grassTuft = (seed: number, c: { a: number; b: number }, tall = 0.8): Tpl =>
@@ -312,10 +513,30 @@ export const coral = (seed: number, kind: number, col: number, col2: number): Tp
 // ====================================================================================================================
 // rocks & minerals
 // ====================================================================================================================
-export const boulder = (seed: number, col: number, col2: number, sy = 0.7): Tpl =>
+/**
+ * A boulder with a smaller stone leaning on it (and often a pebble): every facet a slightly different grey, the top
+ * bleached and the foot dark. `cap` paints the upward faces (moss, snow, lichen).
+ */
+export const boulder = (seed: number, col: number, col2: number, sy = 0.7, cap?: number): Tpl =>
   make(seed, 1.6, 1.0, (s, _g, rnd) => {
-    s.geo(rockGeo(rnd, 1.1, 1, sy, 0.9 + rnd() * 0.2), col, 0, 0.6 * sy, 0);
-    if (rnd() > 0.4) s.geo(rockGeo(rnd, 0.55, 1, 0.8, 1), col2, 0.9, 0.3, 0.4);
+    const paint = (base: number) => (cx: number, cy: number, cz: number, nx: number, ny: number, nz: number, out: THREE.Color): void => {
+      const k = 0.6 + 0.44 * Math.max(0, Math.min(1, (cy + 0.3) / 1.1)) + (hash3(cx * 3.1, cy * 3.1, cz * 3.1) - 0.5) * 0.17 + ny * 0.1;
+      out.setHex(base).multiplyScalar(k);
+      if (cap !== undefined && ny > 0.62 && cy > 0.1) out.lerp(_cb.setHex(cap), Math.min(1, (ny - 0.62) * 3.2));
+    };
+    const r = 1.2;
+    const main = rockGeo(rnd, r, 1, sy, 0.9 + rnd() * 0.2, 7);
+    s.geoFaces(main, 0, 0.38 * r * sy - 0.04, 0, {}, paint(col));
+    main.dispose();
+    const a = rnd() * P * 2;
+    const side = rockGeo(rnd, 0.62, 1, 0.78, 1, 5);
+    s.geoFaces(side, Math.cos(a) * 1.0, 0.38 * 0.62 * 0.78 - 0.04, Math.sin(a) * 1.0, { ry: rnd() * 6 }, paint(col2));
+    side.dispose();
+    if (rnd() > 0.3) {
+      const peb = rockGeo(rnd, 0.32, 1, 0.7, 1, 4);
+      s.geoFaces(peb, Math.cos(a + 2.2) * 1.25, 0.38 * 0.32 * 0.7 - 0.03, Math.sin(a + 2.2) * 1.25, { ry: rnd() * 6 }, paint(col2));
+      peb.dispose();
+    }
   });
 
 export const sandstone = (seed: number, c: { a: number; b: number; c: number }): Tpl =>
@@ -509,7 +730,7 @@ export const floater = (seed: number, c: { a: number; glow: number }): Tpl =>
 
 export const floatingRock = (seed: number, c: { rock: number; grass: number; glow: number }): Tpl =>
   make(seed, 5, 0, (s, g, rnd) => {
-    s.geo(rockGeo(rnd, 3.0, 1.3, 0.55, 1.2), c.rock, 0, 0, 0);
+    s.geo(rockGeo(rnd, 3.0, 1.3, 0.55, 1.2, 0, false), c.rock, 0, 0, 0);
     s.cone(2.0, 3.2, 6, c.rock, 0, -2.4, 0, { rx: P });
     s.geo(new THREE.CylinderGeometry(2.7, 2.9, 0.4, 9), c.grass, 0, 1.4, 0, { sy: 1 });
     g.cone(0.35, 1.8, 5, c.glow, 0.7, -4.3, 0, { rx: P });
@@ -526,7 +747,7 @@ export const geyser = (seed: number, col: number): Tpl =>
 
 export const lavaRock = (seed: number): Tpl =>
   make(seed, 1.8, 1, (s, g, rnd) => {
-    s.geo(rockGeo(rnd, 1.1, 1, 0.75, 1), 0x2e2829, 0, 0.6, 0);
+    s.geo(rockGeo(rnd, 1.1, 1, 0.75, 1, 0, false), 0x2e2829, 0, 0.6, 0);
     for (let i = 0; i < 3; i++) g.box(0.9, 0.04, 0.05, 0xff6a1a, (rnd() - 0.5) * 0.4, 0.4 + i * 0.28, 0.82 - i * 0.04, { ry: (rnd() - 0.5) * 0.6, rz: (rnd() - 0.5) * 0.8 });
   });
 

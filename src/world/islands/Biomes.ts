@@ -7,6 +7,8 @@ import type { Tpl } from './Props';
 import { roadDistance } from './Terrain';
 import type { TerrainDef } from './Terrain';
 import { buildLandmarks } from './Landmarks';
+import { pondGeometry, puddleGeometry, waterMaterial } from './Water';
+import type { Puddle, SkyUniforms } from './Water';
 
 type Pal = { grassColor: number; hillColor: number; roadColor: number; citadelColor: number; foliageColor: number; rockColor: number; crystalColor: number; skyColor: number };
 
@@ -15,6 +17,7 @@ export interface BiomeEnv {
   island: number;
   pal: Pal;
   terrain: TerrainDef;
+  skyU: SkyUniforms;
   h: (x: number, z: number) => number;
   slope: (x: number, z: number) => number;
   collide: (x0: number, x1: number, z0: number, z1: number, top: number, sight: boolean) => void;
@@ -208,7 +211,7 @@ function flora(env: BiomeEnv, rnd: () => number): void {
       const oaks = [T.oak(21, { trunk: 0x5a4030, a: 0x4a8a3c, b: 0x5a9a44 }), T.oak(22, { trunk: 0x5a4030, a: 0x3f7d3a, b: 0x56a042 })];
       oaks.forEach((t) => S(t, { n: 20, sway: 0.1, collide: 0.5, groups: 6, spread: 14 }));
       S(T.birch(31, { a: 0x9bcf6a, b: 0xb5dc7a }), { n: 30, sway: 0.1, collide: 0.5, groups: 5, spread: 12 });
-      S(T.boulder(41, 0x7a7f86, 0x6a6f76), { n: 34, collide: 0.7, s0: 0.7, s1: 1.8, where: flat });
+      S(T.boulder(41, 0x7a7f86, 0x6a6f76, 0.7, 0x5f8a45), { n: 34, collide: 0.7, s0: 0.7, s1: 1.8, where: flat });
       S(T.bush(51, { a: new THREE.Color(pal.foliageColor).getHex(), b: 0x4d8a3f, dots: 0xf43f5e }), { n: 70, sway: 0.4, s0: 0.7, s1: 1.4 });
       S(T.bush(52, { a: 0x5a9a44, b: 0x3f7d3a }), { n: 60, sway: 0.4, s0: 0.7, s1: 1.3 });
       S(T.flowers(61, [0xfef08a, 0xf9a8d4, 0xffffff, 0xa5b4fc]), { n: 110, sway: 0.8, groups: 14, spread: 7, s0: 0.9, s1: 1.4 });
@@ -236,7 +239,7 @@ function flora(env: BiomeEnv, rnd: () => number): void {
       sp.forEach((t) => S(t, { n: 56, sway: 0.12, collide: 0.6, groups: 9, spread: 20, s0: 0.85, s1: 1.5 }));
       S(T.crystals(211, { a: 0xbfe8ff, b: 0xe6f6ff, glow: 0x8fd8ff }, 1.0), { n: 34, collide: 0.8, s0: 0.7, s1: 1.8, where: flat });
       S(T.crystals(212, { a: 0xa6d8f5, b: 0xd2eefc, glow: 0x7cc8ff }, 0.6), { n: 36, s0: 0.8, s1: 1.4 });
-      S(T.boulder(221, 0xcfd9e2, 0xe8eef4, 0.75), { n: 40, collide: 0.7, s0: 0.7, s1: 1.8, where: flat });
+      S(T.boulder(221, 0xcfd9e2, 0xe8eef4, 0.75, 0xf4f8fc), { n: 40, collide: 0.7, s0: 0.7, s1: 1.8, where: flat });
       S(T.ashMound(231), { n: 90, s0: 0.7, s1: 2.2, tint: [0xf4f8fc, 0xe6eef6], cast: false });
       S(T.deadTree(241, { trunk: 0x5a4a40, branch: 0x6a5a50 }), { n: 12, where: flat, collide: 0.5 });
       S(T.logPile(251, 0x6a5040), { n: 8, collide: 0.6 });
@@ -267,7 +270,7 @@ function flora(env: BiomeEnv, rnd: () => number): void {
       S(T.fern(441, 0x2f6b3a, 0x3a7d44), { n: 90, sway: 0.5, where: dry, groups: 10, spread: 8 });
       S(T.deadTree(451, { trunk: 0x3a3426, branch: 0x4a4430 }), { n: 18, collide: 0.5, where: dry });
       S(T.lilyPad(461), { n: 90, absY: (wl ?? 0) + 0.08, where: (_x, _z, h) => wl !== null && h < wl - 0.05 && h > wl - 1.6, s0: 0.8, s1: 1.5, tilt: 0.02, cast: false });
-      S(T.boulder(471, 0x5a5a48, 0x4a4a3a, 0.7), { n: 18, collide: 0.7, where: dry });
+      S(T.boulder(471, 0x5a5a48, 0x4a4a3a, 0.7, 0x4f6b3a), { n: 18, collide: 0.7, where: dry });
       break;
     }
     case 5: {
@@ -289,7 +292,7 @@ function flora(env: BiomeEnv, rnd: () => number): void {
       S(T.twistedPine(611, { trunk: 0x3a3028, leaf: 0x2f5a3a, leaf2: 0x3f7048 }), { n: 24, sway: 0.15, collide: 0.5 });
       S(T.bamboo(621), { n: 24, sway: 0.2, groups: 6, spread: 10 });
       S(T.stoneLantern(631), { n: 22, collide: 0.5, where: flat });
-      S(T.boulder(641, 0x8a8a82, 0x6f7a62, 0.75), { n: 30, collide: 0.7, where: flat });
+      S(T.boulder(641, 0x8a8a82, 0x6f7a62, 0.75, 0x6f8a55), { n: 30, collide: 0.7, where: flat });
       S(T.flowers(651, [0xf9a8d4, 0xffffff, 0xfde68a]), { n: 120, sway: 0.8, groups: 14, spread: 7 });
       S(T.grassTuft(661, { a: 0x5f8a58, b: 0x72a062 }), { n: 180, sway: 0.9, cast: false });
       S(T.fern(671, 0x3f7a4a, 0x4a8a52), { n: 50, sway: 0.5, groups: 8, spread: 8 });
@@ -460,7 +463,7 @@ function surfaces(env: BiomeEnv, rnd: () => number): void {
     g.add(m);
     return m;
   };
-  const waterMat = new THREE.MeshStandardMaterial({ color: pal.crystalColor, emissive: pal.crystalColor, emissiveIntensity: 0.32, roughness: 0.06, metalness: 0.65, transparent: true, opacity: 0.82 });
+  void pal;
   const rimStones = (x: number, z: number, r: number, col: number, n = 10): void => {
     const geo = new THREE.IcosahedronGeometry(0.6, 1);
     const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: col, roughness: 0.86, flatShading: true }), n);
@@ -478,13 +481,80 @@ function surfaces(env: BiomeEnv, rnd: () => number): void {
   };
   const lakes = env.terrain.lakes;
   if (isl === 0 || isl === 1 || isl === 4 || isl === 6) {
-    // ordinary / oasis / koi water
-    const lakeCol = isl === 1 ? 0x2fd6c8 : isl === 6 ? 0x6fb7c8 : undefined;
-    const wm = lakeCol ? new THREE.MeshStandardMaterial({ color: lakeCol, emissive: lakeCol, emissiveIntensity: 0.25, roughness: 0.05, metalness: 0.55, transparent: true, opacity: 0.85 }) : waterMat;
+    // ordinary / oasis / koi water: a pond in a bowl (see Terrain.ts) with ripples, a mirrored sky and a lapping shore
+    const wm = waterMaterial(
+      env.timeU,
+      env.skyU,
+      isl === 1
+        ? { shallow: 0x86ecdf, deep: 0x1f9a94, alphaShallow: 0.45, alphaDeep: 0.88, foam: 0.7, ripple: 0.07 }
+        : isl === 6
+        ? { shallow: 0xa6d8e2, deep: 0x2f7f9a, alphaShallow: 0.4, alphaDeep: 0.86, foam: 0.7, ripple: 0.07 }
+        : { shallow: 0x93d3da, deep: 0x1f5f7a, alphaShallow: 0.42, alphaDeep: 0.9, foam: 0.8, ripple: 0.085 }
+    );
     if (isl !== 4) {
       for (const l of lakes) {
-        addDisc(l.x, l.z, l.r, wm);
-        rimStones(l.x, l.z, l.r, isl === 1 ? 0xc99a62 : 0x6f7a70, 10);
+        const level = l.level ?? env.h(l.x, l.z) + 0.09;
+        const m = new THREE.Mesh(pondGeometry(l.x, l.z, l.r, level, env.h), wm);
+        m.receiveShadow = true;
+        m.renderOrder = 2;
+        g.add(m);
+        rimStones(l.x, l.z, l.r * 0.9, isl === 1 ? 0xc99a62 : 0x6f7a70, 12);
+        // a few lily pads drifting on the surface
+        const pad = T.lilyPad(900 + Math.round(l.x));
+        if (pad.solid) {
+          const n = 7;
+          const im = new THREE.InstancedMesh(pad.solid, env.mats.solid, n);
+          const o = new THREE.Object3D();
+          for (let i = 0; i < n; i++) {
+            const a = rnd() * P * 2;
+            const d = (0.15 + rnd() * 0.5) * l.r;
+            o.position.set(l.x + Math.cos(a) * d, level + 0.015, l.z + Math.sin(a) * d);
+            o.rotation.set(0, rnd() * P * 2, 0);
+            o.scale.setScalar(0.7 + rnd() * 0.6);
+            o.updateMatrix();
+            im.setMatrixAt(i, o.matrix);
+          }
+          im.castShadow = false;
+          im.receiveShadow = true;
+          g.add(im);
+        }
+      }
+      // puddles on the roads and in the square
+      const pud: Puddle[] = [];
+      const clear = (x: number, z: number, r: number): boolean => {
+        if (env.slope(x, z) > 0.12) return false;
+        for (const o of env.obstacles) if (x > o.minX - r && x < o.maxX + r && z > o.minZ - r && z < o.maxZ + r) return false;
+        for (const l of lakes) if (Math.hypot(x - l.x, z - l.z) < l.r + 3.4 + r) return false;
+        if (isl === 0 && Math.hypot(x + 8, z + 8) < 5 + r) return false; // the teleporter's terrace
+        for (const q of pud) if (Math.hypot(x - q.x, z - q.z) < (r + q.r) * 1.5) return false;
+        return true;
+      };
+      const puddle = (x: number, z: number, r: number): void => {
+        if (clear(x, z, r)) pud.push({ x, z, r, squash: 0.6 + rnd() * 0.32, rot: rnd() * P, seed: rnd() * 10 });
+      };
+      for (let z = 25; z > -90; z -= 8 + rnd() * 5) puddle((rnd() - 0.5) * 4.6, z, 0.7 + rnd() * 0.75);
+      for (let x = 9; x < 58; x += 9 + rnd() * 6) puddle(x, -24.5 + (rnd() - 0.5) * 5.4, 0.7 + rnd() * 0.75);
+      for (let x = -9; x > -58; x -= 9 + rnd() * 6) puddle(x, -23 + (rnd() - 0.5) * 5.4, 0.7 + rnd() * 0.75);
+      for (let i = 0; i < 12; i++) {
+        const a = rnd() * P * 2;
+        const d = 4.5 + rnd() * 7.5;
+        puddle(Math.cos(a) * d, 5 + Math.sin(a) * d, 0.65 + rnd() * 0.6);
+      }
+      if (pud.length) {
+        const pm = waterMaterial(env.timeU, env.skyU, {
+          shallow: 0x565c66,
+          deep: 0x2c3640,
+          alphaShallow: 0.22,
+          alphaDeep: 0.72,
+          depthRange: 0.14,
+          ripple: 0.045,
+          reflect: 1.0,
+          fresnelBase: 0.3,
+        });
+        const mesh = new THREE.Mesh(puddleGeometry(pud, env.h, 0.135), pm);
+        mesh.receiveShadow = true;
+        mesh.renderOrder = 1;
+        g.add(mesh);
       }
     }
     if (isl === 6) {
@@ -501,7 +571,7 @@ function surfaces(env: BiomeEnv, rnd: () => number): void {
         k.forEach((q, i) => {
           const l = lakes[q.l];
           const a = q.a + t * q.sp;
-          o.position.set(l.x + Math.cos(a) * q.r, env.h(l.x, l.z) + 0.04, l.z + Math.sin(a) * q.r);
+          o.position.set(l.x + Math.cos(a) * q.r, (l.level ?? env.h(l.x, l.z)) - 0.1, l.z + Math.sin(a) * q.r);
           o.rotation.y = -a;
           o.scale.set(2.2, 0.5, 0.8);
           o.updateMatrix();
@@ -516,7 +586,14 @@ function surfaces(env: BiomeEnv, rnd: () => number): void {
   if (isl === 4) {
     // the whole bog sits under one dark, glowing water sheet
     const wl = env.terrain.waterLevel ?? -0.3;
-    const sheet = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), new THREE.MeshStandardMaterial({ color: 0x1d5a4a, emissive: 0x0f6a4a, emissiveIntensity: 0.35, roughness: 0.08, metalness: 0.6, transparent: true, opacity: 0.78 }));
+    const sg = new THREE.PlaneGeometry(300, 300, 1, 1);
+    const n = sg.attributes.position.count;
+    sg.setAttribute('aDepth', new THREE.Float32BufferAttribute(new Float32Array(n).fill(0.6), 1));
+    sg.setAttribute('aFade', new THREE.Float32BufferAttribute(new Float32Array(n).fill(1), 1));
+    const sheet = new THREE.Mesh(
+      sg,
+      waterMaterial(env.timeU, env.skyU, { shallow: 0x2a7a62, deep: 0x1d5a4a, alphaShallow: 0.7, alphaDeep: 0.8, ripple: 0.06, glow: 0.3, reflect: 0.8 })
+    );
     sheet.rotation.x = -P / 2;
     sheet.position.y = wl;
     g.add(sheet);
@@ -561,28 +638,37 @@ function surfaces(env: BiomeEnv, rnd: () => number): void {
   }
   if (isl === 5 || isl === 8 || isl === 9) {
     for (const l of lakes) {
+      // glowing crystal pools, each in a bowl with a raised rim at the waterline
       const col = isl === 5 ? 0xb48cff : isl === 8 ? 0xfff1b0 : 0x22d3ee;
       const rim = isl === 8 ? 0xd9a82a : isl === 5 ? 0x6a5a9a : 0x2a2450;
-      const pool = new THREE.MeshStandardMaterial({ color: isl === 9 ? 0x07041a : col, emissive: col, emissiveIntensity: isl === 9 ? 0.2 : 0.5, roughness: 0.04, metalness: 0.6, transparent: true, opacity: 0.88 });
-      addDisc(l.x, l.z, l.r - 0.5, pool, 0.12);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(l.r, 0.35, 6, 40), new THREE.MeshStandardMaterial({ color: rim, roughness: 0.4, metalness: isl === 8 ? 0.8 : 0.1 }));
+      const level = l.level ?? env.h(l.x, l.z) + 0.12;
+      const shore = l.r * 0.78 + 0.8;
+      const pool = waterMaterial(env.timeU, env.skyU, {
+        shallow: isl === 9 ? 0x1a1040 : col,
+        deep: isl === 9 ? 0x07041a : col,
+        alphaShallow: 0.6,
+        alphaDeep: 0.9,
+        ripple: 0.06,
+        glow: isl === 9 ? 0.25 : 0.5,
+        reflect: 0.8,
+      });
+      const water = new THREE.Mesh(pondGeometry(l.x, l.z, l.r, level, env.h), pool);
+      water.receiveShadow = true;
+      water.renderOrder = 2;
+      g.add(water);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(shore + 0.25, 0.35, 6, 40), new THREE.MeshStandardMaterial({ color: rim, roughness: 0.4, metalness: isl === 8 ? 0.8 : 0.1 }));
       ring.rotation.x = -P / 2;
-      ring.position.set(l.x, env.h(l.x, l.z) + 0.2, l.z);
+      ring.position.set(l.x, level + 0.12, l.z);
+      ring.castShadow = true;
       g.add(ring);
-      if (isl !== 9) {
-        const gl = new THREE.Mesh(new THREE.TorusGeometry(l.r + 0.1, 0.06, 6, 40), new THREE.MeshBasicMaterial({ color: col }));
-        gl.rotation.x = -P / 2;
-        gl.position.set(l.x, env.h(l.x, l.z) + 0.58, l.z);
-        g.add(gl);
-      } else {
-        const gl = new THREE.Mesh(new THREE.TorusGeometry(l.r - 0.4, 0.07, 6, 40), new THREE.MeshBasicMaterial({ color: 0x22d3ee }));
-        gl.rotation.x = -P / 2;
-        gl.position.set(l.x, env.h(l.x, l.z) + 0.3, l.z);
-        g.add(gl);
-      }
+      const gl = new THREE.Mesh(new THREE.TorusGeometry(isl === 9 ? shore - 0.3 : shore + 0.35, isl === 9 ? 0.07 : 0.06, 6, 40), new THREE.MeshBasicMaterial({ color: col }));
+      gl.rotation.x = -P / 2;
+      gl.position.set(l.x, level + (isl === 9 ? 0.22 : 0.5), l.z);
+      g.add(gl);
     }
   }
   void mats;
+  void addDisc;
 }
 
 // ====================================================================================================================

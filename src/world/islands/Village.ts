@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { Ctx, awning, buildHouse, lanternPost } from './Architecture';
 import type { HouseSpec, Role } from './Architecture';
 import { rng, solidMat } from './Batch';
+import { barrelGeometries } from './ModelKit';
+import { broadleaf, conifer } from './Props';
 import type { Kit } from './kits';
 
 export interface VillageEnv {
@@ -113,7 +115,9 @@ export function buildVillage(env: VillageEnv, kit: Kit, islandSeed: number): voi
   weaponRack(c, kit, 7.4, 8.6, -P / 2);
   // apothecary yard
   table(c, kit, -7.4, -0.8, P / 2, 'bottles');
-  for (const [px, pz] of [[-8.3, 3.7], [-8.1, 4.6]] as [number, number][]) barrel(c, kit, px, pz);
+  barrel(c, kit, -8.3, 3.7);
+  barrel(c, kit, -8.1, 4.6);
+  barrel(c, kit, -7.3, 4.9, true);
   // watch yard
   dummy(c, kit, -6.3, 15.4);
   weaponRack(c, kit, -5.0, 14.3, 0);
@@ -337,10 +341,20 @@ function table(c: Ctx, kit: Kit, x: number, z: number, ry: number, load: 'bottle
   if (load === 'wares') c.b.box(0.5, 0.3, 0.5, kit.accent, 0.6, 1.05, 0);
 }
 
-function barrel(c: Ctx, kit: Kit, x: number, z: number): void {
-  c.at(x, GROUND(x, z), z, 0);
-  c.b.cyl(0.42, 0.36, 0.95, 10, 0x7c5333, 0, 0.48, 0);
-  for (const yy of [0.2, 0.75]) c.b.cyl(0.44, 0.44, 0.07, 10, 0x475569, 0, yy, 0);
+/** a cooper's barrel by the apothecary's table (lying = a small keg on its side) */
+function barrel(c: Ctx, kit: Kit, x: number, z: number, lying = false): void {
+  void kit;
+  if (lying) {
+    const keg = barrelGeometries({ r: 0.3, h: 0.62, staves: 12, seed: 5 });
+    c.at(x, GROUND(x, z) + 0.3, z, 0.6);
+    c.b.keep(keg.wood, 0.31, 0, 0, { rz: P / 2 });
+    c.b.keep(keg.metal, 0.31, 0, 0, { rz: P / 2 });
+    return;
+  }
+  const g = barrelGeometries({ seed: Math.round(Math.abs(x * 31 + z * 17)) + 1 });
+  c.at(x, GROUND(x, z), z, x * 3.1);
+  c.b.keep(g.wood);
+  c.b.keep(g.metal);
 }
 
 function crates(c: Ctx, kit: Kit, x: number, z: number, r: number): void {
@@ -395,11 +409,7 @@ function tree(c: Ctx, kit: Kit, x: number, z: number, rnd: () => number): void {
       for (let i = 0; i < 7; i++) b.cone(0.28 * s, 2.0 * s, 4, kit.leaf, 0, 4.3 * s, 0, { rz: Math.cos(i) * 1.3, rx: Math.sin(i) * 1.3, ry: i });
       break;
     case 'longhouse':
-      b.cyl(0.2 * s, 0.3 * s, 2 * s, 6, 0x4a3525, 0, s, 0);
-      for (let i = 0; i < 3; i++) {
-        b.cone((1.7 - i * 0.4) * s, 2.2 * s, 7, kit.leaf, 0, (2.3 + i * 1.3) * s, 0);
-        b.cone((1.3 - i * 0.4) * s, 0.7 * s, 7, 0xf2f6fa, 0, (3.1 + i * 1.3) * s, 0);
-      }
+      conifer(b, rnd, { trunk: 0x4a3525, a: kit.leaf, b: 0x3f7d3a, snow: true }, s * 0.85);
       break;
     case 'forge':
       b.cyl(0.18 * s, 0.32 * s, 3.2 * s, 6, 0x1c1a1c, 0, 1.6 * s, 0);
@@ -432,7 +442,6 @@ function tree(c: Ctx, kit: Kit, x: number, z: number, rnd: () => number): void {
       }
       break;
     default:
-      b.cyl(0.25 * s, 0.38 * s, 2.6 * s, 7, 0x4a3525, 0, 1.3 * s, 0);
-      for (let i = 0; i < 6; i++) b.sph((1.0 + (i % 2) * 0.3) * s, i % 2 ? kit.leaf : 0x4f9a46, Math.cos(i * 1.1) * 0.9 * s, (3.1 + (i % 3) * 0.35) * s, Math.sin(i * 1.1) * 0.9 * s, { sy: 0.85 }, 8, 6);
+      broadleaf(b, rnd, { trunk: 0x4a3525, a: kit.leaf, b: 0x4f9a46 }, s * 0.85);
   }
 }

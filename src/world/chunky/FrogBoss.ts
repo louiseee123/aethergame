@@ -175,7 +175,7 @@ export class FrogBoss extends ChunkySkin {
       mesh(foot, G.box(), m.boot, [0, -0.035, -0.01], [0.18, 0.075, 0.22], [0, 0, 0], true);
       mesh(foot, frustum(0.16, 0.12, 0.18), m.boot, [0, -0.032, 0.1], [1, 0.45, 1], [0, 0, 0], true);
       const toes: THREE.BufferGeometry[] = [];
-      for (const x of [-0.06, 0, 0.06]) toes.push(new THREE.SphereGeometry(0.04, 6, 5).scale(1, 0.55, 1.4).translate(x, -0.05, 0.3));
+      for (const x of [-0.06, 0, 0.06]) toes.push(new THREE.SphereGeometry(0.04, 22, 15).scale(1, 0.55, 1.4).translate(x, -0.05, 0.3));
       mesh(foot, mergeGeos(toes), m.skin, [0, 0, 0]);
       mesh(foot, G.box(), m.skinDark, [0, -0.055, 0.285], [0.17, 0.014, 0.08]); // the web
     };

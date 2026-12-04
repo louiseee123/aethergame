@@ -343,7 +343,7 @@ export class SharkBoss extends ChunkySkin {
       const toes: THREE.BufferGeometry[] = [];
       const claws: THREE.BufferGeometry[] = [];
       for (const x of [-0.052, 0, 0.052]) {
-        toes.push(new THREE.SphereGeometry(0.033, 6, 5).scale(1, 0.8, 1.2).translate(x, -0.045, 0.235));
+        toes.push(new THREE.SphereGeometry(0.033, 22, 15).scale(1, 0.8, 1.2).translate(x, -0.045, 0.235));
         claws.push(coneAt([x, -0.052, 0.255], [0, -0.18, 1], 0.021, 0.09, 4));
       }
       mesh(foot, mergeGeos(toes), p.dark, [0, 0, 0]);

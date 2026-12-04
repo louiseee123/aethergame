@@ -356,6 +356,8 @@ export class QuadrupedModel {
   public readonly cfg: QuadConfig;
   /** every material that should flash red when the creature is hit */
   public readonly flashMats: THREE.MeshStandardMaterial[] = [];
+  /** height (rig units) of the torso's centre above the ground */
+  public readonly centerY: number;
   /** height (rig units) of the back where a rider sits */
   public seatY = 0;
   public headRestRot = 0;
@@ -388,6 +390,8 @@ export class QuadrupedModel {
     this.buildNeckAndHead();
     this.buildTail();
     this.dress(species);
+    this.centerY = this.cfg.cy;
+    this.dressEvolution(def.stage ?? 0);
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -899,6 +903,37 @@ export class QuadrupedModel {
       const g = this.neck[0];
       const blade = this.mesh(g, finGeometry(0.13, 0.07, 0.03, 0.02), this.accent, [0, 0.05 + i * 0.045, 0.1], 1, [0.9, 0, 0.0], false);
       blade.castShadow = false;
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Evolved forms: blades of aether light on the shoulders (first evolution) and a crown + haunch blades (final form)
+  // ---------------------------------------------------------------------------------------------------------------
+  private dressEvolution(stage: number): void {
+    if (stage <= 0) return;
+    const c = this.cfg;
+    const h = c.head;
+    const gl = this.glow;
+    const len = 0.3 + 0.09 * stage;
+    for (const s of [-1, 1]) {
+      // shoulder blades, swept back and outward
+      const sh = this.mesh(this.group, finGeometry(len, 0.1, 0.14, 0.026), gl, [s * (c.foreJoint[0] * 0.62), this.spineY(c.foreJoint[2] + 0.02) - 0.03, c.foreJoint[2] + 0.02], 1, [-0.85, s * 0.3, -s * 0.5], false);
+      sh.castShadow = false;
+      if (stage >= 2) {
+        // haunch blades
+        const ha = this.mesh(this.group, finGeometry(len * 0.85, 0.09, 0.12, 0.024), gl, [s * (c.hindJoint[0] * 0.6), this.spineY(c.hindJoint[2]) - 0.04, c.hindJoint[2]], 1, [-0.6, s * 0.3, -s * 0.45], false);
+        ha.castShadow = false;
+      }
+    }
+    // a gem of its own light on the brow
+    const gem = this.mesh(this.head, new THREE.OctahedronGeometry(0.03 + 0.012 * stage, 0), gl, [0, h.skull[1] * 0.86, h.skullZ + h.skull[2] * 0.3], 1, [0.5, 0.6, 0], false);
+    gem.castShadow = false;
+    if (stage >= 2) {
+      // a crown of three shards behind the brow
+      for (const i of [-1, 0, 1]) {
+        const cr = this.mesh(this.head, crystalGeometry(0.2 - Math.abs(i) * 0.06, 0.026, 4), gl, [i * 0.06, h.skull[1] * 0.8, h.skullZ - h.skull[2] * 0.35], 1, [-0.55, Math.PI / 4, -i * 0.35], false);
+        cr.castShadow = false;
+      }
     }
   }
 }

@@ -1,0 +1,67 @@
+[
+ {
+  "key": "b5:intro0",
+  "text": "The Storm-Feather rides my wing. Catch it, if you can!",
+  "sent": 2
+ },
+ {
+  "key": "b5:intro1",
+  "text": "Storm and feather, wind and thunder! Fly or fall!",
+  "sent": 2
+ },
+ {
+  "key": "b5:p2",
+  "text": "Tempest singularity! Let the sky come down!",
+  "sent": 2
+ },
+ {
+  "key": "b5:taunt",
+  "text": "Faster, duelist! The wind is already ahead of you.",
+  "sent": 2
+ },
+ {
+  "key": "b5:hurt",
+  "text": "You clip my wing? Bold. Very bold.",
+  "sent": 3
+ },
+ {
+  "key": "b5:skill0",
+  "text": "Feathers of the gale, strike!",
+  "sent": 1
+ },
+ {
+  "key": "b5:skill1",
+  "text": "Thunder, lend me your lance!",
+  "sent": 1
+ },
+ {
+  "key": "b5:strike0",
+  "text": "Too slow!",
+  "sent": 1
+ },
+ {
+  "key": "b5:strike1",
+  "text": "The sky is mine!",
+  "sent": 1
+ },
+ {
+  "key": "b5:foiled",
+  "text": "You catch the wind? Then chase it!",
+  "sent": 2
+ },
+ {
+  "key": "b5:desperate",
+  "text": "Your wings are broken, duelist. Fall.",
+  "sent": 2
+ },
+ {
+  "key": "b5:victory",
+  "text": "The storm has won. Rest, brave one.",
+  "sent": 2
+ },
+ {
+  "key": "b5:defeat",
+  "text": "The storm falls quiet... take the Feather, brave one.",
+  "sent": 1
+ }
+]

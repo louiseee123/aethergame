@@ -83,12 +83,18 @@ const jit = (amt: number): number => 1 + (Math.random() * 2 - 1) * amt;
 export class SoundManager {
   private ctx: Ctx | null = null;
   private muted = false;
+  /** the pause panel is open: the ambient bed is muted for as long as it is */
+  private paused = false;
+  /** master level 0..1 (the settings panel's Sound slider) */
+  private volume = 0.8;
   private master: GainNode | null = null;
   private sfx!: GainNode;
   private amb!: GainNode;
   /** the ambience bed ducks under a spoken line through this stage (duckAmbience keeps its own) */
   private ambVox!: GainNode;
   private vox!: GainNode;
+  /** the music (see MusicEngine): its own bus, ducked under spoken lines */
+  private music!: GainNode;
   /** recorded voices (hero battle cries, townspeople): set by the game */
   public voices: VoiceBank | null = null;
   private verbIn!: GainNode;
@@ -130,7 +136,7 @@ export class SoundManager {
 
   private buildBus(ctx: Ctx): void {
     const master = ctx.createGain();
-    master.gain.value = this.muted ? 0 : 0.8;
+    master.gain.value = this.muted ? 0 : this.volume;
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -16;
     comp.knee.value = 20;
@@ -160,6 +166,9 @@ export class SoundManager {
     this.vox = ctx.createGain();
     this.vox.gain.value = 1;
     this.vox.connect(master);
+    this.music = ctx.createGain();
+    this.music.gain.value = 1;
+    this.music.connect(master);
 
     // shared white-noise source material
     const len = Math.floor(ctx.sampleRate * 2);
@@ -197,12 +206,36 @@ export class SoundManager {
 
   public toggleMute(): boolean {
     this.muted = !this.muted;
-    if (this.ctx && this.master) this.master.gain.setTargetAtTime(this.muted ? 0 : 0.8, this.ctx.currentTime, 0.04);
+    if (this.ctx && this.master) this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.04);
     return this.muted;
   }
 
   public isMuted(): boolean {
     return this.muted;
+  }
+
+  public setMuted(muted: boolean): void {
+    if (muted !== this.muted) this.toggleMute();
+  }
+
+  /** overall loudness of everything the game plays (effects, ambience, voices and the score) */
+  public setVolume(v: number): void {
+    this.volume = Math.max(0, Math.min(1, v));
+    if (this.ctx && this.master && !this.muted) this.master.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.04);
+  }
+
+  public getVolume(): number {
+    return this.volume;
+  }
+
+  /** the audio context, created on first use (null while the sound is muted or WebAudio is missing) */
+  public audioContext(): Ctx | null {
+    return this.ensureContext();
+  }
+
+  /** where the music plays into: its own bus under the master, so the game's sound toggle silences it too */
+  public musicBus(): AudioNode | null {
+    return this.ensureContext() ? this.music : null;
   }
 
   // -----------------------------------------------------------------------------------------------------------------
@@ -370,6 +403,20 @@ export class SoundManager {
     this.ambCalm = calm;
     const target = (calm ? WIND_BASE : WIND_BASE * 0.5) * (1 + 0.45 * night);
     this.windGain.gain.setTargetAtTime(target, this.ctx.currentTime, 1.2);
+  }
+
+  /**
+   * The pause panel is open: the wind, the birds, the crickets and the owls fall silent (and pick up again when it closes).
+   * Returns whether it is paused.
+   */
+  public setPaused(paused: boolean): boolean {
+    this.paused = paused;
+    if (this.ctx && this.amb) this.amb.gain.setTargetAtTime(paused ? 0 : 1, this.ctx.currentTime, 0.12);
+    return paused;
+  }
+
+  public isPaused(): boolean {
+    return this.paused;
   }
 
   private birdLoop(): void {
@@ -548,10 +595,20 @@ export class SoundManager {
     g.connect(send);
     send.connect(this.verbIn);
     src.start(t + 0.01);
+    // the ambience bed and the music make room for the voice
     const duck = this.ambVox.gain;
+    const tune = this.music.gain;
+    const up = (n: number): void => {
+      duck.cancelScheduledValues(n);
+      duck.setTargetAtTime(1, n, 0.3);
+      tune.cancelScheduledValues(n);
+      tune.setTargetAtTime(1, n, 0.3);
+    };
     duck.cancelScheduledValues(t);
     duck.setTargetAtTime(0.4, t, 0.06);
-    duck.setTargetAtTime(1, t + buf.duration / rate, 0.35);
+    tune.cancelScheduledValues(t);
+    tune.setTargetAtTime(0.55, t, 0.08);
+    tune.setTargetAtTime(1, t + buf.duration / rate, 0.4);
     return {
       stop: () => {
         try {
@@ -559,9 +616,7 @@ export class SoundManager {
         } catch {
           /* already ended */
         }
-        const n = ctx.currentTime;
-        duck.cancelScheduledValues(n);
-        duck.setTargetAtTime(1, n, 0.2);
+        up(ctx.currentTime);
       },
     };
   }

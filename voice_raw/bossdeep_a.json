@@ -1,0 +1,177 @@
+[
+ {
+  "key": "b1:intro0",
+  "text": "Kneel before the Solar Throne. The Sun-Ankh is mine.",
+  "sent": 2
+ },
+ {
+  "key": "b1:intro1",
+  "text": "Ten thousand years of sand sleep in my chest.",
+  "sent": 1
+ },
+ {
+  "key": "b1:p2",
+  "text": "Solar zenith! Let the dunes drink your shadow!",
+  "sent": 2
+ },
+ {
+  "key": "b1:taunt",
+  "text": "The Ankh opens the sun's own tomb. You are not worthy.",
+  "sent": 2
+ },
+ {
+  "key": "b1:hurt",
+  "text": "Stone cracks. The sun does not.",
+  "sent": 2
+ },
+ {
+  "key": "b1:skill0",
+  "text": "Rise, obelisks of the noon!",
+  "sent": 1
+ },
+ {
+  "key": "b1:skill1",
+  "text": "The scarab swarm wakes!",
+  "sent": 1
+ },
+ {
+  "key": "b1:strike0",
+  "text": "The desert takes all.",
+  "sent": 1
+ },
+ {
+  "key": "b1:strike1",
+  "text": "Kneel.",
+  "sent": 1
+ },
+ {
+  "key": "b1:foiled",
+  "text": "You slip the sun? It still finds you.",
+  "sent": 2
+ },
+ {
+  "key": "b1:desperate",
+  "text": "Your shadow grows short. The end is near.",
+  "sent": 2
+ },
+ {
+  "key": "b1:victory",
+  "text": "The sun has spoken. You are dust.",
+  "sent": 2
+ },
+ {
+  "key": "b1:defeat",
+  "text": "The sun sets... Take the Ankh. Wake what sleeps.",
+  "sent": 2
+ },
+ {
+  "key": "b2:intro0",
+  "text": "Welcome aboard, landlubber. The Anchor-Key stays with me.",
+  "sent": 2
+ },
+ {
+  "key": "b2:intro1",
+  "text": "The tide rises, and so does my fleet. Hold your breath.",
+  "sent": 2
+ },
+ {
+  "key": "b2:p2",
+  "text": "Blizzard reactor unsealed! Freeze the very air!",
+  "sent": 2
+ },
+ {
+  "key": "b2:taunt",
+  "text": "I sank a hundred ships for this key. You are one more.",
+  "sent": 2
+ },
+ {
+  "key": "b2:hurt",
+  "text": "You scratched my hull. I will remember.",
+  "sent": 2
+ },
+ {
+  "key": "b2:skill0",
+  "text": "Cannons, fire at will!",
+  "sent": 1
+ },
+ {
+  "key": "b2:skill1",
+  "text": "Bring the icebergs down upon you!",
+  "sent": 1
+ },
+ {
+  "key": "b2:strike0",
+  "text": "Man the rails!",
+  "sent": 1
+ },
+ {
+  "key": "b2:strike1",
+  "text": "You will not board this ship!",
+  "sent": 1
+ },
+ {
+  "key": "b2:foiled",
+  "text": "A lucky wave. The sea is not so kind twice.",
+  "sent": 2
+ },
+ {
+  "key": "b2:desperate",
+  "text": "You are taking on water, landlubber. Sink.",
+  "sent": 2
+ },
+ {
+  "key": "b2:victory",
+  "text": "To the locker with you. The Anchor stays.",
+  "sent": 2
+ },
+ {
+  "key": "b2:defeat",
+  "text": "The anchor is lifted... the sea is yours, duelist.",
+  "sent": 1
+ },
+ {
+  "key": "b3:intro0",
+  "text": "The Forge-Brand burns in my fist. Try to pry it free!",
+  "sent": 2
+ },
+ {
+  "key": "b3:intro1",
+  "text": "I was hammered from this volcano's heart!",
+  "sent": 1
+ },
+ {
+  "key": "b3:p2",
+  "text": "Eruption protocol! Burn, little spark, burn!",
+  "sent": 2
+ },
+ {
+  "key": "b3:taunt",
+  "text": "Steel melts. Resolve melts faster.",
+  "sent": 2
+ },
+ {
+  "key": "b3:hurt",
+  "text": "You dent the Tyrant? The forge remembers!",
+  "sent": 2
+ },
+ {
+  "key": "b3:skill0",
+  "text": "Drink the molten core!",
+  "sent": 1
+ },
+ {
+  "key": "b3:skill1",
+  "text": "Hammers of the mountain, fall!",
+  "sent": 1
+ },
+ {
+  "key": "b3:strike0",
+  "text": "Burn!",
+  "sent": 1
+ },
+ {
+  "key": "b3:strike1",
+  "text": "The anvil is patient. I am not.",
+  "sent": 2
+ }
+]

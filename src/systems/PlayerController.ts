@@ -6,9 +6,15 @@ import { WorldEnvironment } from '../world/WorldEnvironment';
 
 export type LocomotionMode = 'idle' | 'walk' | 'run' | 'sprint' | 'crouch' | 'dodge' | 'mounted';
 
+/**
+ * Where the hero enters every village: on the road at the north gate, turned towards the clock tower and the Astral
+ * gate, with the Marshal and the hall beyond the plaza. Neither the well nor the fountain is behind the hero here.
+ */
+export const ARRIVAL_POINT = { x: -1, z: -8, yaw: (-30 * Math.PI) / 180 };
+
 export class PlayerController {
   public rig: CharacterRig;
-  public position: THREE.Vector3 = new THREE.Vector3(0, 0, 8);
+  public position: THREE.Vector3 = new THREE.Vector3(ARRIVAL_POINT.x, 0, ARRIVAL_POINT.z);
   public velocityY: number = 0;
   public isGrounded: boolean = true;
   public isCrouching: boolean = false;
@@ -16,8 +22,17 @@ export class PlayerController {
   public isMounted: boolean = false;
   public mountSaddleOffset: number = 0;
   public locomotionMode: LocomotionMode = 'idle';
-  public facingYaw: number = Math.PI; // Facing North (-Z) initially
+  public facingYaw: number = ARRIVAL_POINT.yaw;
   public lastAnimRatio: number = 0;
+
+  // skyfall arrival: the hero drops out of the sky and lands in a crouch
+  private skyfall = false;
+  private skyfallTrail = 0;
+  private landingTimer = 0;
+  /** called once, with the landing spot, the moment a skyfall touches down */
+  public onSkyfallLanded: ((pos: THREE.Vector3) => void) | null = null;
+  /** called when an Aether-step starts / ends (the camera punches its lens on the way out) */
+  public onDodge: ((phase: 'start' | 'end') => void) | null = null;
 
   // Stamina & Aether-Step Dodge Dash
   public stamina: number = 100;
@@ -51,7 +66,7 @@ export class PlayerController {
       scale: 1.0,
       archetype: 'ronin',
     });
-    this.position.set(0, this.world.getTerrainHeight(0, 8), 8);
+    this.position.set(ARRIVAL_POINT.x, this.world.getTerrainHeight(ARRIVAL_POINT.x, ARRIVAL_POINT.z), ARRIVAL_POINT.z);
     this.rig.root.position.copy(this.position);
     this.rig.root.rotation.y = this.facingYaw;
     scene.add(this.rig.root);
@@ -97,6 +112,40 @@ export class PlayerController {
     if (mounted) {
       this.isCrouching = false;
     }
+  }
+
+  /**
+   * Battle entry while mounted: the hero comes off the saddle. The saddle's height becomes a short drop to the ground,
+   * so the hero is never left hanging at riding height.
+   */
+  public dismountForDuel(): void {
+    if (this.skyfall) return;
+    if (this.isMounted) {
+      this.position.y += this.mountSaddleOffset;
+      this.setMounted(false, 0);
+      this.isGrounded = false;
+    }
+    // a jump caught in mid-air ends right here: no more climbing, straight down to the ground
+    if (!this.isGrounded) this.velocityY = Math.min(this.velocityY, 0);
+    this.dodgeTimer = 0; // a spur burst in progress ends with the ride
+    const ground = this.world.getTerrainHeight(this.position.x, this.position.z);
+    if (this.position.y < ground) this.position.y = ground;
+  }
+
+  /** Feet on the ground right now (the duel proper begins: whatever was still in the air is put down) */
+  public settleOnGround(): void {
+    if (this.skyfall) return;
+    if (this.isMounted) this.setMounted(false, 0);
+    const ground = this.world.getTerrainHeight(this.position.x, this.position.z);
+    const wasAir = !this.isGrounded || this.position.y > ground + 0.02;
+    this.position.y = ground;
+    this.velocityY = 0;
+    this.isGrounded = true;
+    if (wasAir) {
+      this.landingTimer = Math.max(this.landingTimer, 0.2);
+      this.vfx.spawnFootstepDust(this.position, true);
+    }
+    this.rig.root.position.set(this.position.x, ground, this.position.z);
   }
 
   public setTouchMoveVector(x: number, z: number): void {
@@ -150,10 +199,36 @@ export class PlayerController {
     this.dodgeCooldown = 0.65;
     this.afterimageTick = 0;
     this.dodgeDir.set(Math.sin(this.facingYaw), Math.cos(this.facingYaw));
-    this.rig.playActionAnimation('dodge', 0.28);
+    // the body animation outlasts the burst by a beat: the last quarter is the heel plant, skid and rise
+    this.rig.playActionAnimation('dodge', 0.34);
     this.sound.playDodgeWhoosh();
-    this.vfx.spawnDashAfterimage(this.position, this.facingYaw, 0x38bdf8);
-    this.vfx.spawnFootstepDust(this.position, true);
+    this.vfx.spawnDashBurst(this.position, this.facingYaw, 0x38bdf8);
+    this.onDodge?.('start');
+  }
+
+  /** true while the hero is dropping in from the sky */
+  public get isArriving(): boolean {
+    return this.skyfall;
+  }
+
+  /**
+   * Drop the hero in from `height` metres above the ground at (x, z), facing `yaw`. Input is ignored until the
+   * landing; `onSkyfallLanded` fires on touchdown (shockwave, camera shake, ...).
+   */
+  public beginSkyfall(x: number, z: number, yaw: number, height = 12): void {
+    const ground = this.world.getTerrainHeight(x, z);
+    this.position.set(x, ground + Math.max(2, height), z);
+    this.facingYaw = yaw;
+    this.velocityY = -5;
+    this.isGrounded = false;
+    this.isCrouching = false;
+    this.skyfall = true;
+    this.skyfallTrail = 0;
+    this.landingTimer = 0;
+    this.locomotionMode = 'idle';
+    this.lastAnimRatio = 0;
+    this.rig.root.position.copy(this.position);
+    this.rig.root.rotation.y = yaw;
   }
 
   public setControlsEnabled(enabled: boolean): void {
@@ -179,11 +254,43 @@ export class PlayerController {
     if (this.dodgeCooldown > 0) {
       this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
     }
+    if (this.landingTimer > 0) {
+      this.landingTimer = Math.max(0, this.landingTimer - dt);
+    }
+    // the pose sinks into a crouch while dropping and for a beat after the touchdown
+    const crouched = this.isCrouching || this.landingTimer > 0;
+
+    if (this.skyfall) {
+      this.velocityY -= 30 * dt;
+      this.position.y += this.velocityY * dt;
+      this.skyfallTrail -= dt;
+      if (this.skyfallTrail <= 0) {
+        this.skyfallTrail = 0.045;
+        this.vfx.spawnDashAfterimage(this.position, this.facingYaw, 0x7dd3fc);
+      }
+      const ground = this.world.getTerrainHeight(this.position.x, this.position.z);
+      if (this.position.y <= ground) {
+        this.position.y = ground;
+        this.velocityY = 0;
+        this.isGrounded = true;
+        this.skyfall = false;
+        this.landingTimer = 0.42;
+        this.onSkyfallLanded?.(this.position);
+      }
+      this.rig.root.position.set(this.position.x, this.position.y + this.mountSaddleOffset, this.position.z);
+      this.rig.root.rotation.y = this.facingYaw;
+      this.rig.updateLocomotion(dt, 0, true, false, this.equippedCategory, false);
+      return;
+    }
 
     if (!this.controlsEnabled) {
       this.stamina = Math.min(this.maxStamina, this.stamina + 25 * dt);
       this.lastAnimRatio = 0;
-      this.rig.updateLocomotion(dt, 0, false, inCombatPose, this.equippedCategory, false);
+      // a film, a dialogue or a duel can take over in mid-air: the hero still comes down to the ground
+      this.fall(dt);
+      this.rig.root.position.set(this.position.x, this.position.y + this.mountSaddleOffset, this.position.z);
+      this.rig.root.rotation.y = this.facingYaw;
+      this.rig.updateLocomotion(dt, 0, crouched, inCombatPose, this.equippedCategory, this.isMounted);
       return;
     }
 
@@ -191,18 +298,27 @@ export class PlayerController {
     if (this.dodgeTimer > 0) {
       this.dodgeTimer = Math.max(0, this.dodgeTimer - dt);
       const dashSpeed = this.isMounted ? 20.5 : 18.5;
-      this.position.x += this.dodgeDir.x * dashSpeed * dt;
-      this.position.z += this.dodgeDir.y * dashSpeed * dt;
-      this.world.resolveHorizontalCollision(this.position, 0.55);
+      // the step is swept against the world's colliders in small slices: a dash can never pass through a wall
+      this.world.moveWithCollision(
+        this.position,
+        this.dodgeDir.x * dashSpeed * dt,
+        this.dodgeDir.y * dashSpeed * dt,
+        0.55
+      );
 
       this.afterimageTick += dt;
-      if (this.afterimageTick >= 0.075) {
+      if (this.afterimageTick >= 0.04) {
         this.afterimageTick = 0;
-        this.vfx.spawnDashAfterimage(
-          this.position,
-          this.facingYaw,
-          this.isMounted ? 0x2dd4bf : 0x38bdf8
-        );
+        if (this.isMounted) {
+          this.vfx.spawnDashAfterimage(this.position, this.facingYaw, 0x2dd4bf);
+        } else {
+          this.vfx.spawnDashStreak(this.position, this.facingYaw, 0x38bdf8);
+        }
+      }
+      if (this.dodgeTimer === 0 && !this.isMounted) {
+        // skid out of the step: a small ring and dust where the heel dug in
+        this.vfx.spawnShockwave(this.position, 0x7dd3fc, 0.5);
+        this.onDodge?.('end');
       }
 
       const groundY = this.world.getTerrainHeight(this.position.x, this.position.z);
@@ -285,9 +401,7 @@ export class PlayerController {
       const dirZ = Math.cos(worldMoveAngle);
       this.dodgeDir.set(dirX, dirZ);
 
-      this.position.x += dirX * speed * dt;
-      this.position.z += dirZ * speed * dt;
-      this.world.resolveHorizontalCollision(this.position, 0.55);
+      this.world.moveWithCollision(this.position, dirX * speed * dt, dirZ * speed * dt, 0.55);
 
       // Smoothly rotate character towards movement direction (+Z local forward)
       const targetYaw = Math.atan2(dirX, dirZ);
@@ -315,19 +429,7 @@ export class PlayerController {
     }
 
     // Gravity & Jump ground clamping
-    const groundY = this.world.getTerrainHeight(this.position.x, this.position.z);
-    if (!this.isGrounded || this.position.y > groundY + 0.01) {
-      this.velocityY -= 19.5 * dt;
-      this.position.y += this.velocityY * dt;
-      if (this.position.y <= groundY) {
-        this.position.y = groundY;
-        this.velocityY = 0;
-        this.isGrounded = true;
-        this.vfx.spawnFootstepDust(this.position, true);
-      }
-    } else {
-      this.position.y = groundY;
-    }
+    this.fall(dt);
 
     this.lastAnimRatio = animRatio;
     this.rig.root.position.set(
@@ -339,10 +441,28 @@ export class PlayerController {
     this.rig.updateLocomotion(
       dt,
       animRatio,
-      this.isCrouching,
+      crouched,
       false,
       this.equippedCategory,
       this.isMounted
     );
+  }
+
+  /** gravity: the hero drops until the island's ground catches them (a landing kicks up dust and a short crouch) */
+  private fall(dt: number): void {
+    const groundY = this.world.getTerrainHeight(this.position.x, this.position.z);
+    if (!this.isGrounded || this.position.y > groundY + 0.01) {
+      this.velocityY -= 19.5 * dt;
+      this.position.y += this.velocityY * dt;
+      if (this.position.y <= groundY) {
+        this.position.y = groundY;
+        this.velocityY = 0;
+        this.isGrounded = true;
+        this.landingTimer = Math.max(this.landingTimer, 0.18);
+        this.vfx.spawnFootstepDust(this.position, true);
+      }
+    } else {
+      this.position.y = groundY;
+    }
   }
 }

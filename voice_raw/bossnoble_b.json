@@ -1,0 +1,107 @@
+[
+ {
+  "key": "b6:skill0",
+  "text": "Now you will see the thousandth blade.",
+  "sent": 1
+ },
+ {
+  "key": "b6:skill1",
+  "text": "The mountain and the river, as one!",
+  "sent": 1
+ },
+ {
+  "key": "b6:strike0",
+  "text": "Draw.",
+  "sent": 1
+ },
+ {
+  "key": "b6:strike1",
+  "text": "One breath. One cut.",
+  "sent": 2
+ },
+ {
+  "key": "b6:foiled",
+  "text": "A worthy parry. Again.",
+  "sent": 2
+ },
+ {
+  "key": "b6:desperate",
+  "text": "Your stance is crumbling. Finish it with honour.",
+  "sent": 2
+ },
+ {
+  "key": "b6:victory",
+  "text": "The duel is decided. You fought well.",
+  "sent": 2
+ },
+ {
+  "key": "b6:defeat",
+  "text": "A fine duel. The key is yours. Honour it.",
+  "sent": 3
+ },
+ {
+  "key": "b8:intro0",
+  "text": "Stand tall, mortal. The Seraph Sun-Key is not given.",
+  "sent": 2
+ },
+ {
+  "key": "b8:intro1",
+  "text": "I have judged a thousand challengers. Be worthy.",
+  "sent": 2
+ },
+ {
+  "key": "b8:p2",
+  "text": "Radiant apotheosis! Burn bright as a newborn star!",
+  "sent": 2
+ },
+ {
+  "key": "b8:taunt",
+  "text": "Only the worthy hold the Sun-Key. Prove yourself!",
+  "sent": 2
+ },
+ {
+  "key": "b8:hurt",
+  "text": "You wound the light. Impressive.",
+  "sent": 2
+ },
+ {
+  "key": "b8:skill0",
+  "text": "Wings of the sun, unfurl!",
+  "sent": 1
+ },
+ {
+  "key": "b8:skill1",
+  "text": "Judgement descends!",
+  "sent": 1
+ },
+ {
+  "key": "b8:strike0",
+  "text": "Be judged.",
+  "sent": 1
+ },
+ {
+  "key": "b8:strike1",
+  "text": "Stand, and face the light.",
+  "sent": 1
+ },
+ {
+  "key": "b8:foiled",
+  "text": "You turn aside the light? Admirable.",
+  "sent": 2
+ },
+ {
+  "key": "b8:desperate",
+  "text": "Mortal, you falter. The light is merciful.",
+  "sent": 2
+ },
+ {
+  "key": "b8:victory",
+  "text": "The judgement is final. Rise not again.",
+  "sent": 2
+ },
+ {
+  "key": "b8:defeat",
+  "text": "You are worthy. Take the Sun-Key, and ascend.",
+  "sent": 2
+ }
+]

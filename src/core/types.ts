@@ -250,6 +250,33 @@ export type EnemyArchetype =
 
 export type CompanionSpecies = 'wolf' | 'hawk' | 'lynx' | 'bear' | 'stag' | 'dragon' | 'koi' | 'manta' | 'serpent' | 'angler';
 
+/**
+ * One step of a beast's evolution. The stat multipliers are relative to the form before it (so two stages compound); the
+ * look (size / colours / signature move) is absolute: `companionDefAt()` bakes a stage into a plain CompanionDefinition.
+ */
+export interface CompanionEvolutionStage {
+  name: string;
+  title: string;
+  lore: string;
+  /** level and bond the beast must have reached */
+  level: number;
+  bond: number;
+  /** Aether Shards spent on the ritual */
+  shards: number;
+  hpMult: number;
+  attackMult: number;
+  defenseMult: number;
+  speedMult: number;
+  /** size change of the evolved form */
+  scaleMult: number;
+  /** recoloured form (a colour that is left out keeps the previous form's) */
+  primaryColor?: number;
+  secondaryColor?: number;
+  eyeOrGlowColor?: number;
+  /** the stronger signature move of this form */
+  signatureSkill: CompanionDefinition['signatureSkill'];
+}
+
 export interface CompanionDefinition {
   id: string;
   species: CompanionSpecies;
@@ -257,6 +284,10 @@ export interface CompanionDefinition {
   title: string;
   rarity: LootRarity;
   lore: string;
+  /** 0 = the base form; 1.. = the evolved form this definition stands for (set by companionDefAt) */
+  stage?: number;
+  /** the forms this beast can evolve into (index 0 = the first evolution) */
+  evolutions?: CompanionEvolutionStage[];
   baseHp: number;
   baseAttack: number;
   baseDefense: number;
@@ -292,6 +323,8 @@ export interface OwnedCompanion {
   uid: string;
   speciesId: string;
   nickname: string;
+  /** evolution stage: 0 = base form, 1 = first evolution, 2 = final form (missing in old saves = 0) */
+  stage?: number;
   level: number;
   xp: number;
   xpToNext: number;

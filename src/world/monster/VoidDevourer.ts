@@ -53,8 +53,8 @@ export class VoidDevourer extends MonsterBase {
     this.core.position.set(0, 3.9, 0);
     b.add(this.core);
     const C = this.core;
-    const topGeo = new THREE.SphereGeometry(1, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2);
-    const botGeo = new THREE.SphereGeometry(1, 20, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2);
+    const topGeo = new THREE.SphereGeometry(1, 60, 24, 0, Math.PI * 2, 0, Math.PI / 2);
+    const botGeo = new THREE.SphereGeometry(1, 60, 24, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2);
     C.add(this.top, this.bot);
     mesh(this.top, topGeo, voidSkin, [0, 0, 0], [2.0, 1.75, 2.0], [0, 0, 0], true);
     mesh(this.bot, botGeo, voidSkin, [0, 0, 0], [2.0, 1.85, 2.0], [0, 0, 0], true);
@@ -75,7 +75,7 @@ export class VoidDevourer extends MonsterBase {
     mesh(this.top, mergeGeos(upT), tooth, [0, 0, 0], 1);
     mesh(this.bot, mergeGeos(loT), tooth, [0, 0, 0], 1);
     // hide the thin seam: dark glow ring
-    mesh(C, new THREE.TorusGeometry(1.95, 0.05, 5, 28), this.innerMat, [0, 0, 0], [1, 1, 1], [Math.PI / 2, 0, 0]);
+    mesh(C, new THREE.TorusGeometry(1.95, 0.05, 12, 56), this.innerMat, [0, 0, 0], [1, 1, 1], [Math.PI / 2, 0, 0]);
 
     // ---- the eye on the brow ----
     this.eye.position.set(0, 1.25, 1.3);
@@ -98,8 +98,8 @@ export class VoidDevourer extends MonsterBase {
     // ---- accretion ring behind the body ----
     this.ring.position.set(0, 3.9, -1.2);
     b.add(this.ring);
-    mesh(this.ring, new THREE.TorusGeometry(3.1, 0.12, 6, 40), this.ringMat, [0, 0, 0], 1);
-    mesh(this.ring, new THREE.TorusGeometry(2.6, 0.06, 5, 36), this.runeMat, [0, 0, 0], 1);
+    mesh(this.ring, new THREE.TorusGeometry(3.1, 0.12, 12, 80), this.ringMat, [0, 0, 0], 1);
+    mesh(this.ring, new THREE.TorusGeometry(2.6, 0.06, 12, 72), this.runeMat, [0, 0, 0], 1);
     const dots: THREE.BufferGeometry[] = [];
     for (let i = 0; i < 10; i++) {
       const a = (i / 10) * Math.PI * 2;

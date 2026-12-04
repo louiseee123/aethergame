@@ -1,0 +1,152 @@
+[
+ {
+  "key": "b3:foiled",
+  "text": "You dodge the hammer? It falls again.",
+  "sent": 2
+ },
+ {
+  "key": "b3:desperate",
+  "text": "Your fire is guttering, spark. Go out.",
+  "sent": 2
+ },
+ {
+  "key": "b3:victory",
+  "text": "Quenched. The Brand stays in my fist.",
+  "sent": 2
+ },
+ {
+  "key": "b3:defeat",
+  "text": "The flame goes out... take the Brand, spark.",
+  "sent": 1
+ },
+ {
+  "key": "b7:intro0",
+  "text": "The Pearl-Tide Key sleeps in the deep. So shall you.",
+  "sent": 2
+ },
+ {
+  "key": "b7:intro1",
+  "text": "For ten centuries our city slept. Now it wakes.",
+  "sent": 2
+ },
+ {
+  "key": "b7:p2",
+  "text": "Tidal surge! Drown beneath the abyss!",
+  "sent": 2
+ },
+ {
+  "key": "b7:taunt",
+  "text": "The trench is patient, little one. So am I.",
+  "sent": 2
+ },
+ {
+  "key": "b7:hurt",
+  "text": "You ripple the surface. Nothing more.",
+  "sent": 2
+ },
+ {
+  "key": "b7:skill0",
+  "text": "The abyss opens its mouth!",
+  "sent": 1
+ },
+ {
+  "key": "b7:skill1",
+  "text": "Tides of the trench, rise!",
+  "sent": 1
+ },
+ {
+  "key": "b7:strike0",
+  "text": "The deep does not hurry.",
+  "sent": 1
+ },
+ {
+  "key": "b7:strike1",
+  "text": "You are so very small.",
+  "sent": 1
+ },
+ {
+  "key": "b7:foiled",
+  "text": "The current carried you aside. It will not again.",
+  "sent": 2
+ },
+ {
+  "key": "b7:desperate",
+  "text": "Your light is dimming. The dark is patient.",
+  "sent": 2
+ },
+ {
+  "key": "b7:victory",
+  "text": "Return to the deep, little one.",
+  "sent": 1
+ },
+ {
+  "key": "b7:defeat",
+  "text": "The tide goes out... the Pearl is yours.",
+  "sent": 1
+ },
+ {
+  "key": "b9:intro0",
+  "text": "At the edge of eternity, I hold the Null-Rift Key.",
+  "sent": 1
+ },
+ {
+  "key": "b9:intro1",
+  "text": "Nine realms you conquered. The tenth is mine.",
+  "sent": 2
+ },
+ {
+  "key": "b9:p2",
+  "text": "Omega convergence! All timelines end in my blade!",
+  "sent": 2
+ },
+ {
+  "key": "b9:taunt",
+  "text": "Time bends for me. You cannot outrun the end.",
+  "sent": 2
+ },
+ {
+  "key": "b9:hurt",
+  "text": "A wound in time? Then time will heal it.",
+  "sent": 2
+ },
+ {
+  "key": "b9:skill0",
+  "text": "A thousand futures collapse on you!",
+  "sent": 1
+ },
+ {
+  "key": "b9:skill1",
+  "text": "I unmake the moment you stand in!",
+  "sent": 1
+ },
+ {
+  "key": "b9:strike0",
+  "text": "You are already too late.",
+  "sent": 1
+ },
+ {
+  "key": "b9:strike1",
+  "text": "Time is my blade.",
+  "sent": 1
+ },
+ {
+  "key": "b9:foiled",
+  "text": "You step outside of time? Interesting. Briefly.",
+  "sent": 3
+ },
+ {
+  "key": "b9:desperate",
+  "text": "Your hour is almost spent. I have all of them.",
+  "sent": 2
+ },
+ {
+  "key": "b9:victory",
+  "text": "The hour is done. I remain.",
+  "sent": 2
+ },
+ {
+  "key": "b9:defeat",
+  "text": "The last key is yours... Eternity is yours to keep.",
+  "sent": 1
+ }
+]

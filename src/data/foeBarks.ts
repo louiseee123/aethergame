@@ -8,45 +8,60 @@ export type FoeKind =
   | 'engage' // the duel opens
   | 'atk'
   | 'heavy'
+  | 'skill' // it unleashes a special move
   | 'hurt'
   | 'crit'
-  | 'dodge'
-  | 'parried'
-  | 'low'
+  | 'dodge' // the hero's blow missed
+  | 'parried' // the hero parried its blow
+  | 'low' // the foe is nearly down
   | 'heal'
+  | 'buff' // it powers itself up
+  | 'debuff' // it lands a curse on the hero
+  | 'gloat' // the hero is nearly down
+  | 'stall' // the hero is taking too long to act
   | 'win' // the hero falls
   | 'die';
 
 export const FOE_BARKS: Record<'m' | 'f', Record<FoeKind, string[]>> = {
   m: {
-    notice: ['Hm? Who is there?', 'Did you hear that?', 'Something is moving.', 'Hold on. What is that?'],
-    spot: ['Hey! You there!', 'Stop right there!', 'Intruder! Over here!', 'There he is!', 'Found you!'],
-    engage: ['Let us see what you have got.', 'You picked the wrong road.', 'Come on, then!', 'Draw your weapon!', 'Time for a proper duel.'],
-    atk: ['Hyah!', 'Take this!', 'Here I come!', 'Got you now!', 'Stand still!', 'On your guard!'],
-    heavy: ['Feel this one!', 'Brace yourself!', 'Here comes a big one!'],
-    hurt: ['Ugh!', 'Argh, that stung!', 'Not bad.', 'Ow!', 'Is that all?', 'That one landed.'],
-    crit: ['Aaargh!', 'That one hurt!', 'Ahh, that stung!'],
-    dodge: ['Too slow!', 'Missed me!', 'Ha! Nice try.', 'Not this time!'],
-    parried: ['What? Impossible!', 'Hrk! You blocked it!', 'Clever. Very clever.'],
-    low: ['I am not done yet!', 'Still standing!', 'Just a scratch!', 'I can still fight!'],
-    heal: ['Hold on, I need a moment.', 'That is better.'],
-    win: ['That is that.', 'Better luck next time.'],
-    die: ['No... not like this...', 'I yield...', 'You... win this one...', 'I surrender...', 'It is over...'],
+    notice: ['Hm? Who is there?', 'Did you hear that?', 'Something is moving.', 'Hold on. What is that?', 'What was that noise?', 'Stay sharp. Someone is out there.'],
+    spot: ['Hey! You there!', 'Stop right there!', 'Intruder! Over here!', 'There he is!', 'Found you!', 'You! Hold it!', 'I see the stranger!'],
+    engage: ['Let us see what you have got.', 'You picked the wrong road.', 'Come on, then!', 'Draw your weapon!', 'Time for a proper duel.', 'Stand and fight!', 'I will teach you a lesson.'],
+    atk: ['Hyah!', 'Take this!', 'Here I come!', 'Got you now!', 'Stand still!', 'On your guard!', 'Have at you!', 'This will settle it!'],
+    heavy: ['Feel this one!', 'Brace yourself!', 'Here comes a big one!', 'Here goes!', 'This one will shake you!'],
+    skill: ['Now for something special!', 'Try this on for size!', 'You will not see this coming!', 'Let us try something new!'],
+    hurt: ['Ugh!', 'Argh, that stung!', 'Not bad.', 'Ow!', 'Is that all?', 'That one landed.', 'Ngh! Lucky shot.', 'You will pay for that!'],
+    crit: ['Aaargh!', 'That one hurt!', 'Ahh, that stung!', 'Agh! My arm!', 'A hit like that...!'],
+    dodge: ['Too slow!', 'Missed me!', 'Ha! Nice try.', 'Not this time!', 'You call that a swing?', 'Nowhere near me!'],
+    parried: ['What? Impossible!', 'Hrk! You blocked it!', 'Clever. Very clever.', 'Where did you learn that?', 'A lucky guard!'],
+    low: ['I am not done yet!', 'Still standing!', 'Just a scratch!', 'I can still fight!', 'You have not won yet!', 'I will not fall here!'],
+    heal: ['Hold on, I need a moment.', 'That is better.', 'A quick patch-up.', 'Back in the fight.'],
+    buff: ['Now I am getting serious.', 'Feel the rage!', 'This is my moment!'],
+    debuff: ['Let us slow you down.', 'Try fighting like that!', 'That should weaken you.'],
+    gloat: ['You are finished!', 'Look at you, barely standing.', 'I almost feel sorry for you.'],
+    stall: ['Make your move.', 'Any day now.', 'What is the matter, afraid?'],
+    win: ['That is that.', 'Better luck next time.', 'Stay down this time.', 'It is finished.'],
+    die: ['No... not like this...', 'I yield...', 'You... win this one...', 'I surrender...', 'It is over...', 'Tell the others... I tried.', 'So this is how it ends...'],
   },
   f: {
-    notice: ['Hm? Who goes there?', 'I heard something.'],
-    spot: ['Halt, traveller!', 'Intruder! Sound the alarm!', 'You! Stay where you are!'],
-    engage: ['Let us see if you are worth my time.', 'Draw, and be quick about it.', 'Captain Voss does not wait.'],
-    atk: ['Take this!', 'On your guard!', 'Hah!', 'Here I come!', 'Stand still!'],
-    heavy: ['Feel this!', 'Brace yourself!', 'Not so tough now!'],
-    hurt: ['Ugh!', 'Not bad.', 'You will regret that!', 'Ow, that stings!'],
-    crit: ['Aaargh!', 'That one hurt!'],
-    dodge: ['Too slow!', 'Nice try!', 'Missed me!'],
-    parried: ['Impossible!', 'You blocked it?'],
-    low: ['I am not finished!', 'Still standing!'],
-    heal: ['A moment, please.', 'That is better.'],
-    win: ['Better luck next time.', 'That is the end of that.'],
-    die: ['No... not like this...', 'I yield...', 'You win... this time...'],
+    notice: ['Hm? Who goes there?', 'I heard something.', 'Something is out there.', 'Who is out there?'],
+    spot: ['Halt, traveller!', 'Intruder! Sound the alarm!', 'You! Stay where you are!', 'There! Stop that traveller!', 'I see you!'],
+    engage: ['Let us see if you are worth my time.', 'Draw, and be quick about it.', 'Captain Voss does not wait.', 'You should have turned back.', 'En garde!'],
+    atk: ['Take this!', 'On your guard!', 'Hah!', 'Here I come!', 'Stand still!', 'Hyah!', 'This one is mine!'],
+    heavy: ['Feel this!', 'Brace yourself!', 'Not so tough now!', 'Here comes a big one!', 'You will not forget this!'],
+    skill: ['Now, something special!', 'Try this!', 'You will not see this coming!', 'Time to finish this!'],
+    hurt: ['Ugh!', 'Not bad.', 'You will answer for that!', 'Ow, that stings!', 'A lucky hit!', 'Ngh! That one landed.'],
+    crit: ['Aaargh!', 'That one hurt!', 'Ahh! Not again!', 'How did you do that?'],
+    dodge: ['Too slow!', 'Nice try!', 'Missed me!', 'Ha! Nowhere close.', 'You will have to do better.'],
+    parried: ['Impossible!', 'You blocked it?', 'What a guard!', 'Clever. Very clever.'],
+    low: ['I am not finished!', 'Still standing!', 'Just a scratch!', 'I can still fight!'],
+    heal: ['A moment, please.', 'That is better.', 'A quick breath.', 'Back to the fight.'],
+    buff: ['Now I am serious.', 'Feel the fury!', 'This is my moment!'],
+    debuff: ['Let us slow you down.', 'Try fighting like that!', 'That should weaken you.'],
+    gloat: ['You are finished!', 'Look at you, barely standing.', 'I almost feel sorry for you.'],
+    stall: ['Make your move.', 'Any day now.', 'What is the matter, afraid?'],
+    win: ['Better luck next time.', 'That is the end of that.', 'Stay down.', 'It is finished.'],
+    die: ['No... not like this...', 'I yield...', 'You win... this time...', 'It is over...', 'I surrender...'],
   },
 };
 
@@ -60,7 +75,7 @@ export const FOE_RATE: Record<string, number> = {
   crimson_enforcer: 1.0,
 };
 
-export const FOE_KINDS: FoeKind[] = ['notice', 'spot', 'engage', 'atk', 'heavy', 'hurt', 'crit', 'dodge', 'parried', 'low', 'heal', 'win', 'die'];
+export const FOE_KINDS: FoeKind[] = ['notice', 'spot', 'engage', 'atk', 'heavy', 'skill', 'hurt', 'crit', 'dodge', 'parried', 'low', 'heal', 'buff', 'debuff', 'gloat', 'stall', 'win', 'die'];
 
 /** which recording a foe uses and how its pitch is shifted (a little per individual, so two bandits do not sound alike) */
 export function foeVoice(defId: string, female: boolean | undefined, instanceId: string): { tag: 'm' | 'f'; rate: number } {

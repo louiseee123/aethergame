@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { LootRarity } from '../core/types';
 import { ISLANDS_DB, IslandDefinition } from '../data/islands';
 import { KITS, STRUCT } from './islands/kits';
+import { barrelGeometries, mergeColored, part } from './islands/ModelKit';
+import type { SkyUniforms } from './islands/Water';
 import { buildVillage } from './islands/Village';
 import type { VillageEnv } from './islands/Village';
 import { createSmokeSystem } from './islands/Smoke';
@@ -113,8 +115,16 @@ export class WorldEnvironment {
   private glowMats: { mat: THREE.MeshBasicMaterial; day: THREE.Color; night: THREE.Color }[] = [];
   private motePositions: Float32Array | null = null;
   private smoke: SmokeSystem | null = null;
-  private npcs: NpcActor[] = [];
+  /** the townsfolk standing in the plaza (the game lays a soft contact shadow under each) */
+  public npcs: NpcActor[] = [];
   public terrain!: TerrainDef;
+  /** the sky that the world's water mirrors: zenith / horizon colour, the sun (or moon) and its light (set by the day/night cycle) */
+  public readonly skyU: SkyUniforms = {
+    zenith: { value: new THREE.Color(0x5f8fcf) },
+    horizon: { value: new THREE.Color(0xc7d9e8) },
+    sunDir: { value: new THREE.Vector3(0.5, 0.7, 0.5).normalize() },
+    sunCol: { value: new THREE.Color(0xfff1d6) },
+  };
   private biomeAnimators: ((t: number, dt: number, player?: THREE.Vector3) => void)[] = [];
   /** shared clock for ground / foliage shaders */
   public readonly timeU = { value: 0 };
@@ -183,6 +193,13 @@ export class WorldEnvironment {
 
   public getTerrainHeight(x: number, z: number): number {
     return this.terrain.height(x, z);
+  }
+
+  public setSky(zenith: THREE.Color, horizon: THREE.Color, dir: THREE.Vector3, col: THREE.Color, intensity: number): void {
+    this.skyU.zenith.value.copy(zenith);
+    this.skyU.horizon.value.copy(horizon);
+    this.skyU.sunDir.value.copy(dir);
+    this.skyU.sunCol.value.copy(col).multiplyScalar(Math.min(1.6, intensity));
   }
 
   private setupRegions(): void {
@@ -570,7 +587,7 @@ export class WorldEnvironment {
   private buildIslandBiome(): void {
     const taken: { x: number; z: number; r: number }[] = [];
     for (const i of this.interactables) taken.push({ x: i.position.x, z: i.position.z, r: i.type.startsWith('npc_') ? 2 : 4 });
-    for (const w of [[-5.5, 10.5], [5.5, -33.5], [-48, -22], [41.5, -24], [0, -69.5], [-9.5, 10.5], [11.5, -88.5], [-72, -32], [11, -48], [-18, -68]]) taken.push({ x: w[0], z: w[1], r: 5 });
+    for (const w of [[-5.5, 10.5], [5.5, -33.5], [-48, -22], [41.5, -24], [0, -69.5], [-8.0, -8.0], [9.5, -85.5], [-72, -32], [11, -48], [-18, -68]]) taken.push({ x: w[0], z: w[1], r: 5 });
     // the roamers behind the village keep their waypoints free of trees and rocks
     for (const s of BACKYARD_SPAWNS) for (const [x, z] of s.waypoints) taken.push({ x, z, r: 2.6 });
     for (const wp of ISLAND_BEAST_SLOTS) for (const [x, z] of wp) taken.push({ x, z, r: 2.6 });
@@ -579,6 +596,7 @@ export class WorldEnvironment {
       island: this.currentIsland.index,
       pal: this.currentIsland.palette,
       terrain: this.terrain,
+      skyU: this.skyU,
       h: (x, z) => this.getTerrainHeight(x, z),
       slope: (x, z) => {
         const dx = this.getTerrainHeight(x + 1.2, z) - this.getTerrainHeight(x - 1.2, z);
@@ -780,7 +798,8 @@ export class WorldEnvironment {
       Mythic: 0xe879f9,
     };
 
-    const darkOakMat = new THREE.MeshStandardMaterial({ color: 0x4a2c16, roughness: 0.58, metalness: 0.12 });
+    // every chest is the same oak coffer; only the metal (and its glow) takes the rarity colour
+    const oakMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.08 });
     const velvetInteriorMat = new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.85 });
     const goldCoinsMat = new THREE.MeshStandardMaterial({
       color: 0xfbbf24,
@@ -799,80 +818,121 @@ export class WorldEnvironment {
       const trimMat = new THREE.MeshStandardMaterial({
         color: trimHex,
         metalness: 0.88,
-        roughness: 0.18,
+        roughness: 0.2,
         emissive: trimHex,
         emissiveIntensity: 0.28,
+        vertexColors: true,
       });
 
-      // Ornate Sculpted Plinth + Tapered Reliquary Coffer Body + Velvet & Gold Treasure Interior!
-      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.84, 0.14, 8), trimMat);
-      plinth.scale.set(1.05, 1, 0.75);
-      plinth.position.y = 0.07;
+      // A banded oak coffer on four feet: plank walls, iron corners and straps, ring handles, a vaulted lid, a padlock.
+      // (W x D in plan, Y0..Y1 the body; the lid hinges on the back edge at Y1.)
+      const W = 1.3;
+      const D = 0.86;
+      const Y0 = 0.1;
+      const Y1 = 0.6;
+      const hw = W / 2;
+      const hd = D / 2;
+      const WHITE = 0xffffff;
 
-      const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.58, 0.52, 8), darkOakMat);
-      hull.scale.set(1.08, 1, 0.76);
-      hull.position.y = 0.38;
-      hull.castShadow = true;
-
-      // Corner metal ribs
-      for (const sx of [-0.46, 0.46]) {
-        const rib = new THREE.Mesh(new THREE.CapsuleGeometry(0.036, 0.46, 8, 12), trimMat);
-        rib.position.set(sx, 0.38, 0.36);
-        const ribBack = rib.clone();
-        ribBack.position.z = -0.36;
-        chestGroup.add(rib, ribBack);
+      const wood: THREE.BufferGeometry[] = [];
+      const tones = [0x4a2c16, 0x55341b, 0x472a15];
+      const plankH = (Y1 - Y0 - 0.06) / 3;
+      // the dark core shows through the gaps between the planks
+      wood.push(part(new THREE.BoxGeometry(W - 0.09, Y1 - Y0 - 0.06, D - 0.09), 0x24150a, 0, (Y0 + Y1) / 2 + 0.03, 0));
+      wood.push(part(new THREE.BoxGeometry(W, 0.06, D), 0x35200f, 0, Y0 + 0.03, 0));
+      for (let i = 0; i < 3; i++) {
+        const py = Y0 + 0.06 + (i + 0.5) * plankH;
+        for (const sz of [-1, 1]) wood.push(part(new THREE.BoxGeometry(W - 0.02, plankH - 0.008, 0.06), tones[i], 0, py, sz * (hd - 0.03)));
+        for (const sx of [-1, 1]) wood.push(part(new THREE.BoxGeometry(0.06, plankH - 0.008, D - 0.12), tones[(i + 1) % 3], sx * (hw - 0.03), py, 0));
       }
+      const bodyWood = new THREE.Mesh(mergeColored(wood), oakMat);
+      bodyWood.castShadow = true;
+      bodyWood.receiveShadow = true;
 
-      // Glowing Gold Heap & Rising Relic Orb inside the chest (revealed when lid swings open!)
-      const velvet = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.52, 0.06, 12), velvetInteriorMat);
-      velvet.scale.set(1.05, 1, 0.72);
-      velvet.position.y = 0.58;
+      const metal: THREE.BufferGeometry[] = [];
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          // corner posts, feet and their rivets
+          metal.push(part(new THREE.BoxGeometry(0.09, Y1 - Y0 + 0.02, 0.09), WHITE, sx * (hw - 0.035), (Y0 + Y1) / 2, sz * (hd - 0.035)));
+          metal.push(part(new THREE.BoxGeometry(0.15, Y0, 0.15), WHITE, sx * (hw - 0.06), Y0 / 2, sz * (hd - 0.06)));
+          for (const ry of [Y0 + 0.16, Y1 - 0.14]) metal.push(part(new THREE.SphereGeometry(0.022, 6, 4), WHITE, sx * (hw - 0.035), ry, sz * (hd + 0.012)));
+        }
+        // a ring handle on each end
+        metal.push(part(new THREE.BoxGeometry(0.04, 0.07, 0.12), WHITE, sx * (hw + 0.018), 0.45, 0));
+        metal.push(part(new THREE.TorusGeometry(0.095, 0.02, 8, 18), WHITE, sx * (hw + 0.035), 0.36, 0, { ry: Math.PI / 2 }));
+      }
+      for (const by of [Y0 + 0.045, Y1 - 0.035]) {
+        for (const sz of [-1, 1]) metal.push(part(new THREE.BoxGeometry(W + 0.03, 0.055, 0.02), WHITE, 0, by, sz * (hd + 0.004)));
+        for (const sx of [-1, 1]) metal.push(part(new THREE.BoxGeometry(0.02, 0.055, D + 0.03), WHITE, sx * (hw + 0.004), by, 0));
+      }
+      for (const sx of [-0.36, 0.36]) for (const sz of [-1, 1]) metal.push(part(new THREE.BoxGeometry(0.075, Y1 - Y0 - 0.02, 0.02), WHITE, sx, (Y0 + Y1) / 2, sz * (hd + 0.004)));
+      // the lock plate on the front, with its keyhole
+      metal.push(part(new THREE.BoxGeometry(0.2, 0.2, 0.025), WHITE, 0, 0.47, hd + 0.012));
+      metal.push(part(new THREE.CylinderGeometry(0.028, 0.028, 0.02, 10), 0x1a120b, 0, 0.49, hd + 0.03, { rx: Math.PI / 2 }));
+      metal.push(part(new THREE.BoxGeometry(0.024, 0.07, 0.02), 0x1a120b, 0, 0.445, hd + 0.03));
+      const bodyMetal = new THREE.Mesh(mergeColored(metal), trimMat);
+      bodyMetal.castShadow = true;
+
+      // Velvet & gold inside (revealed when the lid swings open)
+      const velvet = new THREE.Mesh(new THREE.BoxGeometry(W - 0.14, 0.024, D - 0.14), velvetInteriorMat);
+      velvet.position.y = Y1 + 0.012;
       const goldMound = new THREE.Mesh(
-        new THREE.SphereGeometry(0.38, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
+        new THREE.SphereGeometry(0.34, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
         goldCoinsMat
       );
-      goldMound.scale.set(1.2, 0.55, 0.82);
-      goldMound.position.y = 0.59;
+      goldMound.scale.set(1.5, 0.55, 0.95);
+      goldMound.position.y = Y1 + 0.02;
       const innerOrb = new THREE.Mesh(
         new THREE.IcosahedronGeometry(0.16, 1),
         new THREE.MeshBasicMaterial({ color: trimHex })
       );
       innerOrb.position.set(0, 0.65, 0);
       innerOrb.name = 'chest_inner_orb';
-      chestGroup.add(plinth, hull, velvet, goldMound, innerOrb);
+      chestGroup.add(bodyWood, bodyMetal, velvet, goldMound, innerOrb);
 
-      // Rear-Hinged Barrel-Vaulted Lid Group (rotates smoothly backward on X axis during opening!)
+      // Rear-hinged barrel-vaulted lid (rotates smoothly backward on X axis during opening)
       const lidPivot = new THREE.Group();
-      lidPivot.position.set(0, 0.64, -0.38);
+      lidPivot.position.set(0, Y1, -hd);
       lidPivot.name = 'chest_lid';
+      const Rv = hd;
 
-      const barrelVault = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.42, 0.42, 1.24, 24, 1, false, 0, Math.PI),
-        darkOakMat
-      );
-      barrelVault.rotation.z = Math.PI / 2;
-      barrelVault.position.set(0, 0.0, 0.38);
-      barrelVault.castShadow = true;
-
-      for (const bandX of [-0.42, 0, 0.42]) {
-        const archBand = new THREE.Mesh(
-          new THREE.TorusGeometry(0.43, 0.032, 12, 26, Math.PI),
-          trimMat
-        );
-        archBand.rotation.y = Math.PI / 2;
-        archBand.position.set(bandX, 0.0, 0.38);
-        lidPivot.add(archBand);
+      const lidWood: THREE.BufferGeometry[] = [];
+      lidWood.push(part(new THREE.CylinderGeometry(Rv, Rv, W - 0.03, 22, 1, false, 0, Math.PI), 0x4f3019, 0, 0, hd, { rz: Math.PI / 2 }));
+      // the seams between the lid's planks
+      for (const phi of [0.52, 1.05, 1.57, 2.09, 2.62]) {
+        lidWood.push(part(new THREE.BoxGeometry(W - 0.06, 0.012, 0.022), 0x2a180c, 0, Math.sin(phi) * (Rv + 0.002), hd + Math.cos(phi) * (Rv + 0.002), { rx: Math.PI / 2 - phi }));
       }
+      const lidWoodMesh = new THREE.Mesh(mergeColored(lidWood), oakMat);
+      lidWoodMesh.castShadow = true;
 
-      // Front Padlock Escutcheon (pops & spins away on unlock!)
-      const lockPlate = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.028, 12, 22), trimMat);
-      lockPlate.position.set(0, -0.02, 0.81);
-      lockPlate.name = 'chest_lock';
-      lidPivot.add(barrelVault, lockPlate);
+      const lidMetal: THREE.BufferGeometry[] = [];
+      for (const bx of [-0.36, 0, 0.36]) lidMetal.push(part(new THREE.TorusGeometry(Rv + 0.012, 0.03, 8, 22, Math.PI), WHITE, bx, 0, hd, { ry: Math.PI / 2 }));
+      for (const sx of [-1, 1]) lidMetal.push(part(new THREE.TorusGeometry(Rv + 0.008, 0.04, 8, 22, Math.PI), WHITE, sx * (hw - 0.012), 0, hd, { ry: Math.PI / 2 }));
+      // the hasp that drops over the front edge
+      lidMetal.push(part(new THREE.BoxGeometry(0.15, 0.16, 0.03), WHITE, 0, -0.03, D + 0.02));
+      const lidMetalMesh = new THREE.Mesh(mergeColored(lidMetal), trimMat);
+      lidMetalMesh.castShadow = true;
+
+      // Padlock hanging from the hasp (pops & spins away on unlock)
+      const lock = new THREE.Group();
+      lock.name = 'chest_lock';
+      lock.position.set(0, -0.14, D + 0.05);
+      lock.userData.y0 = lock.position.y;
+      lock.userData.z0 = lock.position.z;
+      lock.add(
+        new THREE.Mesh(
+          mergeColored([
+            part(new THREE.BoxGeometry(0.13, 0.11, 0.05), WHITE, 0, -0.03, 0),
+            part(new THREE.TorusGeometry(0.042, 0.014, 8, 14, Math.PI), WHITE, 0, 0.03, 0),
+          ]),
+          trimMat
+        )
+      );
+      lidPivot.add(lidWoodMesh, lidMetalMesh, lock);
 
       // Vertical skyward loot beacon ring & floating rarity gem
       const halo = new THREE.Mesh(
-        new THREE.TorusGeometry(0.82, 0.036, 12, 32),
+        new THREE.TorusGeometry(1.0, 0.034, 10, 40),
         new THREE.MeshBasicMaterial({ color: trimHex, transparent: true, opacity: 0.72 })
       );
       halo.rotation.x = Math.PI / 2;
@@ -1021,25 +1081,22 @@ export class WorldEnvironment {
       ['crate_woods_1', -34, -20, 'capture_snare'],
       ['crate_mill_1', -49, -62, 'smoke_bomb'],
     ];
-    const barrelMat = new THREE.MeshStandardMaterial({ color: 0x7c5333, roughness: 0.78 });
-    const bandMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.78, roughness: 0.28 });
+    const barrelMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.76, metalness: 0.05 });
+    const bandMat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.78, roughness: 0.3 });
 
     for (const [id, cx, cz, itemId] of crates) {
       const y = this.getTerrainHeight(cx, cz);
       const grp = new THREE.Group();
       grp.position.set(cx, y, cz);
+      grp.rotation.y = cx * 1.7 + cz * 0.9;
 
-      const cask = new THREE.Mesh(new THREE.CapsuleGeometry(0.38, 0.34, 14, 24), barrelMat);
-      cask.scale.set(1.0, 0.85, 1.0);
-      cask.position.y = 0.46;
+      // a cooper's barrel: bent staves, a sunken lid, four iron hoops
+      const g = barrelGeometries({ r: 0.43, h: 0.94, seed: Math.round(Math.abs(cx * 13 + cz * 7)) + 3 });
+      const cask = new THREE.Mesh(g.wood, barrelMat);
       cask.castShadow = true;
-      for (const hy of [0.26, 0.66]) {
-        const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.37, 0.025, 10, 26), bandMat);
-        hoop.rotation.x = Math.PI / 2;
-        hoop.position.y = hy;
-        grp.add(hoop);
-      }
-      grp.add(cask);
+      cask.receiveShadow = true;
+      const hoops = new THREE.Mesh(g.metal, bandMat);
+      grp.add(cask, hoops);
       this.group.add(grp);
 
       this.interactables.push({
@@ -1287,25 +1344,56 @@ export class WorldEnvironment {
       opacity: 0.85,
     });
 
+    // Both gates stand clear of every building, wall and pillar (the sanctuary one used to sit inside the clock tower).
+    // The sanctuary gate is on its own paved terrace just west of the north road, facing the road.
     const locations = [
       {
         id: 'astral_nexus_sanctuary',
         name: 'Astral Realm Teleporter',
-        x: -9.5,
-        z: 10.5,
+        x: -8.0,
+        z: -8.0,
+        ry: Math.PI / 2,
+        terrace: true,
       },
       {
         id: 'astral_nexus_citadel',
         name: 'Sovereign Ascension Gate',
-        x: 11.5,
-        z: -88.5,
+        x: 9.5,
+        z: -85.5,
+        ry: 0,
+        terrace: false,
       },
     ];
+    const kit = KITS[Math.min(KITS.length - 1, this.currentIsland.index)];
+    const paveMat = new THREE.MeshStandardMaterial({ color: kit.plaza, roughness: 0.9 });
+    const paveMat2 = new THREE.MeshStandardMaterial({ color: kit.plaza2, roughness: 0.9 });
 
     for (const loc of locations) {
       const y = this.getTerrainHeight(loc.x, loc.z);
       const gate = new THREE.Group();
       gate.position.set(loc.x, y, loc.z);
+      gate.rotation.y = loc.ry;
+
+      if (loc.terrace) {
+        // a round paved terrace under the dais, with a ring of darker slabs and two stepping stones out to the road
+        const terrace = new THREE.Mesh(new THREE.CylinderGeometry(4.25, 4.4, 0.07, 40), paveMat);
+        terrace.position.set(loc.x, y + 0.035, loc.z);
+        terrace.receiveShadow = true;
+        const ring = new THREE.Mesh(new THREE.RingGeometry(3.55, 3.85, 48), paveMat2);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(loc.x, y + 0.075, loc.z);
+        ring.receiveShadow = true;
+        this.group.add(terrace, ring);
+        for (const [ox, oz, sr] of [[4.6, 0.05, 0.2], [5.45, 0.25, -0.15], [5.05, -1.05, 0.4]]) {
+          const sx = loc.x + ox;
+          const sz = loc.z + oz;
+          const stone = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.06, 0.75), paveMat2);
+          stone.position.set(sx, this.getTerrainHeight(sx, sz) + 0.04, sz);
+          stone.rotation.y = sr;
+          stone.receiveShadow = true;
+          this.group.add(stone);
+        }
+      }
 
       // Tiered smooth circular dais
       const step1 = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 3.1, 0.28, 36), stoneMat);
@@ -1875,8 +1963,8 @@ export class WorldEnvironment {
           const p = u / 0.22;
           anim.obj.meshGroup.rotation.z = Math.sin(p * Math.PI * 6) * 0.06;
           if (lock) {
-            lock.position.y = -0.02 + p * 0.45;
-            lock.position.z = 0.81 + p * 0.35;
+            lock.position.y = (lock.userData.y0 ?? -0.02) + p * 0.45;
+            lock.position.z = (lock.userData.z0 ?? 0.81) + p * 0.35;
             lock.rotation.x = p * 4.5;
           }
         } else {
@@ -1973,20 +2061,67 @@ export class WorldEnvironment {
     return Math.hypot(dx, dz) / 3 <= 0.6;
   }
 
-  public resolveHorizontalCollision(pos: THREE.Vector3, radius: number): void {
-    for (const obs of this.obstacles) {
-      const closestX = Math.max(obs.minX, Math.min(pos.x, obs.maxX));
-      const closestZ = Math.max(obs.minZ, Math.min(pos.z, obs.maxZ));
-      const dx = pos.x - closestX;
-      const dz = pos.z - closestZ;
-      const distSq = dx * dx + dz * dz;
+  /**
+   * Pushes a circle (the body) out of every obstacle it overlaps. Returns true when something was touched.
+   * A centre that sits *inside* a box leaves through its nearest face, so a body can never get stuck in (or walk
+   * through) a wall.
+   */
+  public resolveHorizontalCollision(pos: THREE.Vector3, radius: number): boolean {
+    let hit = false;
+    // a few passes: wedged into the corner between two walls, one push-out can leave the body still touching the other
+    for (let pass = 0; pass < 6; pass++) {
+      let moved = false;
+      for (const obs of this.obstacles) {
+        const closestX = Math.max(obs.minX, Math.min(pos.x, obs.maxX));
+        const closestZ = Math.max(obs.minZ, Math.min(pos.z, obs.maxZ));
+        const dx = pos.x - closestX;
+        const dz = pos.z - closestZ;
+        const distSq = dx * dx + dz * dz;
 
-      if (distSq < radius * radius) {
-        const dist = Math.sqrt(distSq) || 0.0001;
-        const overlap = radius - dist;
-        pos.x += (dx / dist) * overlap;
-        pos.z += (dz / dist) * overlap;
+        if (distSq >= radius * radius) continue;
+        hit = true;
+        moved = true;
+        if (distSq > 1e-10) {
+          const dist = Math.sqrt(distSq);
+          const overlap = radius - dist;
+          pos.x += (dx / dist) * overlap;
+          pos.z += (dz / dist) * overlap;
+        } else {
+          // the centre is inside the box (a teleport, a knock-back, a slow frame): leave by the nearest face
+          const toMinX = pos.x - obs.minX;
+          const toMaxX = obs.maxX - pos.x;
+          const toMinZ = pos.z - obs.minZ;
+          const toMaxZ = obs.maxZ - pos.z;
+          const m = Math.min(toMinX, toMaxX, toMinZ, toMaxZ);
+          if (m === toMinX) pos.x = obs.minX - radius;
+          else if (m === toMaxX) pos.x = obs.maxX + radius;
+          else if (m === toMinZ) pos.z = obs.minZ - radius;
+          else pos.z = obs.maxZ + radius;
+        }
       }
+      if (!moved) break;
     }
+    return hit;
+  }
+
+  /**
+   * Moves `pos` by (dx, dz) on the ground plane without ever passing through an obstacle.
+   * The move is cut into steps shorter than the body radius and every step is resolved, so a fast dash - or a slow
+   * frame that makes one huge step - stops (or slides) at a wall instead of tunnelling through it.
+   * Returns true when a wall was touched.
+   */
+  public moveWithCollision(pos: THREE.Vector3, dx: number, dz: number, radius: number): boolean {
+    const dist = Math.hypot(dx, dz);
+    if (dist < 1e-6) return this.resolveHorizontalCollision(pos, radius);
+    const steps = Math.max(1, Math.ceil(dist / (radius * 0.4)));
+    const sx = dx / steps;
+    const sz = dz / steps;
+    let hit = false;
+    for (let i = 0; i < steps; i++) {
+      pos.x += sx;
+      pos.z += sz;
+      if (this.resolveHorizontalCollision(pos, radius)) hit = true;
+    }
+    return hit;
   }
 }

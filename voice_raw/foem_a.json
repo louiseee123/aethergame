@@ -1,0 +1,202 @@
+[
+ {
+  "key": "foe:m:notice:0",
+  "text": "Hm? Who is there?",
+  "sent": 2
+ },
+ {
+  "key": "foe:m:notice:1",
+  "text": "Did you hear that?",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:notice:2",
+  "text": "Something is moving.",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:notice:3",
+  "text": "Hold on. What is that?",
+  "sent": 2
+ },
+ {
+  "key": "foe:m:notice:4",
+  "text": "What was that noise?",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:notice:5",
+  "text": "Stay sharp. Someone is out there.",
+  "sent": 2
+ },
+ {
+  "key": "foe:m:spot:0",
+  "text": "Hey! You there!",
+  "sent": 2
+ },
+ {
+  "key": "foe:m:spot:1",
+  "text": "Stop right there!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:spot:2",
+  "text": "Intruder! Over here!",
+  "sent": 2
+ },
+ {
+  "key": "foe:m:spot:3",
+  "text": "There he is!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:spot:4",
+  "text": "Found you!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:spot:5",
+  "text": "You! Hold it!",
+  "sent": 2
+ },
+ {
+  "key": "foe:m:spot:6",
+  "text": "I see the stranger!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:engage:0",
+  "text": "Let us see what you have got.",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:engage:1",
+  "text": "You picked the wrong road.",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:engage:2",
+  "text": "Come on, then!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:engage:3",
+  "text": "Draw your weapon!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:engage:4",
+  "text": "Time for a proper duel.",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:engage:5",
+  "text": "Stand and fight!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:engage:6",
+  "text": "I will teach you a lesson.",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:atk:0",
+  "text": "Hyah!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:atk:1",
+  "text": "Take this!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:atk:2",
+  "text": "Here I come!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:atk:3",
+  "text": "Got you now!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:atk:4",
+  "text": "Stand still!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:atk:5",
+  "text": "On your guard!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:atk:6",
+  "text": "Have at you!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:atk:7",
+  "text": "This will settle it!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:heavy:0",
+  "text": "Feel this one!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:heavy:1",
+  "text": "Brace yourself!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:heavy:2",
+  "text": "Here comes a big one!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:heavy:3",
+  "text": "Here goes!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:heavy:4",
+  "text": "This one will shake you!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:skill:0",
+  "text": "Now for something special!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:skill:1",
+  "text": "Try this on for size!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:skill:2",
+  "text": "You will not see this coming!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:skill:3",
+  "text": "Let us try something new!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:hurt:0",
+  "text": "Ugh!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:hurt:1",
+  "text": "Argh, that stung!",
+  "sent": 1
+ },
+ {
+  "key": "foe:m:hurt:2",
+  "text": "Not bad.",
+  "sent": 1
+ }
+]

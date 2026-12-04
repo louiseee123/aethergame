@@ -6,7 +6,7 @@ import type { CharacterRig } from '../CharacterRig';
 import type { HumanoidSkin } from '../ronin/Humanoid';
 import { RN } from '../ronin/RoninModel';
 import { SpringChain } from '../ronin/RoninKit';
-import { G, MonsterMaterials, coneAt, grp, mergeGeos, mesh } from '../monster/MonsterKit';
+import { G, MonsterMaterials, coneAt, grp, mergeGeos, mesh, rbox } from '../monster/MonsterKit';
 
 export type V3 = [number, number, number];
 export { G, coneAt, grp, mergeGeos, mesh };
@@ -26,20 +26,22 @@ function cached(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeom
 
 /** square frustum lying along +Z: back face at z=0 (half-size rBack*0.707), front face at z=len (half-size rFront*0.707) */
 export function frustum(rBack: number, rFront: number, len: number, sides = 4): THREE.BufferGeometry {
-  return cached(`fr${rBack}_${rFront}_${len}_${sides}`, () => {
-    const g = new THREE.CylinderGeometry(rFront, rBack, len, sides, 1);
-    if (sides === 4) g.rotateY(Math.PI / 4);
+  const n = sides <= 4 ? 18 : Math.min(44, sides * 2);
+  return cached(`fr${rBack}_${rFront}_${len}_${n}`, () => {
+    const g = new THREE.CylinderGeometry(rFront, rBack, len, n, 1);
+    g.rotateY(Math.PI / n); // a flat face (not an edge) looks forward
     g.rotateX(Math.PI / 2);
     g.translate(0, 0, len / 2);
     return g;
   });
 }
 
-/** faceted body of revolution (profile = [radius, y] pairs, bottom to top) */
+/** smooth body of revolution (profile = [radius, y] pairs, bottom to top) */
 export function lathe(profile: [number, number][], sides = 8): THREE.BufferGeometry {
-  return cached(`lt${sides}_${profile.map((p) => p.join(',')).join(';')}`, () => {
-    const g = new THREE.LatheGeometry(profile.map((p) => new THREE.Vector2(p[0], p[1])), sides);
-    g.rotateY(Math.PI / sides); // a flat face (not an edge) looks forward
+  const n = sides <= 8 ? 32 : Math.min(56, sides * 2);
+  return cached(`lt${n}_${profile.map((p) => p.join(',')).join(';')}`, () => {
+    const g = new THREE.LatheGeometry(profile.map((p) => new THREE.Vector2(p[0], p[1])), n);
+    g.rotateY(Math.PI / n); // a flat face (not an edge) looks forward
     return g;
   });
 }
@@ -47,7 +49,7 @@ export function lathe(profile: [number, number][], sides = 8): THREE.BufferGeome
 /** many small strips / straps / tassels as ONE geometry: [x, y, z, w, h, d, rotZ, rotY] (centre, size, tilt) */
 export function strips(list: [number, number, number, number, number, number, number?, number?][]): THREE.BufferGeometry {
   const parts = list.map(([x, y, z, w, h, d, rz = 0, ry = 0]) => {
-    const g = new THREE.BoxGeometry(w, h, d);
+    const g = rbox(w, h, d).clone();
     g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, rz)), new THREE.Vector3(1, 1, 1)));
     return g;
   });
@@ -74,8 +76,9 @@ export function ragged(list: [number, number, number][], z = 0, bend = 0): THREE
 
 /** a lumpy rock: icosahedron with every vertex pushed in/out a little (deterministic per seed) */
 export function boulder(seed: number, detail = 1, jitter = 0.2, squash: V3 = [1, 1, 1]): THREE.BufferGeometry {
-  return cached(`bd${seed}_${detail}_${jitter}_${squash.join(',')}`, () => {
-    const g = new THREE.IcosahedronGeometry(1, detail); // (already non-indexed: every face has its own vertices)
+  const d = detail + 2;
+  return cached(`bd${seed}_${d}_${jitter}_${squash.join(',')}`, () => {
+    const g = new THREE.IcosahedronGeometry(1, d); // (already non-indexed: every face has its own vertices)
     const p = g.attributes.position as THREE.BufferAttribute;
     const seen = new Map<string, number>();
     let s = seed * 7919 + 13;
@@ -83,16 +86,27 @@ export function boulder(seed: number, detail = 1, jitter = 0.2, squash: V3 = [1,
       s = (s * 16807) % 2147483647;
       return s / 2147483647;
     };
+    // a handful of random plane waves: coherent lumps (every seed has its own silhouette) plus a little grit
+    const waves = [0, 1, 2, 3, 4].map(() => ({
+      k: new THREE.Vector3(rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1).normalize().multiplyScalar(1.5 + rnd() * 2.8),
+      ph: rnd() * Math.PI * 2,
+      a: 0.5 + rnd() * 0.5,
+    }));
+    const v = new THREE.Vector3();
     for (let i = 0; i < p.count; i++) {
-      const k = `${p.getX(i).toFixed(3)}|${p.getY(i).toFixed(3)}|${p.getZ(i).toFixed(3)}`;
-      let f = seen.get(k);
+      v.fromBufferAttribute(p, i).normalize();
+      const key = `${v.x.toFixed(4)}|${v.y.toFixed(4)}|${v.z.toFixed(4)}`;
+      let f = seen.get(key);
       if (f === undefined) {
-        f = 1 + (rnd() - 0.5) * 2 * jitter;
-        seen.set(k, f);
+        let w = 0;
+        for (const wv of waves) w += Math.sin(v.dot(wv.k) + wv.ph) * wv.a;
+        f = 1 + jitter * ((w / waves.length) * 1.3 + (rnd() - 0.5) * 0.35);
+        seen.set(key, f);
       }
-      p.setXYZ(i, p.getX(i) * f * squash[0], p.getY(i) * f * squash[1], p.getZ(i) * f * squash[2]);
+      p.setXYZ(i, v.x * f * squash[0], v.y * f * squash[1], v.z * f * squash[2]);
     }
-    g.computeVertexNormals();
+    g.deleteAttribute('uv');
+    g.computeVertexNormals(); // every face keeps its own normal: stone reads better cut than melted
     return g;
   });
 }
@@ -102,7 +116,17 @@ export function plate(outline: [number, number][], thick: number, bevel = 0): TH
   const s = new THREE.Shape();
   outline.forEach(([x, y], i) => (i ? s.lineTo(x, y) : s.moveTo(x, y)));
   s.closePath();
-  const g = new THREE.ExtrudeGeometry(s, { depth: thick, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 1 });
+  // every plate gets a soft edge: an explicit bevel grows the outline as before, the default one stays inside it
+  const b = bevel > 0 ? bevel : Math.min(thick * 0.22, 0.012);
+  const g = new THREE.ExtrudeGeometry(s, {
+    depth: Math.max(0.0005, thick - (bevel > 0 ? 0 : b * 2)),
+    bevelEnabled: true,
+    bevelSize: b,
+    bevelThickness: b,
+    bevelOffset: bevel > 0 ? 0 : -b,
+    bevelSegments: 3,
+    curveSegments: 16,
+  });
   g.translate(0, 0, -thick / 2);
   return g;
 }

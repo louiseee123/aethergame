@@ -1,8 +1,33 @@
 import * as THREE from 'three';
-import { CompanionDefinition, OwnedCompanion } from '../core/types';
-import { COMPANIONS_DB } from '../data/companions';
+import { CompanionDefinition, CompanionEvolutionStage, OwnedCompanion } from '../core/types';
+import { COMPANIONS_DB, companionDefAt, maxStageOf } from '../data/companions';
+import { bondTier } from '../data/companionEvolutions';
 import { AnimalRig } from '../world/AnimalRig';
 import { WorldEnvironment } from '../world/WorldEnvironment';
+
+export interface EvolutionStatus {
+  stage: number;
+  maxStage: number;
+  /** the form it can evolve into next (null when it is in its final form) */
+  next: CompanionEvolutionStage | null;
+  levelMet: boolean;
+  bondMet: boolean;
+  shardsMet: boolean;
+  ready: boolean;
+}
+
+export interface EvolveResult {
+  comp: OwnedCompanion;
+  from: CompanionDefinition;
+  to: CompanionDefinition;
+  /** the form is active: its rig has to be replaced (the evolution film hands over the new one) */
+  isActive: boolean;
+}
+
+/** what a foraging beast turned up */
+export type ForageFind =
+  | { kind: 'gold'; amount: number }
+  | { kind: 'item'; itemId: string; qty: number };
 
 export class CompanionManager {
   public roster: OwnedCompanion[] = [];
@@ -13,6 +38,10 @@ export class CompanionManager {
   public facingYaw: number = 0;
 
   private onChangeCallbacks: (() => void)[] = [];
+  /** seconds the beast has stood still beside an idle hero (it lies down when this passes a few seconds) */
+  private idleTime = 0;
+  /** when the beast was last petted (a pet is worth a little bond only every so often) */
+  private lastPetAt = -1e9;
 
   constructor(private scene: THREE.Scene, private world: WorldEnvironment) {}
 
@@ -21,10 +50,14 @@ export class CompanionManager {
     return this.roster[this.activeIndex];
   }
 
+  /** the definition of a roster beast in its current form (its evolved form once it has evolved) */
+  public definitionOf(c: OwnedCompanion | null | undefined): CompanionDefinition | null {
+    if (!c) return null;
+    return companionDefAt(c.speciesId, c.stage ?? 0) ?? null;
+  }
+
   public get activeDefinition(): CompanionDefinition | null {
-    const comp = this.activeCompanion;
-    if (!comp) return null;
-    return COMPANIONS_DB[comp.speciesId] || null;
+    return this.definitionOf(this.activeCompanion);
   }
 
   public getActiveIndex(): number {
@@ -64,6 +97,7 @@ export class CompanionManager {
       uid: `comp_${Date.now()}_${Math.floor(Math.random() * 999)}`,
       speciesId: def.id,
       nickname: def.name,
+      stage: 0,
       level,
       xp: 0,
       xpToNext: Math.round(60 * Math.pow(1.3, level - 1)),
@@ -109,9 +143,12 @@ export class CompanionManager {
         playerPos.z + 1.2
       );
       this.activeRig.root.position.copy(this.worldPosition);
+      this.facingYaw = playerPos ? Math.atan2(playerPos.x - this.worldPosition.x, playerPos.z - this.worldPosition.z) : 0;
+      this.activeRig.root.rotation.y = this.facingYaw;
       this.scene.add(this.activeRig.root);
     }
 
+    this.idleTime = 0;
     this.notifyChanged();
     return true;
   }
@@ -126,7 +163,7 @@ export class CompanionManager {
       this.setActiveCompanion(index, pos);
       return;
     }
-    if (this.activeRig) {
+    if (this.activeRig && this.activeRig !== rig) {
       this.activeRig.dispose();
       this.activeRig = null;
     }
@@ -138,6 +175,7 @@ export class CompanionManager {
     rig.root.position.copy(pos);
     rig.root.rotation.set(0, yaw, 0);
     this.scene.add(rig.root);
+    this.idleTime = 0;
     this.notifyChanged();
   }
 
@@ -170,11 +208,33 @@ export class CompanionManager {
     return { healed: c.hp - before, bond: c.bond };
   }
 
+  /**
+   * A pat on the head: the beast lights up, and a little bond is earned (the first time in a while is worth the most). Returns
+   * what happened so the game can show hearts / a toast; null when there is nobody to pet or it was petted just now.
+   */
+  public petActive(nowSeconds: number): { bond: number; gained: number; tier: string; tierUp: boolean } | null {
+    const c = this.activeCompanion;
+    if (!c || !this.activeRig || this.activeRig.isDead) return null;
+    const since = nowSeconds - this.lastPetAt;
+    if (since < 6) return null;
+    this.lastPetAt = nowSeconds;
+    const before = bondTier(c.bond);
+    const gained = since > 60 ? 4 : since > 25 ? 2 : 1;
+    c.bond = Math.min(100, c.bond + gained);
+    const after = bondTier(c.bond);
+    this.activeRig.setHappy(1.4);
+    this.activeRig.playAction('taunt', 1.0);
+    this.idleTime = 0;
+    this.notifyChanged();
+    return { bond: c.bond, gained, tier: after.name, tierUp: after.name !== before.name };
+  }
+
   public awardCompanionXp(xpAmount: number): { leveledUp: boolean; newLevel: number; name: string } | null {
     const c = this.activeCompanion;
     if (!c) return null;
 
-    c.xp += xpAmount;
+    // a beast that trusts you learns faster
+    c.xp += Math.round(xpAmount * bondTier(c.bond).xp);
     c.bond = Math.min(100, c.bond + 4);
     let leveledUp = false;
 
@@ -192,6 +252,80 @@ export class CompanionManager {
 
     this.notifyChanged();
     return { leveledUp, newLevel: c.level, name: c.nickname };
+  }
+
+  // =================================================================================================================
+  // evolution
+  // =================================================================================================================
+  public evolutionStatus(index: number, shardsOwned: number): EvolutionStatus | null {
+    const c = this.roster[index];
+    if (!c) return null;
+    const base = COMPANIONS_DB[c.speciesId];
+    const stage = c.stage ?? 0;
+    const maxStage = maxStageOf(c.speciesId);
+    const next = base?.evolutions?.[stage] ?? null;
+    const levelMet = next ? c.level >= next.level : false;
+    const bondMet = next ? c.bond >= next.bond : false;
+    const shardsMet = next ? shardsOwned >= next.shards : false;
+    return { stage, maxStage, next, levelMet, bondMet, shardsMet, ready: !!next && levelMet && bondMet && shardsMet };
+  }
+
+  /** true when at least one beast on the roster can evolve right now (the Beasts tab shows a pip) */
+  public anyEvolutionReady(shardsOwned: number): boolean {
+    return this.roster.some((_, i) => this.evolutionStatus(i, shardsOwned)?.ready);
+  }
+
+  /** the stats a beast would have after evolving (for the preview on the Beasts tab) */
+  public previewStats(index: number): { maxHp: number; attack: number; defense: number; speed: number } | null {
+    const st = this.evolutionStatus(index, 0);
+    const c = this.roster[index];
+    if (!st?.next || !c) return null;
+    return {
+      maxHp: Math.round(c.maxHp * st.next.hpMult),
+      attack: Math.round(c.attack * st.next.attackMult),
+      defense: Math.round(c.defense * st.next.defenseMult),
+      speed: Math.round(c.speed * st.next.speedMult),
+    };
+  }
+
+  /**
+   * Evolves the beast: the stage goes up, its stats grow, it is healed, and (unless it was renamed) it takes the name of its new
+   * form. The caller has already checked `evolutionStatus` and paid the shards. The rig of the active beast is NOT rebuilt here:
+   * the evolution film hands over the new one (see activateWithRig).
+   */
+  public evolve(index: number): EvolveResult | null {
+    const c = this.roster[index];
+    if (!c) return null;
+    const st = this.evolutionStatus(index, 0);
+    if (!st?.next) return null;
+    const from = companionDefAt(c.speciesId, st.stage)!;
+    const next = st.next;
+    const wasDefaultName = c.nickname === from.name;
+    c.stage = st.stage + 1;
+    c.maxHp = Math.round(c.maxHp * next.hpMult);
+    c.hp = c.maxHp;
+    c.attack = Math.round(c.attack * next.attackMult);
+    c.defense = Math.round(c.defense * next.defenseMult);
+    c.speed = Math.round(c.speed * next.speedMult);
+    c.bond = Math.min(100, c.bond + 5);
+    const to = companionDefAt(c.speciesId, c.stage)!;
+    if (wasDefaultName) c.nickname = to.name;
+    this.notifyChanged();
+    return { comp: c, from, to, isActive: index === this.activeIndex };
+  }
+
+  // =================================================================================================================
+  // foraging
+  // =================================================================================================================
+  /** a beast that is out and about sometimes digs up a little something (better finds the more it trusts you) */
+  public rollForage(goldScale: number): ForageFind {
+    const c = this.activeCompanion;
+    const tier = bondTier(c?.bond ?? 0);
+    const r = Math.random();
+    if (r < 0.1 * tier.forage) return { kind: 'item', itemId: 'aether_shard', qty: 1 };
+    if (r < 0.3 * tier.forage) return { kind: 'item', itemId: 'beast_treat', qty: 1 };
+    if (r < 0.42 * tier.forage) return { kind: 'item', itemId: 'silver_snare', qty: 1 };
+    return { kind: 'gold', amount: Math.max(3, Math.round((6 + Math.random() * 10) * goldScale * tier.forage)) };
   }
 
   public canMountActive(): boolean {
@@ -220,20 +354,23 @@ export class CompanionManager {
     inCombat: boolean,
     combatTargetPos?: THREE.Vector3,
     isMounted = false,
-    playerMoveRatio = 0
+    playerMoveRatio = 0,
+    playerVy = 0
   ): void {
     if (!this.activeRig || !this.activeCompanion) return;
+    this.activeRig.setAir(0, 0);
 
     // When the player is RIDING their companion mount, lock the beast directly beneath the player!
     if (isMounted && !inCombat && this.canMountActive()) {
-      this.worldPosition.set(
-        playerPos.x,
-        this.world.getTerrainHeight(playerPos.x, playerPos.z),
-        playerPos.z
-      );
+      const groundY = this.world.getTerrainHeight(playerPos.x, playerPos.z);
+      // a mounted jump takes the beast with it: its root leaves the ground by exactly the rider's height
+      const air = Math.max(0, playerPos.y - groundY);
+      this.worldPosition.set(playerPos.x, groundY + air, playerPos.z);
       this.facingYaw = playerYaw;
       this.activeRig.root.position.copy(this.worldPosition);
       this.activeRig.root.rotation.y = this.facingYaw;
+      this.activeRig.setResting(false);
+      this.activeRig.setAir(air, playerVy);
       this.activeRig.updateAnimation(dt, playerMoveRatio > 0.05 ? Math.max(0.85, playerMoveRatio) : 0);
       return;
     }
@@ -258,6 +395,7 @@ export class CompanionManager {
         );
         if (!this.strikeControl) this.activeRig.root.rotation.y = this.facingYaw;
       }
+      this.activeRig.setResting(false);
       this.activeRig.updateAnimation(dt, this.gaitOverride ?? 0, true);
       return;
     }
@@ -276,6 +414,7 @@ export class CompanionManager {
     if (dist > 22) {
       this.worldPosition.set(desiredX, this.world.getTerrainHeight(desiredX, desiredZ), desiredZ);
       this.activeRig.root.position.copy(this.worldPosition);
+      this.idleTime = 0;
       return;
     }
 
@@ -293,11 +432,21 @@ export class CompanionManager {
       while (diff < -Math.PI) diff += Math.PI * 2;
       this.facingYaw += diff * Math.min(1, dt * 11);
       moveRatio = dist > 4.5 ? 1.35 : 0.9;
+      this.idleTime = 0;
+    } else {
+      // at heel: it settles, turns to look at the hero, and after a while lies down
+      this.idleTime += dt;
+      const want = Math.atan2(playerPos.x - this.worldPosition.x, playerPos.z - this.worldPosition.z);
+      let diff = want - this.facingYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      if (Math.abs(diff) > 0.5 && this.idleTime > 1.2) this.facingYaw += diff * Math.min(1, dt * 2.2);
     }
 
     this.worldPosition.y = this.world.getTerrainHeight(this.worldPosition.x, this.worldPosition.z);
     this.activeRig.root.position.copy(this.worldPosition);
     this.activeRig.root.rotation.y = this.facingYaw;
+    this.activeRig.setResting(this.idleTime > 5.5 && playerMoveRatio < 0.05);
     this.activeRig.updateAnimation(dt, moveRatio);
   }
 
@@ -318,7 +467,27 @@ export class CompanionManager {
 
   public deserialize(data: ReturnType<CompanionManager['serialize']> | undefined, playerPos: THREE.Vector3): void {
     if (!data || !data.roster) return;
-    this.roster = data.roster.map((c) => ({ ...c }));
+    // old saves know nothing of stages: every field is normalised so a missing / broken value falls back to a sane one
+    this.roster = data.roster
+      .filter((c) => !!c && !!COMPANIONS_DB[c.speciesId])
+      .map((c) => {
+        const stage = Math.max(0, Math.min(Math.floor(Number(c.stage) || 0), maxStageOf(c.speciesId)));
+        const maxHp = Math.max(1, Math.round(Number(c.maxHp) || 1));
+        return {
+          ...c,
+          stage,
+          level: Math.max(1, Math.floor(Number(c.level) || 1)),
+          maxHp,
+          hp: Math.max(0, Math.min(maxHp, Math.round(Number(c.hp) || 0))),
+          attack: Math.max(1, Math.round(Number(c.attack) || 1)),
+          defense: Math.max(0, Math.round(Number(c.defense) || 0)),
+          speed: Math.max(1, Math.round(Number(c.speed) || 1)),
+          bond: Math.max(0, Math.min(100, Math.round(Number(c.bond) || 0))),
+          xp: Math.max(0, Number(c.xp) || 0),
+          xpToNext: Math.max(1, Math.round(Number(c.xpToNext) || 60)),
+          nickname: String(c.nickname || COMPANIONS_DB[c.speciesId].name),
+        };
+      });
     const idx = data.activeIndex ?? -1;
     if (idx >= 0 && idx < this.roster.length) {
       this.setActiveCompanion(idx, playerPos);

@@ -198,7 +198,7 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
 
   /** an open coat: back + sides of a lathe with a gap at the front */
   private openCoat(chest: THREE.Group, prof: [number, number][], gap: number, mat: THREE.Material, scale: [number, number, number]): THREE.Mesh {
-    const g = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 14, gap, Math.PI * 2 - gap * 2);
+    const g = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 32, gap, Math.PI * 2 - gap * 2);
     return mesh(chest, g, mat, [0, 0, 0], scale, [0, 0, 0], true);
   }
 
@@ -349,7 +349,7 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
       const y = Math.sin(a) * rr * 1.05;
       pts.push(new THREE.Vector3(x, cy + y, this.front(x, cy + y) + 0.014));
     }
-    const sp = mesh(chest, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, 0.0095, 5, false), this.gl(0.2));
+    const sp = mesh(chest, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, 0.0095, 12, false), this.gl(0.2));
     this.dressing.push(sp);
     this.dressing.push(mesh(chest, G.sphere(6), this.gl(0.6), [0, cy, this.front(0, cy) + 0.02], [0.02, 0.02, 0.012]));
     // the collar: a tall ragged robe collar behind the head, lined with aether
@@ -440,7 +440,7 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     // the sigil: a rising-sun ring on the breast, four ticks around it
     const sy = 0.385;
     const sz0 = zD(0, sy) + 0.03;
-    const ring = mesh(chest, new THREE.TorusGeometry(0.068, 0.011, 5, 14), this.gl(0.2), [0, sy, sz0]);
+    const ring = mesh(chest, new THREE.TorusGeometry(0.068, 0.011, 12, 28), this.gl(0.2), [0, sy, sz0]);
     this.dressing.push(ring);
     pulse(ring, 0.12, 2.4);
     this.dressing.push(mesh(chest, G.sphere(6), this.gl(0.65), [0, sy, sz0 + 0.004], [0.032, 0.032, 0.014]));
@@ -451,7 +451,7 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     this.dressing.push(mesh(chest, strips(ticks), this.gl(0.2)));
     // a stand-up collar with a lit rim
     this.dressing.push(mesh(chest, lathe([[0.1, 0.5], [0.175, 0.7], [0.155, 0.73], [0.09, 0.56]], 8), m.lac2, [0, 0, -0.014], [1.16, 1, 0.92], [0, 0, 0], true));
-    this.dressing.push(mesh(chest, new THREE.TorusGeometry(0.162, 0.0065, 4, 12), this.gl(0.2), [0, 0.722, -0.014], [1.16, 0.92, 1], [Math.PI / 2, 0, 0]));
+    this.dressing.push(mesh(chest, new THREE.TorusGeometry(0.162, 0.0065, 12, 28), this.gl(0.2), [0, 0.722, -0.014], [1.16, 0.92, 1], [Math.PI / 2, 0, 0]));
     // sode on both shoulders
     for (const sx of [-1, 1]) this.sode(chest, sx as 1 | -1);
     // haori: the long coat behind, black outside and crimson within; the sun burns on its back
@@ -459,7 +459,7 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     mesh(cape, ragged([[-0.25, 0.2, 0.74], [-0.08, 0.19, 0.84], [0.08, 0.19, 0.82], [0.25, 0.2, 0.7]], 0, 0.1), m.cloth, [0, 0, 0], 1, [0, 0, 0], true);
     mesh(cape, ragged([[-0.16, 0.12, 0.58], [0, 0.14, 0.7], [0.16, 0.12, 0.56]], -0.012, 0.1), m.lilac, [0, 0, 0], 1, [0, 0, 0]);
     const emb = grp(cape, [0, -0.27, -0.04], [0.1, 0, 0]);
-    mesh(emb, new THREE.TorusGeometry(0.088, 0.011, 5, 14), this.gl(0.2));
+    mesh(emb, new THREE.TorusGeometry(0.088, 0.011, 12, 28), this.gl(0.2));
     mesh(emb, G.sphere(6), this.gl(0.6), [0, 0, 0], [0.035, 0.035, 0.012]);
     this.scarfTail.add(cape, [0.06, 0, 0], 30, 2.4, 0.9, 0.9);
     this.cloakParts.push(cape);
@@ -548,7 +548,7 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     // the shikoro: three lames flaring behind and beside the head
     const lame = (y0: number, r0: number, r1: number, drop: number, mat: THREE.Material): void => {
       const gap = 0.95;
-      const g = new THREE.LatheGeometry([new THREE.Vector2(r0, y0), new THREE.Vector2(r1, y0 - drop)], 10, gap, Math.PI * 2 - gap * 2);
+      const g = new THREE.LatheGeometry([new THREE.Vector2(r0, y0), new THREE.Vector2(r1, y0 - drop)], 32, gap, Math.PI * 2 - gap * 2);
       mesh(head, g, mat, [0, 0, -0.02], 1, [0, 0, 0], true);
     };
     lame(0.01, 0.17, 0.205, 0.08, m.lacD);
@@ -612,11 +612,11 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     }
     this.bar(head, [0, 0.12, 0.172], [0.05, 0.008, 0.008]);
     // hood rim: a dark lip around the opening
-    mesh(head, new THREE.TorusGeometry(0.17, 0.02, 6, 14), m.blk, [0, 0.035, 0.07], [1, 1.12, 1], [0.05, 0, 0]);
+    mesh(head, new THREE.TorusGeometry(0.17, 0.02, 12, 28), m.blk, [0, 0.035, 0.07], [1, 1.12, 1], [0.05, 0, 0]);
     // style 2: no peak, a ring of light over the hood
     const halo = grp(head, [0, 0.37, -0.05], [-0.15, 0, 0]);
-    mesh(halo, new THREE.TorusGeometry(0.2, 0.011, 5, 28), this.gl(0.25), [0, 0, 0], 1, [Math.PI / 2, 0, 0]);
-    mesh(halo, new THREE.TorusGeometry(0.27, 0.005, 4, 28), this.gl(0.1, 1, 0.8), [0, 0, 0], 1, [Math.PI / 2, 0, 0]);
+    mesh(halo, new THREE.TorusGeometry(0.2, 0.011, 12, 56), this.gl(0.25), [0, 0, 0], 1, [Math.PI / 2, 0, 0]);
+    mesh(halo, new THREE.TorusGeometry(0.27, 0.005, 12, 56), this.gl(0.1, 1, 0.8), [0, 0, 0], 1, [Math.PI / 2, 0, 0]);
     halo.visible = false;
     this.helmAll.add(peak);
     this.helmAll.add(halo);
@@ -652,7 +652,7 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
       this.headEyeBars.push(e.material as THREE.MeshBasicMaterial);
     }
     // hood rim
-    mesh(head, new THREE.TorusGeometry(0.165, 0.018, 6, 14), m.robe, [0, 0.04, 0.075], [1, 1.12, 1], [0.05, 0, 0]);
+    mesh(head, new THREE.TorusGeometry(0.165, 0.018, 12, 28), m.robe, [0, 0.04, 0.075], [1, 1.12, 1], [0.05, 0, 0]);
     // style 2: two swept horns instead of the trailing point and the peaked brow
     const horns = grp(head, [0, 0, 0]);
     for (const sx of [-1, 1]) mesh(horns, coneAt([sx * 0.1, 0.13, -0.02], [sx * 0.55, 0.75, -0.55], 0.042, 0.32, 5), m.trim, [0, 0, 0], 1, [0, 0, 0], true);
@@ -1055,11 +1055,11 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
       pts.push(new THREE.Vector3(0, -0.04 * Math.pow(s / L, 2.0), -s));
     }
     const curve = new THREE.CatmullRomCurve3(pts);
-    mesh(inner, new THREE.TubeGeometry(curve, 24, 0.0245, 6, false), m.lac, [0, 0, 0], [0.82, 1.0, 1.0], [0, 0, 0], true);
+    mesh(inner, new THREE.TubeGeometry(curve, 32, 0.0245, 12, false), m.lac, [0, 0, 0], [0.82, 1.0, 1.0], [0, 0, 0], true);
     mesh(inner, G.mast(0.03, 0.03, 0.045, 7), m.trim, [0, 0, 0.03], [0.84, 1, 1], [-Math.PI / 2, 0, 0]);
     for (const s of [0.34, 0.37, 0.62, 0.65]) {
       const pt = curve.getPointAt(s / L);
-      mesh(inner, new THREE.TorusGeometry(0.0255, 0.0045, 4, 8), this.gl(0.2), [pt.x, pt.y, pt.z], [0.84, 1.0, 1], [0, 0, 0]);
+      mesh(inner, new THREE.TorusGeometry(0.0255, 0.0045, 12, 28), this.gl(0.2), [pt.x, pt.y, pt.z], [0.84, 1.0, 1], [0, 0, 0]);
     }
     const endP = curve.getPointAt(1);
     mesh(inner, G.sphere(6), m.trim, [endP.x, endP.y, endP.z - 0.012], [0.024, 0.024, 0.04]);

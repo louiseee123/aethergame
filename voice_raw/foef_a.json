@@ -1,0 +1,202 @@
+[
+ {
+  "key": "foe:f:notice:0",
+  "text": "Hm? Who goes there?",
+  "sent": 2
+ },
+ {
+  "key": "foe:f:notice:1",
+  "text": "I heard something.",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:notice:2",
+  "text": "Something is out there.",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:notice:3",
+  "text": "Who is out there?",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:spot:0",
+  "text": "Halt, traveller!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:spot:1",
+  "text": "Intruder! Sound the alarm!",
+  "sent": 2
+ },
+ {
+  "key": "foe:f:spot:2",
+  "text": "You! Stay where you are!",
+  "sent": 2
+ },
+ {
+  "key": "foe:f:spot:3",
+  "text": "There! Stop that traveller!",
+  "sent": 2
+ },
+ {
+  "key": "foe:f:spot:4",
+  "text": "I see you!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:engage:0",
+  "text": "Let us see if you are worth my time.",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:engage:1",
+  "text": "Draw, and be quick about it.",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:engage:2",
+  "text": "Captain Voss does not wait.",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:engage:3",
+  "text": "You should have turned back.",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:engage:4",
+  "text": "En garde!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:atk:0",
+  "text": "Take this!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:atk:1",
+  "text": "On your guard!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:atk:2",
+  "text": "Hah!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:atk:3",
+  "text": "Here I come!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:atk:4",
+  "text": "Stand still!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:atk:5",
+  "text": "Hyah!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:atk:6",
+  "text": "This one is mine!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:heavy:0",
+  "text": "Feel this!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:heavy:1",
+  "text": "Brace yourself!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:heavy:2",
+  "text": "Not so tough now!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:heavy:3",
+  "text": "Here comes a big one!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:heavy:4",
+  "text": "You will not forget this!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:skill:0",
+  "text": "Now, something special!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:skill:1",
+  "text": "Try this!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:skill:2",
+  "text": "You will not see this coming!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:skill:3",
+  "text": "Time to finish this!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:hurt:0",
+  "text": "Ugh!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:hurt:1",
+  "text": "Not bad.",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:hurt:2",
+  "text": "You will answer for that!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:hurt:3",
+  "text": "Ow, that stings!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:hurt:4",
+  "text": "A lucky hit!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:hurt:5",
+  "text": "Ngh! That one landed.",
+  "sent": 2
+ },
+ {
+  "key": "foe:f:crit:0",
+  "text": "Aaargh!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:crit:1",
+  "text": "That one hurt!",
+  "sent": 1
+ },
+ {
+  "key": "foe:f:crit:2",
+  "text": "Ahh! Not again!",
+  "sent": 2
+ },
+ {
+  "key": "foe:f:crit:3",
+  "text": "How did you do that?",
+  "sent": 1
+ }
+]

@@ -135,6 +135,19 @@ const _b = new THREE.Vector3();
 export class CombatChoreography {
   constructor(private readonly vfx: CombatVFX, private readonly sound: SoundManager) {}
 
+  /**
+   * Keeps a body out of the world's walls (set by the game). A lunge, a knock-back or a side-step beside a house then
+   * stops at the wall instead of sinking into it.
+   */
+  public collide: ((pos: THREE.Vector3, radius: number) => void) | null = null;
+
+  private keepClear(c: Combatant): void {
+    if (!this.collide) return;
+    const y = c.root.position.y;
+    this.collide(c.root.position, Math.min(1.6, Math.max(0.5, c.radius ?? 0.5)));
+    c.root.position.y = y;
+  }
+
   /** Picks the animation for an attack: species move for beasts, weapon + skill (+ variety) for humans. */
   public chooseStrike(a: Combatant, weapon: WeaponDefinition, skill: SkillDefinition | undefined, variant: number): Strike {
     if (a.beast) return a.beast.attackAction(!!skill);
@@ -273,9 +286,25 @@ export class CombatChoreography {
         deathSlide = Math.max(0.4, spec.knock * (h.heavy || h.crit ? 2 : 1.4)) * massK;
         if (target.human) target.human.playDeath(1.15);
         else if (target.beast && !target.beast.isDead) target.beast.die();
+        // the finisher: a deep slow-motion beat, a shock ring from the body and (for a blow that had no impact frame yet) the
+        // frame itself - a colossus or a heavy / critical kill gets the longest, quietest beat
+        const big = !!target.beast?.isMonster || h.heavy || h.crit;
+        // (the blow's own impact frame already fired unless it was a guarded hit, a late (watchdog) one or a plain gunshot)
+        const framed = !late && reaction !== 'guard' && (!spec.ranged || !attacker.human || h.crit);
         setTimeout(() => {
-          TimeScale.slowMo(0.38, 520);
+          TimeScale.slowMo(big ? 0.2 : 0.38, big ? 900 : 520);
           this.sound.playFinisher();
+          if (!framed) {
+            ImpactFx.trigger({
+              kind: 'slash',
+              power: big ? 3 : 2,
+              at: target.home.clone().setY(target.home.y + (target.human ? 1.05 : 0.7)),
+              angle: -ImpactFx.screenSign(attacker.home, target.home) * 0.8,
+              cross: 'x',
+              tint: h.color,
+            });
+          }
+          this.vfx.spawnShockwave(target.home.clone(), h.color, big ? 2.6 : 1.6);
         }, late ? 0 : 120); // let the hit-stop crunch land first
         return;
       }
@@ -342,6 +371,7 @@ export class CombatChoreography {
           attacker.root.position.addScaledVector(dirV, -akb);
           akb *= Math.exp(-dtS * 7);
         }
+        this.keepClear(attacker);
 
         // defender: pre-impact reaction so the dodge / guard starts BEFORE the blow lands
         const first = spec.impacts[0];
@@ -364,6 +394,7 @@ export class CombatChoreography {
         } else {
           target.root.position.copy(target.home).addScaledVector(dirV, kb + slideDone);
         }
+        this.keepClear(target);
         kb *= Math.exp(-dtS * 5.5);
         if (killed) slideDone += (deathSlide - slideDone) * (1 - Math.exp(-dtS * 7));
 
@@ -380,6 +411,8 @@ export class CombatChoreography {
     attacker.root.position.copy(attacker.home);
     target.root.position.copy(target.home);
     if (killed) target.root.position.addScaledVector(dirV, deathSlide); // the body stays where it fell
+    this.keepClear(attacker);
+    this.keepClear(target);
     attacker.root.rotation.y = yaw;
   }
 

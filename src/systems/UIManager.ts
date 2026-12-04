@@ -32,6 +32,7 @@ import { CreatorPanel } from '../ui/CreatorPanel';
 import type { CreatorState, StageControl, StagePose } from '../ui/CreatorPanel';
 import { DialogueBox } from '../ui/DialogueBox';
 import { bossPortrait } from '../world/BossFx';
+import type { BossKind } from '../data/bossLines';
 import { monsterPortrait } from '../world/monster/portrait';
 import { MONSTER_BY_ISLAND } from '../data/monsters';
 import type { DialogueHooks, DialogueSpec } from '../ui/DialogueBox';
@@ -40,6 +41,18 @@ import { glyph } from '../ui/glyphs';
 import { beastIcon, gearIcon, iconImg, itemIcon, runeIcon, weaponIcon } from '../ui/icons/ItemIcons';
 import { LAIR_KEYS } from '../data/lairKeys';
 import { tooltip } from '../ui/Tooltip';
+
+/** everything the pause / settings panel can change (all of it is remembered between sessions) */
+export interface GameSettings {
+  /** sound effects, ambience and voices: 0..1 */
+  sound: number;
+  muted: boolean;
+  /** the score: 0..1 */
+  music: number;
+  musicOn: boolean;
+  shadows: boolean;
+  impact: boolean;
+}
 
 export interface UIManagerActions {
   /** the start screen's creator changed something: dress the live hero on the stage */
@@ -58,6 +71,10 @@ export interface UIManagerActions {
   onDefeatRespawn: () => void;
   onModalVisibilityChange: (open: boolean) => void;
   onSelectActiveCompanion: (index: number) => void;
+  /** the Beasts tab: this beast is ready to evolve (the game pays the shards and plays the film) */
+  onEvolveCompanion?: (index: number) => void;
+  /** a pat on the head for the beast that is out */
+  onPetCompanion?: () => void;
   onFastTravelTo: (x: number, z: number, name: string) => void;
   onTeleportToIsland: (islandIndex: number) => void;
   getIslandProgress: () => { currentIslandIndex: number; unlockedIslandIndex: number };
@@ -73,8 +90,17 @@ export interface UIManagerActions {
   onTouchSwapWeapon: () => void;
   onTouchPrimaryInteractOrAmbush: () => void;
   onToggleMute: () => boolean;
+  /** the score on / off (separate from the sound toggle) */
+  onToggleMusic: () => boolean;
+  getMusicEnabled: () => boolean;
+  /** the how-to-play primer (the dock's scroll) */
+  onOpenHelp?: () => void;
   onToggleImpactFrames: () => boolean;
   getImpactFramesEnabled: () => boolean;
+  /** the pause / settings panel: the world holds still while it is open */
+  onPauseChange?: (paused: boolean) => void;
+  getSettings: () => GameSettings;
+  onSettingsChanged: (patch: Partial<GameSettings>) => void;
   onUiSound?: (kind: 'tick' | 'tab' | 'select' | 'buy' | 'deny' | 'open' | 'close' | 'equip') => void;
   onBlip?: (voice: number) => void;
   onSpeak?: (role: string, text: string) => number;
@@ -90,6 +116,9 @@ export class UIManager {
   private combatRoot!: HTMLElement;
   private resultModal!: HTMLElement;
   private menuModal!: HTMLElement;
+  private pauseModal!: HTMLElement;
+  private paintPause: () => void = () => {};
+  private paintDockToggles: () => void = () => {};
   private overlay!: MenuOverlay;
   private dialogue!: DialogueBox;
   private promptKey = '';
@@ -106,6 +135,7 @@ export class UIManager {
   private hudGoldText!: HTMLElement;
   private hudWeaponText!: HTMLElement;
   private hudCompanionBox!: HTMLElement;
+  private hudPetsBtn!: HTMLElement;
   private hudCompassEl!: HTMLElement;
   private hudIslandPill!: HTMLElement;
   private hudClockPill!: HTMLElement;
@@ -167,6 +197,7 @@ export class UIManager {
       getIslandProgress: () => actions.getIslandProgress(),
       getKnownRunes: () => actions.getKnownRunes(),
       onSelectActiveCompanion: (i) => actions.onSelectActiveCompanion(i),
+      onEvolveCompanion: (i) => actions.onEvolveCompanion?.(i),
       onFastTravelTo: (x, z, n) => actions.onFastTravelTo(x, z, n),
       onTeleportToIsland: (i) => actions.onTeleportToIsland(i),
       onToggleMount: () => actions.onToggleMount(),
@@ -246,6 +277,7 @@ export class UIManager {
             <button id="touch-btn-mount" class="touch-action-btn teal-ring" type="button" aria-label="Ride">${glyph('horse', 26)}</button>
             <button id="touch-btn-warp" class="touch-action-btn warp-btn" type="button" aria-label="Realms">${glyph('planet', 26)}</button>
             <button id="touch-btn-swap" class="touch-action-btn" type="button" aria-label="Swap weapon">${glyph('swap', 26)}</button>
+            <button id="touch-btn-pet" class="touch-action-btn" type="button" aria-label="Pet">${glyph('heart', 26)}</button>
           </div>
         </div>
 
@@ -258,13 +290,17 @@ export class UIManager {
           <button id="btn-open-pets" class="dk" data-n="Beasts" data-k="B">${glyph('paw', 24)}</button>
           <button id="btn-open-realms" class="dk" data-n="Realms" data-k="P">${glyph('planet', 24)}</button>
           <button id="btn-open-waygates" class="dk" data-n="Waygates">${glyph('warp', 24)}</button>
+          <button id="btn-open-help" class="dk" data-n="How to play">${glyph('scroll', 24)}</button>
           <i class="sep"></i>
           <button id="btn-cycle-sky" class="dk" data-n="Weather" data-k="T">${glyph('sun', 24)}</button>
           <button id="btn-time-skip" class="dk" data-n="Skip time" data-k="Y">${glyph('clock', 24)}</button>
           <i class="sep"></i>
           <button id="btn-quick-save" class="dk" data-n="Save" data-k="F5">${glyph('save', 24)}</button>
           <button id="btn-impact-fx" class="dk tog" data-n="Impact frames">${glyph('flash', 24)}</button>
+          <button id="btn-toggle-music" class="dk tog" data-n="Music">${glyph('music', 24)}</button>
           <button id="btn-mute-audio" class="dk tog" data-n="Sound">${glyph('sound', 24)}</button>
+          <i class="sep"></i>
+          <button id="btn-pause" class="dk" data-n="Pause" data-k="Esc">${glyph('pause', 24)}</button>
           <button id="btn-open-gear" class="hidden" aria-hidden="true"></button>
         </div>
       </div>
@@ -304,6 +340,46 @@ export class UIManager {
 
       <!-- INVENTORY / COMPANIONS / STATS / BLACKSMITH / SHOP MODAL -->
       <div id="menu-modal" class="modal-backdrop hidden"></div>
+
+      <!-- PAUSE / SETTINGS -->
+      <div id="pause-modal" class="modal-backdrop hidden">
+        <div class="pz-box">
+          <div class="pz-head">
+            <span class="pz-title">${glyph('pause', 18)} Paused</span>
+            <button id="pz-close" class="ov-x" type="button" aria-label="Resume">${glyph('close', 16)}</button>
+          </div>
+          <div class="pz-body">
+            <div class="pz-row">
+              <span class="pz-lab">${glyph('sound', 16)} Sound</span>
+              <input id="pz-sound" class="pz-range" type="range" min="0" max="100" step="1" aria-label="Sound volume" />
+              <b id="pz-sound-val" class="pz-val">80</b>
+              <button id="pz-sound-on" class="pz-tog" type="button">On</button>
+            </div>
+            <div class="pz-row">
+              <span class="pz-lab">${glyph('music', 16)} Music</span>
+              <input id="pz-music" class="pz-range" type="range" min="0" max="100" step="1" aria-label="Music volume" />
+              <b id="pz-music-val" class="pz-val">50</b>
+              <button id="pz-music-on" class="pz-tog" type="button">On</button>
+            </div>
+            <div class="pz-row">
+              <span class="pz-lab">${glyph('sun', 16)} Shadows</span>
+              <button id="pz-shadows" class="pz-tog wide" type="button">On</button>
+            </div>
+            <div class="pz-row">
+              <span class="pz-lab">${glyph('flash', 16)} Impact frames</span>
+              <button id="pz-impact" class="pz-tog wide" type="button">On</button>
+            </div>
+          </div>
+          <div class="pz-foot">
+            <button id="pz-resume" class="pz-btn primary" type="button">${glyph('play', 14)} Resume</button>
+            <button id="pz-save" class="pz-btn" type="button">${glyph('save', 14)} Save</button>
+            <button id="pz-help" class="pz-btn" type="button">${glyph('scroll', 14)} How to play</button>
+          </div>
+          <div class="pz-keys">
+            <span><kbd>WASD</kbd> move</span><span><kbd>Q</kbd> dash</span><span><kbd>Space</kbd> jump</span><span><kbd>C</kbd> sneak</span><span><kbd>E</kbd> interact</span><span><kbd>I</kbd> pack</span><span><kbd>Esc</kbd> pause</span>
+          </div>
+        </div>
+      </div>
     `;
 
     this.startModal = this.root.querySelector('#start-modal')!;
@@ -312,6 +388,7 @@ export class UIManager {
     this.combatRoot = this.root.querySelector('#combat-ui')!;
     this.resultModal = this.root.querySelector('#result-modal')!;
     this.menuModal = this.root.querySelector('#menu-modal')!;
+    this.pauseModal = this.root.querySelector('#pause-modal')!;
 
     this.hudNameEl = this.root.querySelector('#hud-name')!;
     this.hudLvlEl = this.root.querySelector('#hud-lvl')!;
@@ -324,6 +401,7 @@ export class UIManager {
     this.hudGoldText = this.root.querySelector('#hud-gold-text')!;
     this.hudWeaponText = this.root.querySelector('#hud-weapon-text')!;
     this.hudCompanionBox = this.root.querySelector('#hud-companion-box')!;
+    this.hudPetsBtn = this.root.querySelector('#btn-open-pets')!;
     this.hudCompassEl = this.root.querySelector('#hud-compass')!;
     this.hudIslandPill = this.root.querySelector('#hud-island-pill')!;
     this.hudClockPill = this.root.querySelector('#hud-clock-pill')!;
@@ -348,6 +426,7 @@ export class UIManager {
 
     this.wireStartScreenEvents();
     this.wireExplorationButtons();
+    this.wirePausePanel();
     this.wireCombatKeyboardShortcuts();
   }
 
@@ -444,6 +523,9 @@ export class UIManager {
     this.root.querySelector('#btn-open-waygates')!.addEventListener('click', () => {
       this.openMenuModal('waygates');
     });
+    this.root.querySelector('#btn-open-help')!.addEventListener('click', () => {
+      if (!this.isModalOpen()) this.actions.onOpenHelp?.();
+    });
     this.root.querySelector('#btn-cycle-sky')!.addEventListener('click', () => {
       const label = this.actions.onCycleWeather();
       this.showToast(label, 1800);
@@ -456,19 +538,32 @@ export class UIManager {
       this.actions.onSaveRequested();
     });
     const fxBtn = this.root.querySelector('#btn-impact-fx') as HTMLButtonElement;
-    const paintFx = (on: boolean): void => {
-      fxBtn.classList.toggle('off', !on);
-    };
-    paintFx(this.actions.getImpactFramesEnabled());
-    fxBtn.addEventListener('click', () => {
-      const on = this.actions.onToggleImpactFrames();
-      paintFx(on);
-    });
+    const musicBtn = this.root.querySelector('#btn-toggle-music') as HTMLButtonElement;
     const muteBtn = this.root.querySelector('#btn-mute-audio') as HTMLButtonElement;
+    // the three dock toggles and the pause panel read and write the same settings
+    this.paintDockToggles = (): void => {
+      const st = this.actions.getSettings();
+      fxBtn.classList.toggle('off', !st.impact);
+      musicBtn.classList.toggle('off', !st.musicOn);
+      musicBtn.innerHTML = glyph(st.musicOn ? 'music' : 'music_off', 24);
+      muteBtn.classList.toggle('off', st.muted);
+      muteBtn.innerHTML = glyph(st.muted ? 'mute' : 'sound', 24);
+    };
+    this.paintDockToggles();
+    fxBtn.addEventListener('click', () => {
+      this.actions.onSettingsChanged({ impact: !this.actions.getSettings().impact });
+      this.paintDockToggles();
+    });
+    musicBtn.addEventListener('click', () => {
+      this.actions.onSettingsChanged({ musicOn: !this.actions.getSettings().musicOn });
+      this.paintDockToggles();
+    });
     muteBtn.addEventListener('click', () => {
-      const muted = this.actions.onToggleMute();
-      muteBtn.classList.toggle('off', muted);
-      muteBtn.innerHTML = glyph(muted ? 'mute' : 'sound', 24);
+      this.actions.onSettingsChanged({ muted: !this.actions.getSettings().muted });
+      this.paintDockToggles();
+    });
+    this.root.querySelector('#btn-pause')!.addEventListener('click', () => {
+      if (!this.isModalOpen()) this.openPauseModal();
     });
 
     // dock tooltips
@@ -592,6 +687,7 @@ export class UIManager {
     bindTap('#touch-btn-mount', () => this.actions.onToggleMount());
     bindTap('#touch-btn-warp', () => this.openMenuModal('realms'));
     bindTap('#touch-btn-swap', () => this.actions.onTouchSwapWeapon());
+    bindTap('#touch-btn-pet', () => this.actions.onPetCompanion?.());
     bindTap('#touch-btn-interact', () => this.actions.onTouchPrimaryInteractOrAmbush());
     bindTap('#touch-btn-stealth', (btn) => {
       const sneaking = this.actions.onTouchStealthToggle();
@@ -637,8 +733,80 @@ export class UIManager {
       this.dialogue?.isOpen() ||
       !this.startModal.classList.contains('hidden') ||
       !this.menuModal.classList.contains('hidden') ||
-      !this.resultModal.classList.contains('hidden')
+      !this.resultModal.classList.contains('hidden') ||
+      this.isPauseOpen()
     );
+  }
+
+  // ============ PAUSE / SETTINGS ============
+  private wirePausePanel(): void {
+    const q = <T extends HTMLElement>(sel: string): T => this.root.querySelector(sel) as T;
+    const sound = q<HTMLInputElement>('#pz-sound');
+    const music = q<HTMLInputElement>('#pz-music');
+    const tog = (el: HTMLElement, on: boolean): void => {
+      el.classList.toggle('off', !on);
+      el.textContent = on ? 'On' : 'Off';
+    };
+    this.paintPause = (): void => {
+      const st = this.actions.getSettings();
+      sound.value = String(Math.round(st.sound * 100));
+      q('#pz-sound-val').textContent = String(Math.round(st.sound * 100));
+      music.value = String(Math.round(st.music * 100));
+      q('#pz-music-val').textContent = String(Math.round(st.music * 100));
+      tog(q('#pz-sound-on'), !st.muted);
+      tog(q('#pz-music-on'), st.musicOn);
+      tog(q('#pz-shadows'), st.shadows);
+      tog(q('#pz-impact'), st.impact);
+      sound.classList.toggle('dim', st.muted);
+      music.classList.toggle('dim', !st.musicOn);
+    };
+    const change = (patch: Partial<GameSettings>): void => {
+      this.actions.onSettingsChanged(patch);
+      this.paintPause();
+      this.paintDockToggles();
+    };
+    sound.addEventListener('input', () => change({ sound: Number(sound.value) / 100 }));
+    music.addEventListener('input', () => change({ music: Number(music.value) / 100 }));
+    q('#pz-sound-on').addEventListener('click', () => change({ muted: !this.actions.getSettings().muted }));
+    q('#pz-music-on').addEventListener('click', () => change({ musicOn: !this.actions.getSettings().musicOn }));
+    q('#pz-shadows').addEventListener('click', () => change({ shadows: !this.actions.getSettings().shadows }));
+    q('#pz-impact').addEventListener('click', () => change({ impact: !this.actions.getSettings().impact }));
+    q('#pz-close').addEventListener('click', () => this.closePauseModal());
+    q('#pz-resume').addEventListener('click', () => this.closePauseModal());
+    q('#pz-save').addEventListener('click', () => {
+      this.actions.onSaveRequested();
+      this.showToast('Saved', 1600, 'save');
+    });
+    q('#pz-help').addEventListener('click', () => {
+      this.closePauseModal();
+      this.actions.onOpenHelp?.();
+    });
+    // a click on the dimmed backdrop (not on the card) resumes too
+    this.pauseModal.addEventListener('pointerdown', (e) => {
+      if (e.target === this.pauseModal) this.closePauseModal();
+    });
+  }
+
+  public openPauseModal(): void {
+    if (this.isPauseOpen() || this.isModalOpen()) return;
+    this.hideTooltipNow();
+    this.paintPause();
+    this.pauseModal.classList.remove('hidden');
+    this.actions.onUiSound?.('open');
+    this.actions.onModalVisibilityChange(true);
+    this.actions.onPauseChange?.(true);
+  }
+
+  public closePauseModal(): void {
+    if (!this.isPauseOpen()) return;
+    this.pauseModal.classList.add('hidden');
+    this.actions.onUiSound?.('close');
+    this.actions.onModalVisibilityChange(false);
+    this.actions.onPauseChange?.(false);
+  }
+
+  public isPauseOpen(): boolean {
+    return !this.pauseModal.classList.contains('hidden');
   }
 
   public showToast(msg: string, durationMs = 2600, icon = 'spark'): void {
@@ -902,20 +1070,28 @@ export class UIManager {
     const compDef = this.companions.activeDefinition;
     if (comp && compDef) {
       const cHpPct = Math.round((comp.hp / comp.maxHp) * 100);
-      const sig = `${comp.uid}|${compDef.id}`;
+      const stage = comp.stage ?? 0;
+      const sig = `${comp.uid}|${compDef.id}|${stage}`;
       if (this.hudCompanionBox.dataset.sig !== sig) {
         this.hudCompanionBox.dataset.sig = sig;
-        this.hudCompanionBox.innerHTML = `<div class="pet-pic" style="--rc:${RARITY_CONFIG[compDef.rarity]?.cssColor ?? '#2dd4bf'}">${iconImg(beastIcon(compDef), 'ic')}</div><div class="pet-bars"><div class="pet-hp"><i></i></div><span class="pet-lv">Lv ${comp.level}</span></div>`;
+        this.hudCompanionBox.innerHTML = `<div class="pet-pic" style="--rc:${RARITY_CONFIG[compDef.rarity]?.cssColor ?? '#2dd4bf'}">${iconImg(beastIcon(compDef), 'ic')}${
+          stage > 0 ? `<u class="pet-st">${'I'.repeat(stage)}</u>` : ''
+        }</div><div class="pet-bars"><div class="pet-hp"><i></i></div><div class="pet-xp"><i></i></div><span class="pet-lv">Lv ${comp.level}</span></div>`;
       }
       const hpEl = this.hudCompanionBox.querySelector('.pet-hp i') as HTMLElement | null;
       if (hpEl) hpEl.style.width = `${cHpPct}%`;
+      const xpEl = this.hudCompanionBox.querySelector('.pet-xp i') as HTMLElement | null;
+      if (xpEl) xpEl.style.width = `${Math.max(0, Math.min(100, Math.round((comp.xp / Math.max(1, comp.xpToNext)) * 100)))}%`;
       const lvEl = this.hudCompanionBox.querySelector('.pet-lv');
       if (lvEl && lvEl.textContent !== `Lv ${comp.level}`) lvEl.textContent = `Lv ${comp.level}`;
+      this.hudCompanionBox.classList.toggle('evo', this.companions.anyEvolutionReady(this.inventory.getCount('aether_shard')));
       this.hudCompanionBox.classList.remove('hidden');
     } else {
       this.hudCompanionBox.classList.add('hidden');
       this.hudCompanionBox.dataset.sig = '';
     }
+    // the Beasts button twinkles while one of them is ready to evolve
+    this.hudPetsBtn.classList.toggle('rdy', this.companions.anyEvolutionReady(this.inventory.getCount('aether_shard')));
 
     // compass tape: current heading, nearest bastion distance
     const deg = (((THREE.MathUtils.radToDeg(-cameraYaw) % 360) + 360) % 360);
@@ -1150,7 +1326,7 @@ export class UIManager {
   private bossLineHide = 0;
 
   /** a Sovereign speaks mid-fight: portrait + typed line */
-  public showBossLine(kind: 'phase2' | 'defeat' | 'taunt' | 'hurt' | 'intro', text: string, island: number, name: string): void {
+  public showBossLine(kind: BossKind, text: string, island: number, name: string): void {
     if (!text) return;
     let el = this.root.querySelector('#boss-line') as HTMLElement | null;
     if (!el) {
@@ -1511,6 +1687,12 @@ export class UIManager {
       const odReady = state.playerOverdrive >= 100;
       const healCount = this.inventory.getCombatItems().reduce((n, x) => n + x.entry.quantity, 0);
       const wTip = `<div class="tn">${w.name}</div><div class="tt">${w.subType}</div><div class="tg"><div class="tr">${glyph('target', 15)}<b>${w.accuracy}%</b></div></div>`;
+      // the Beast tile is the beast itself: its portrait, its form, its bond
+      const petDef = this.companions.activeDefinition;
+      const pet = this.companions.activeCompanion;
+      const petImg = petDef && pet ? iconImg(beastIcon(petDef), 'ic') : null;
+      const petStage = pet?.stage ?? 0;
+      const petTip = petDef && pet ? `<div class="tn">${pet.nickname}<span class="plus">Lv.${pet.level}</span></div><div class="tt">${petDef.name}${petStage > 0 ? ` · ${'I'.repeat(petStage)}` : ''}</div><div class="tx plain">${petDef.signatureSkill.name}</div>` : '';
 
       this.commandDeckEl.innerHTML = `
         ${odReady || state.canQuickSwapStrike ? `<div class="deck-special">
@@ -1520,7 +1702,7 @@ export class UIManager {
         <div class="deck-grid">
           ${this.deckTile({ id: 'cmd-attack', icon: w.category === 'firearm' ? 'target' : 'sword', img: iconImg(weaponIcon(w), 'ic'), label: 'Attack', key: '1', cls: 'atk', tip: wTip })}
           ${this.deckTile({ id: 'cmd-skill', icon: 'flash', label: 'Arts', key: '2', cls: 'art' })}
-          ${this.deckTile({ id: 'cmd-companion', icon: 'paw', label: 'Beast', key: '3', cls: 'pet', disabled: !hasCompanion })}
+          ${this.deckTile({ id: 'cmd-companion', img: petImg ?? undefined, icon: petImg ? undefined : 'paw', label: 'Beast', key: '3', cls: 'pet', disabled: !hasCompanion, tip: petTip })}
           ${this.deckTile({ id: 'cmd-item', img: iconImg(itemIcon('health_potion'), 'ic'), label: 'Items', key: '4', chips: healCount > 0 ? String(healCount) : '' })}
           ${this.deckTile({ id: 'cmd-capture', img: iconImg(itemIcon('capture_snare'), 'ic'), label: 'Capture', key: '5', cls: state.isWildBeast ? 'cap' : '', disabled: !(state.isWildBeast && totalOrbs > 0), chips: state.isWildBeast ? String(totalOrbs) : '' })}
           ${this.deckTile({ id: 'cmd-escape', icon: 'bolt', label: 'Flee', key: '6', disabled: state.isBoss && !state.isMonster })}
@@ -1595,11 +1777,18 @@ export class UIManager {
 
     if (this.currentSubmenu === 'companion' && state.companionInfo) {
       const ci = state.companionInfo;
+      const petDef = this.companions.activeDefinition;
+      const pet = this.companions.activeCompanion;
+      const petStage = pet?.stage ?? 0;
+      const head = petDef && pet
+        ? `<div class="pet-head"><div class="pet-pic" style="--rc:${RARITY_CONFIG[petDef.rarity]?.cssColor ?? '#2dd4bf'}">${iconImg(beastIcon(petDef), 'ic')}</div><div class="pet-head-t"><b>${pet.nickname}</b><span>${petDef.name}${petStage > 0 ? ` · ${'I'.repeat(petStage)}` : ''} · ${glyph('heart', 11)} ${pet.bond}%</span></div></div>`
+        : '';
+      const sigMult = petDef ? Math.round(petDef.signatureSkill.powerMultiplier * 100) : 0;
       this.commandDeckEl.innerHTML = `
-        <div class="deck-head">${back()}</div>
+        <div class="deck-head">${back()}${head}</div>
         <div class="deck-grid skills">
-          ${this.deckTile({ icon: 'paw', label: 'Strike', key: '1', cls: 'comp-move pet', data: { move: 'strike' } })}
-          ${this.deckTile({ icon: 'flash', label: ci.signatureName, key: '2', cls: 'comp-move cap', data: { move: 'signature' }, disabled: ci.signatureCooldown > 0, cd: ci.signatureCooldown, tip: `<div class="tn">${ci.signatureName}</div><div class="tx plain">${ci.signatureDesc.split(/[.!](?:\s|$)/)[0]}</div>` })}
+          ${this.deckTile({ icon: 'paw', label: 'Strike', key: '1', cls: 'comp-move pet', data: { move: 'strike' }, chips: '<span>×110</span>', tip: `<div class="tn">Coordinated Fang Strike</div><div class="tx plain">${pet?.nickname ?? 'Your beast'} lunges on your command (1.1x beast damage).</div>` })}
+          ${this.deckTile({ icon: 'flash', label: ci.signatureName, key: '2', cls: 'comp-move cap', data: { move: 'signature' }, disabled: ci.signatureCooldown > 0, cd: ci.signatureCooldown, chips: `<span>×${sigMult}</span>`, tip: `<div class="tn">${ci.signatureName}</div><div class="tx plain">${ci.signatureDesc.split(/[.!](?:\s|$)/)[0]}</div>` })}
           ${ci.comboName ? this.deckTile({ icon: 'combo', label: 'Combo', key: '3', cls: 'comp-move combo', style: this.comboStyle(ci.comboColor), data: { move: 'combo' }, disabled: ci.comboCooldown > 0, cd: ci.comboCooldown, tip: `<div class=\"tn\">${ci.comboName}</div><div class=\"tx plain\">${ci.comboDesc}</div>` }) : ''}
         </div>`;
       wireBack();

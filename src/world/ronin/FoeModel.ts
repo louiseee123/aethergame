@@ -168,8 +168,8 @@ export class FoeModel implements HumanoidSkin {
 
   // ------------------------------------------------------------------------------------------------------------
   private std(color: number | THREE.Color, rough = 0.78, metal = 0.05, side: THREE.Side = THREE.FrontSide, flash = true): THREE.MeshStandardMaterial {
-    // townsfolk are faceted like the hero (flat-shaded low-poly), enemies stay smooth
-    const m = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, side, flatShading: !!this.style.civ });
+    // every character is smooth-shaded now (heroes, townsfolk and enemies alike)
+    const m = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, side });
     if (flash) this.flashMats.push(m);
     return m;
   }

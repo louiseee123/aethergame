@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { CharacterRig } from '../CharacterRig';
 import type { Persona } from '../ronin/Humanoid';
 import { RN } from '../ronin/RoninModel';
-import { hornGeometry } from '../monster/MonsterKit';
+import { hornGeometry, rbox } from '../monster/MonsterKit';
 import { ChunkySkin, G, coneAt, frustum, grp, mergeGeos, mesh, plate, ragged, strips } from './ChunkySkin';
 
 interface SkelPal {
@@ -88,14 +88,14 @@ export class SkeletonBoss extends ChunkySkin {
     mesh(head, G.cone(3), m.black, [0, -0.04, 0.245], [0.032, 0.058, 0.02], [Math.PI, 0, 0]);
     // teeth + jaw
     const teeth: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < 6; i++) teeth.push(new THREE.BoxGeometry(0.024, 0.05, 0.022).translate(-0.065 + i * 0.026, -0.1, 0.245));
+    for (let i = 0; i < 6; i++) teeth.push(rbox(0.024, 0.05, 0.022).clone().translate(-0.065 + i * 0.026, -0.1, 0.245));
     mesh(head, mergeGeos(teeth), m.bone, [0, 0, 0]);
     this.jaw.position.set(0, -0.1, 0.02);
     this.jaw.rotation.x = 0.1;
     head.add(this.jaw);
     mesh(this.jaw, frustum(0.15, 0.1, 0.17), m.bone, [0, -0.04, 0.0], [1, 0.45, 1], [0, 0, 0], true);
     const lt: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < 5; i++) lt.push(new THREE.BoxGeometry(0.024, 0.046, 0.022).translate(-0.052 + i * 0.026, 0.012, 0.178));
+    for (let i = 0; i < 5; i++) lt.push(rbox(0.024, 0.046, 0.022).clone().translate(-0.052 + i * 0.026, 0.012, 0.178));
     mesh(this.jaw, mergeGeos(lt), m.bone, [0, 0, 0]);
     // the horns: big bull horns with a leather band at the base
     hornPair(head, hornGeometry(0.62, 0.062, 1.55, 6, 7), m.horn, [0.12, 0.1, -0.02], 0.2);

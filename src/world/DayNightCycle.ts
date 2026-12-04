@@ -182,6 +182,10 @@ export class DayNightCycle {
   /** real seconds for one full game day */
   public dayLengthSec = 600;
   public paused = false;
+  /** a film has taken the stage: the sky dome and the haze step aside for a dark backdrop (the world's own light stays) */
+  public stageDark = false;
+  public readonly stageColor = new THREE.Color(0x070a14);
+  public stageDensity = 0.045;
   public onPhaseChange: ((phase: DayPhase, night: boolean) => void) | null = null;
 
   /** 0 = full day, 1 = deep night (smoothed, read by HUD / audio / AI) */
@@ -221,6 +225,8 @@ export class DayNightCycle {
   private readonly cTmp = new THREE.Color();
   private readonly sunDir = new THREE.Vector3(0.7, 0.8, 0.55).normalize();
   private readonly moonDir = new THREE.Vector3(-0.7, -0.8, 0.35).normalize();
+  private readonly vRight = new THREE.Vector3();
+  private readonly vUp = new THREE.Vector3();
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -269,10 +275,44 @@ export class DayNightCycle {
       this.pool.push({ light: l, src: -1, k: 0 });
     }
 
-    // shadow frustum for a sun that now travels the whole sky
+    // shadow frustum for a sun that now travels the whole sky: a box that rides with the hero (see placeShadowBox)
     this.sun.shadow.camera.near = 8;
     this.sun.shadow.camera.far = 330;
+    this.sun.shadow.bias = -0.00025;
+    this.sun.shadow.normalBias = 0.035;
     this.sun.shadow.camera.updateProjectionMatrix();
+  }
+
+  /** half-size (metres) of the square of ground the shadow map covers around the hero */
+  private static readonly SHADOW_HALF = 64;
+
+  /**
+   * Centre the shadow box on `focus`, snapped to whole shadow-map texels in the light's own frame: the shadows of
+   * everything near the hero stay sharp and their edges do not crawl as the hero walks.
+   */
+  private placeShadowBox(focus: THREE.Vector3, dir: THREE.Vector3): void {
+    const sc = this.sun.shadow.camera;
+    const half = DayNightCycle.SHADOW_HALF;
+    if (sc.right !== half) {
+      sc.left = -half;
+      sc.right = half;
+      sc.top = half;
+      sc.bottom = -half;
+      sc.updateProjectionMatrix();
+    }
+    const texel = (half * 2) / this.sun.shadow.mapSize.x;
+    // light frame: right / up span the shadow map, dir points at the light
+    const right = this.vRight.set(0, 1, 0).cross(dir);
+    if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
+    right.normalize();
+    const up = this.vUp.copy(dir).cross(right).normalize();
+    const a = Math.round(focus.dot(right) / texel) * texel;
+    const b = Math.round(focus.dot(up) / texel) * texel;
+    const c = focus.dot(dir);
+    const t = this.sun.target.position;
+    t.set(0, 0, 0).addScaledVector(right, a).addScaledVector(up, b).addScaledVector(dir, c);
+    this.sun.position.copy(t).addScaledVector(dir, 140);
+    this.sun.target.updateMatrixWorld();
   }
 
   /** Noon look of the realm the player is on. */
@@ -425,34 +465,45 @@ export class DayNightCycle {
     // ---- key light -----------------------------------------------------------------------------------
     const sunWarm = this.cSunWarm.set(0xff8a3d).lerp(this.cTmp.set(this.pal.sunColor), sstep(0.03, 0.5, e));
     const sunCol = this.cSunCol.copy(sunWarm);
-    const sunI = this.pal.sunIntensity * sstep(-0.03, 0.34, e) * m.sunMul;
-    const moonI = 0.5 * sstep(0.02, -0.22, e) * (0.75 + 0.25 * Math.min(2, m.stars));
+    // The key light carries a little more of the picture and the fill a little less than a flat "everything is
+    // ambient" noon, so the soft shadows under the hero, the trees and the houses actually read.
+    const sunI = this.pal.sunIntensity * 1.2 * sstep(-0.03, 0.34, e) * m.sunMul;
+    const moonI = 0.6 * sstep(0.02, -0.22, e) * (0.75 + 0.25 * Math.min(2, m.stars));
     const useSun = e >= 0;
     const dir = useSun ? this.sunDir : this.moonDir;
-    this.sun.position.copy(dir).multiplyScalar(140);
-    this.sun.target.position.set(0, 0, 0);
-    this.sun.target.updateMatrixWorld();
+    this.placeShadowBox(playerPos ?? this.camera.position, dir);
     this.sun.color.copy(useSun ? sunCol : this.cMoon);
     this.sun.intensity = useSun ? sunI : moonI;
+    // the world's water mirrors this sky
+    this.world?.setSky(zenith, horizon, dir, useSun ? sunCol : this.cMoon, useSun ? sunI : moonI);
 
     // ---- ambient -------------------------------------------------------------------------------------
-    const dayHemi = Math.max(0.45, Math.min(0.95, this.pal.sunIntensity * 0.65));
+    const dayHemi = Math.max(0.4, Math.min(0.8, this.pal.sunIntensity * 0.5));
     const hemiI = (0.27 + (dayHemi - 0.27) * dayK + 0.07 * twi) * m.hemiMul;
     this.hemi.intensity = hemiI;
     this.hemi.color.set(0x2e4378).lerp(this.cTmp.set(0xeef6ff), dayK).lerp(this.cTmp.set(0xd9b4c4), twi * 0.45);
     this.hemi.groundColor.set(0x0c1020).lerp(this.cTmp.set(0x55493a), dayK);
-    this.scene.environmentIntensity = 0.16 + (0.62 - 0.16) * dayK + 0.06 * twi;
+    this.scene.environmentIntensity = 0.16 + (0.5 - 0.16) * dayK + 0.06 * twi;
     this.renderer.toneMappingExposure = 1.2 + (1.08 - 1.2) * dayK;
     this.bloom.strength = 0.28 + 0.17 * this.night;
     this.bloom.threshold = 0.84 - 0.1 * this.night;
 
     // ---- fog / background ------------------------------------------------------------------------------
     const fog = this.scene.fog as THREE.FogExp2 | null;
-    if (fog) {
-      fog.color.copy(horizon);
-      fog.density = this.pal.fogDensity * m.fogMul * (1 + 0.28 * twi + 0.3 * this.night);
+    if (this.stageDark) {
+      if (fog) {
+        fog.color.copy(this.stageColor);
+        fog.density = this.stageDensity;
+      }
+      if (this.scene.background instanceof THREE.Color) this.scene.background.copy(this.stageColor);
+    } else {
+      if (fog) {
+        fog.color.copy(horizon);
+        fog.density = this.pal.fogDensity * m.fogMul * (1 + 0.28 * twi + 0.3 * this.night);
+      }
+      if (this.scene.background instanceof THREE.Color) this.scene.background.copy(horizon);
     }
-    if (this.scene.background instanceof THREE.Color) this.scene.background.copy(horizon);
+    this.dome.visible = !this.stageDark;
 
     // ---- sky dome ---------------------------------------------------------------------------------------
     const u = this.domeMat.uniforms;

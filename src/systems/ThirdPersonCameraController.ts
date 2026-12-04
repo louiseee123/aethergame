@@ -43,7 +43,12 @@ export class ThirdPersonCameraController {
   private cine: { fn: CineFn; progress: () => number } | null = null;
   private cinePose: CinePose = { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 58, roll: 0, shake: 0 };
   private cineFovBlend = 0;
+  private fovKick = 0;
   private modeBeforeCine: CameraMode = 'combat_default';
+
+  // arrival shot: starts wide and high behind the hero, then eases into the normal follow framing
+  private introT: number = 1;
+  private introDur: number = 1;
 
   private shakeIntensity: number = 0;
   private shakeTimer: number = 0;
@@ -175,6 +180,61 @@ export class ThirdPersonCameraController {
     this.actionZoomBlend = 0;
     this.combatUserYawNudge = 0;
     this.combatUserPitchNudge = 0;
+  }
+
+  /**
+   * Cut the camera to the exploration framing right behind a hero who faces `facingYaw`, wide and high, and ease it
+   * in over `duration` seconds (the arrival shot). No swoop from wherever the camera was before.
+   */
+  public beginArrivalShot(playerPos: THREE.Vector3, facingYaw: number, duration = 2.8): void {
+    this.setExplorationMode();
+    this.yaw = facingYaw + Math.PI;
+    this.pitch = 0.28;
+    this.introT = 0;
+    this.introDur = Math.max(0.1, duration);
+    this.explorationPose(playerPos, this.currentPos, this.currentLookAt);
+    this.camera.position.copy(this.currentPos);
+    this.camera.lookAt(this.currentLookAt);
+  }
+
+  /** Where the exploration camera wants to be for a player position (obstacles and ground clamp included). */
+  private explorationPose(playerPos: THREE.Vector3, desiredPos: THREE.Vector3, desiredLook: THREE.Vector3): void {
+    const u = this.introT >= 1 ? 1 : this.introT / this.introDur;
+    const wide = 1 - u * u * (3 - 2 * u); // 1 at the start of the arrival shot, 0 once it has settled
+    const distance = this.distance + 3.0 * wide;
+    const pitch = Math.min(0.9, this.pitch + 0.22 * wide);
+
+    const shoulderAnchor = new THREE.Vector3(
+      playerPos.x + Math.cos(this.yaw) * 0.45,
+      playerPos.y + 1.68,
+      playerPos.z - Math.sin(this.yaw) * 0.45
+    );
+
+    const horizDist = Math.cos(pitch) * distance;
+    const vertDist = Math.sin(pitch) * distance;
+
+    desiredPos.set(
+      shoulderAnchor.x + Math.sin(this.yaw) * horizDist,
+      shoulderAnchor.y + vertDist,
+      shoulderAnchor.z + Math.cos(this.yaw) * horizDist
+    );
+
+    const dirFromShoulder = new THREE.Vector3().subVectors(desiredPos, shoulderAnchor);
+    const maxLen = dirFromShoulder.length();
+    if (maxLen > 0.1) {
+      this.raycaster.set(shoulderAnchor, dirFromShoulder.clone().normalize());
+      this.raycaster.far = maxLen;
+      const hits = this.raycaster.intersectObjects(this.world.occluderMeshes, false);
+      if (hits.length > 0 && hits[0].distance < maxLen) {
+        const safeDist = Math.max(1.4, hits[0].distance - 0.35);
+        desiredPos.copy(shoulderAnchor).addScaledVector(dirFromShoulder.normalize(), safeDist);
+      }
+    }
+
+    const minGroundY = this.world.getTerrainHeight(desiredPos.x, desiredPos.z) + 0.75;
+    if (desiredPos.y < minGroundY) desiredPos.y = minGroundY;
+
+    desiredLook.set(playerPos.x, playerPos.y + 1.48, playerPos.z);
   }
 
   /** size of the duel opponent (metres): the combat camera backs off and aims higher for colossal foes */
@@ -401,6 +461,11 @@ export class ThirdPersonCameraController {
     return hit.length ? hit[0].distance : Infinity;
   }
 
+  /** terrain height under a point (scripted shots keep their lens off the ground) */
+  public groundAt(x: number, z: number): number {
+    return this.world.getTerrainHeight(x, z);
+  }
+
   /** Hands the camera to a scripted shot list until endCinematic(). */
   public startCinematic(fn: CineFn, progress: () => number): void {
     if (this.mode !== 'cinematic') this.modeBeforeCine = this.mode;
@@ -441,6 +506,11 @@ export class ThirdPersonCameraController {
     this.shakeTimer = duration;
   }
 
+  /** Widen the lens for a moment (dash, leap): it eases back to the normal field of view by itself. */
+  public kickFov(amount: number): void {
+    this.fovKick = Math.max(this.fovKick, amount);
+  }
+
   public update(dt: number, playerPos: THREE.Vector3, _playerFacingYaw: number): void {
     if (this.cine) {
       const P = this.cinePose;
@@ -467,13 +537,17 @@ export class ThirdPersonCameraController {
       this.currentLookAt.copy(P.look);
       return;
     }
-    if (this.cineFovBlend > 0) {
-      // lens eases back to the normal field of view after a cinematic
-      const base = this.baseFov();
-      this.camera.fov += (base - this.camera.fov) * Math.min(1, dt * 7);
+    if (this.cineFovBlend > 0 || this.fovKick > 0) {
+      // lens eases back to the normal field of view after a cinematic, and after a dash kick
+      if (this.fovKick > 0) {
+        this.fovKick *= Math.exp(-dt * 6.5);
+        if (this.fovKick < 0.05) this.fovKick = 0;
+      }
+      const base = this.baseFov() + this.fovKick;
+      this.camera.fov += (base - this.camera.fov) * Math.min(1, dt * (this.fovKick > 0 ? 16 : 7));
       if (Math.abs(base - this.camera.fov) < 0.05) {
         this.camera.fov = base;
-        this.cineFovBlend = 0;
+        if (this.fovKick === 0) this.cineFovBlend = 0;
       }
       this.camera.updateProjectionMatrix();
     }
@@ -481,37 +555,8 @@ export class ThirdPersonCameraController {
     const desiredLook = new THREE.Vector3();
 
     if (this.mode === 'exploration') {
-      const shoulderAnchor = new THREE.Vector3(
-        playerPos.x + Math.cos(this.yaw) * 0.45,
-        playerPos.y + 1.68,
-        playerPos.z - Math.sin(this.yaw) * 0.45
-      );
-
-      const horizDist = Math.cos(this.pitch) * this.distance;
-      const vertDist = Math.sin(this.pitch) * this.distance;
-
-      desiredPos.set(
-        shoulderAnchor.x + Math.sin(this.yaw) * horizDist,
-        shoulderAnchor.y + vertDist,
-        shoulderAnchor.z + Math.cos(this.yaw) * horizDist
-      );
-
-      const dirFromShoulder = new THREE.Vector3().subVectors(desiredPos, shoulderAnchor);
-      const maxLen = dirFromShoulder.length();
-      if (maxLen > 0.1) {
-        this.raycaster.set(shoulderAnchor, dirFromShoulder.clone().normalize());
-        this.raycaster.far = maxLen;
-        const hits = this.raycaster.intersectObjects(this.world.occluderMeshes, false);
-        if (hits.length > 0 && hits[0].distance < maxLen) {
-          const safeDist = Math.max(1.4, hits[0].distance - 0.35);
-          desiredPos.copy(shoulderAnchor).addScaledVector(dirFromShoulder.normalize(), safeDist);
-        }
-      }
-
-      const minGroundY = this.world.getTerrainHeight(desiredPos.x, desiredPos.z) + 0.75;
-      if (desiredPos.y < minGroundY) desiredPos.y = minGroundY;
-
-      desiredLook.set(playerPos.x, playerPos.y + 1.48, playerPos.z);
+      if (this.introT < 1) this.introT = Math.min(1, this.introT + dt / this.introDur);
+      this.explorationPose(playerPos, desiredPos, desiredLook);
 
       this.currentPos.lerp(desiredPos, Math.min(1, dt * 12));
       this.currentLookAt.lerp(desiredLook, Math.min(1, dt * 15));
