@@ -4,6 +4,7 @@ import { ENCHANTMENTS_DB } from '../data/enchantments';
 import { RuneAura, runeHasAura } from './RuneFx';
 import { RARITY_CONFIG } from '../data/weapons';
 import { buildKatana } from './ronin/RoninModel';
+import { measureBlade } from './ronin/BladeCollision';
 import { CLASS_SCALE, createHeroSkin } from './chunky/ClassHero';
 import { DEFAULT_LOOK, HEIGHT_SCALE, sanitizeLook } from '../data/heroLook';
 import type { HeroLook } from '../data/heroLook';
@@ -1152,6 +1153,9 @@ export class CharacterRig {
       group.add(this.muzzlePoint);
     }
 
+    // how far the weapon reaches from the grip (the blade guard keeps it out of the body, the ground and walls)
+    const bladeExtent = measureBlade(group);
+
     // Orbiting Elemental Enchantment Motes AND High-Rarity Weapon Halos (Epic / Masterwork / Legendary / Mythic)!
     const rarInfo = RARITY_CONFIG[weapon.rarity];
     const hasHighRarity =
@@ -1205,7 +1209,7 @@ export class CharacterRig {
     // (the staff's grip sits 0.55 m up the shaft, the bow is a round shape: the aura follows the business end)
     const auraLen = weapon.subType === 'Staff' ? len - 0.5 : weapon.subType === 'Bow' ? len * 0.7 : weapon.subType === 'Spear' ? len + 0.2 : len;
     if (enchant && weapon.enchantmentId && !own) this.runeAura = new RuneAura(weapon.enchantmentId, group, auraLen, enchant.glowColor);
-    if (this.roninAnim) this.roninAnim.setWeapon(weapon);
+    if (this.roninAnim) this.roninAnim.setWeapon(weapon, bladeExtent);
     const bigArm = weapon.subType === 'Heavy Blade' || weapon.subType === 'Aether Scythe' || weapon.subType === 'Halberd' || weapon.subType === 'Twinblade';
     this.skin?.setScabbardVisible(weapon.category === 'melee' && !bigArm);
   }

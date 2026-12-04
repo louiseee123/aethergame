@@ -427,6 +427,61 @@ export class CombatVFX {
     this.effects.push({ mesh: ghost, life: 0.28, maxLife: 0.28, scaleGrow: -0.4 });
   }
 
+  /** Launch of an Aether-step: a ring kicked out of the ground where the hero stood + wind streaks thrown forward. */
+  public spawnDashBurst(pos: THREE.Vector3, yaw: number, colorHex = 0x38bdf8): void {
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.3, 0.46, 32),
+      new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.copy(pos).add(new THREE.Vector3(0, 0.07, 0));
+    this.group.add(ring);
+    this.effects.push({ mesh: ring, life: 0.34, maxLife: 0.34, scaleGrow: 6.5 });
+    for (let i = 0; i < 7; i++) {
+      const len = 1.0 + Math.random() * 1.5;
+      const streak = new THREE.Mesh(
+        new THREE.BoxGeometry(0.035, 0.035, len),
+        new THREE.MeshBasicMaterial({ color: i % 2 ? 0xffffff : colorHex, transparent: true, opacity: 0.8, depthWrite: false })
+      );
+      const side = (Math.random() - 0.5) * 1.2;
+      const fwd = 0.2 + Math.random() * 0.7;
+      streak.position.set(pos.x + fz * side + fx * fwd, pos.y + 0.2 + Math.random() * 1.25, pos.z - fx * side + fz * fwd);
+      streak.rotation.y = yaw;
+      this.group.add(streak);
+      this.effects.push({ mesh: streak, life: 0.2 + Math.random() * 0.08, maxLife: 0.28, velocity: new THREE.Vector3(fx * 10, 0, fz * 10) });
+    }
+    this.spawnFootstepDust(pos, true);
+  }
+
+  /** One slice of an Aether-step in flight: the low, forward-leaning afterimage left where the hero just was. */
+  public spawnDashStreak(pos: THREE.Vector3, yaw: number, colorHex = 0x38bdf8): void {
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const ghost = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.2, 0.95, 3, 8),
+      new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.42, depthWrite: false })
+    );
+    // leaning into the dash the way the body does (pitch first, then yaw)
+    ghost.rotation.set(1.0, yaw, 0, 'YXZ');
+    ghost.position.set(pos.x + fx * 0.15, pos.y + 0.74, pos.z + fz * 0.15);
+    this.group.add(ghost);
+    this.effects.push({ mesh: ghost, life: 0.24, maxLife: 0.24, scaleGrow: -0.5 });
+    for (let i = 0; i < 2; i++) {
+      const len = 1.3 + Math.random() * 1.1;
+      const line = new THREE.Mesh(
+        new THREE.BoxGeometry(0.03, 0.03, len),
+        new THREE.MeshBasicMaterial({ color: i ? 0xffffff : colorHex, transparent: true, opacity: 0.7, depthWrite: false })
+      );
+      const side = (Math.random() - 0.5) * 0.9;
+      line.position.set(pos.x + fz * side - fx * 0.5, pos.y + 0.3 + Math.random() * 1.0, pos.z - fx * side - fz * 0.5);
+      line.rotation.y = yaw;
+      this.group.add(line);
+      this.effects.push({ mesh: line, life: 0.16, maxLife: 0.16 });
+    }
+  }
+
   public spawnOverdriveBurst(pos: THREE.Vector3, primaryColor = 0x38bdf8): void {
     // Twin shockwave rings + vertical Aether pillar + 26 golden/cyan sparks!
     for (let r = 0; r < 2; r++) {

@@ -43,6 +43,7 @@ export class ThirdPersonCameraController {
   private cine: { fn: CineFn; progress: () => number } | null = null;
   private cinePose: CinePose = { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 58, roll: 0, shake: 0 };
   private cineFovBlend = 0;
+  private fovKick = 0;
   private modeBeforeCine: CameraMode = 'combat_default';
 
   // arrival shot: starts wide and high behind the hero, then eases into the normal follow framing
@@ -505,6 +506,11 @@ export class ThirdPersonCameraController {
     this.shakeTimer = duration;
   }
 
+  /** Widen the lens for a moment (dash, leap): it eases back to the normal field of view by itself. */
+  public kickFov(amount: number): void {
+    this.fovKick = Math.max(this.fovKick, amount);
+  }
+
   public update(dt: number, playerPos: THREE.Vector3, _playerFacingYaw: number): void {
     if (this.cine) {
       const P = this.cinePose;
@@ -531,13 +537,17 @@ export class ThirdPersonCameraController {
       this.currentLookAt.copy(P.look);
       return;
     }
-    if (this.cineFovBlend > 0) {
-      // lens eases back to the normal field of view after a cinematic
-      const base = this.baseFov();
-      this.camera.fov += (base - this.camera.fov) * Math.min(1, dt * 7);
+    if (this.cineFovBlend > 0 || this.fovKick > 0) {
+      // lens eases back to the normal field of view after a cinematic, and after a dash kick
+      if (this.fovKick > 0) {
+        this.fovKick *= Math.exp(-dt * 6.5);
+        if (this.fovKick < 0.05) this.fovKick = 0;
+      }
+      const base = this.baseFov() + this.fovKick;
+      this.camera.fov += (base - this.camera.fov) * Math.min(1, dt * (this.fovKick > 0 ? 16 : 7));
       if (Math.abs(base - this.camera.fov) < 0.05) {
         this.camera.fov = base;
-        this.cineFovBlend = 0;
+        if (this.fovKick === 0) this.cineFovBlend = 0;
       }
       this.camera.updateProjectionMatrix();
     }

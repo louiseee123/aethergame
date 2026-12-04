@@ -34,6 +34,7 @@ import { EquipmentManager } from './systems/EquipmentManager';
 import { ExperienceManager } from './systems/ExperienceManager';
 import { InventoryManager } from './systems/InventoryManager';
 import { ARRIVAL_POINT, PlayerController } from './systems/PlayerController';
+import { setBladeWorld } from './world/ronin/BladeCollision';
 import { SaveSystem } from './systems/SaveSystem';
 import { ThirdPersonCameraController } from './systems/ThirdPersonCameraController';
 import { UIManager } from './systems/UIManager';
@@ -222,6 +223,7 @@ export class Game {
 
     this.world = new WorldEnvironment(this.scene);
     this.world.isLairOpen = (i) => this.isLairOpen(i);
+    this.pointBladeGuardAtWorld();
     this.vfx = new CombatVFX(this.scene);
     this.player = new PlayerController(this.scene, this.world, this.sound, this.vfx);
     this.player.setControlsEnabled(false);
@@ -236,6 +238,13 @@ export class Game {
       if (this.primerAfterArrival) {
         this.primerAfterArrival = false;
         window.setTimeout(() => this.openTutorial(), 900);
+      }
+    };
+    // Aether-step: the lens punches wider for the burst and the ground takes a light jolt
+    this.player.onDodge = (phase) => {
+      if (phase === 'start') {
+        this.cameraCtrl.kickFov(10);
+        this.cameraCtrl.triggerShake(0.1, 0.16);
       }
     };
     this.unseal = new UnsealCinematic(this.cameraCtrl, this.sound);
@@ -329,7 +338,6 @@ export class Game {
         const sw = this.weapons.weapons.findIndex((w) => w.id === profile.startWeapon);
         if (sw >= 0) this.weapons.equipByIndex(sw);
         this.voices?.setHeroRate(VOICE_RATE[this.stats.look.voice] ?? 1);
-        this.grantArmory(5600);
 
         this.gameStarted = true;
         this.player.setControlsEnabled(true); // input is ignored until the skyfall lands
@@ -352,7 +360,6 @@ export class Game {
         this.player.setControlsEnabled(true);
         this.sound.startAmbientWind();
         this.ui.showToast('Loaded', 1800, 'save');
-        this.grantArmory(3600);
       },
       onSaveRequested: () => this.saveGameToStorage(),
       onCombatActionSelected: (action) => {
@@ -369,6 +376,8 @@ export class Game {
           // the monster just fell for the first time. The hero stays where he is: the hoard chest (beam + compass) is the
           // next step, and the way on is offered once it is open (offerAscent)
           this.pendingBossAscension = false;
+          // the class's reference-art weapon is earned here, not handed out at the start
+          this.grantArmory(2600);
           if (this.currentIslandIndex + 1 >= ISLANDS_DB.length) {
             this.vfx.spawnOverdriveBurst(this.player.position, 0xe879f9);
             this.ui.showToast('10 / 10', 6000, 'star');
@@ -676,6 +685,7 @@ export class Game {
 
     this.currentIslandIndex = clamped;
     const island = this.world.rebuildForIsland(clamped);
+    this.pointBladeGuardAtWorld();
     this.applyIslandAtmosphere(island);
     this.initQuests();
     this.spawnWorldEnemies();
@@ -2080,7 +2090,13 @@ export class Game {
     }
   }
 
-  /** Delivers the class's reference-art armory piece (greatsword / revolver / lance / staff / scythe) to the arsenal once. */
+  /** Held weapons collide with this island's terrain and static boxes (world/ronin/BladeCollision). */
+  private pointBladeGuardAtWorld(): void {
+    setBladeWorld(this.world.obstacles, (x, z) => this.world.getTerrainHeight(x, z));
+  }
+
+  /** Delivers the class's reference-art armory piece (greatsword / revolver / lance / staff / scythe) to the arsenal once:
+   *  the reward for felling the first island's monster (a new hero starts with a single Common weapon). */
   private grantArmory(delayMs: number): void {
     const fresh = this.weapons.ensureOwned(classDef(this.weapons.cls).armory);
     if (fresh.length === 0) return;
@@ -2145,6 +2161,7 @@ export class Game {
     for (const e of this.enemies) e.dispose(this.scene);
     this.enemies = [];
     const island = this.world.rebuildForIsland(this.currentIslandIndex);
+    this.pointBladeGuardAtWorld();
     this.applyIslandAtmosphere(island);
     if (typeof data.timeOfDay === 'number') {
       this.dayNight.setHour(data.timeOfDay);

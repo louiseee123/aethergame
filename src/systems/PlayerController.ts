@@ -31,6 +31,8 @@ export class PlayerController {
   private landingTimer = 0;
   /** called once, with the landing spot, the moment a skyfall touches down */
   public onSkyfallLanded: ((pos: THREE.Vector3) => void) | null = null;
+  /** called when an Aether-step starts / ends (the camera punches its lens on the way out) */
+  public onDodge: ((phase: 'start' | 'end') => void) | null = null;
 
   // Stamina & Aether-Step Dodge Dash
   public stamina: number = 100;
@@ -163,10 +165,11 @@ export class PlayerController {
     this.dodgeCooldown = 0.65;
     this.afterimageTick = 0;
     this.dodgeDir.set(Math.sin(this.facingYaw), Math.cos(this.facingYaw));
-    this.rig.playActionAnimation('dodge', 0.28);
+    // the body animation outlasts the burst by a beat: the last quarter is the heel plant, skid and rise
+    this.rig.playActionAnimation('dodge', 0.34);
     this.sound.playDodgeWhoosh();
-    this.vfx.spawnDashAfterimage(this.position, this.facingYaw, 0x38bdf8);
-    this.vfx.spawnFootstepDust(this.position, true);
+    this.vfx.spawnDashBurst(this.position, this.facingYaw, 0x38bdf8);
+    this.onDodge?.('start');
   }
 
   /** true while the hero is dropping in from the sky */
@@ -262,13 +265,18 @@ export class PlayerController {
       this.world.resolveHorizontalCollision(this.position, 0.55);
 
       this.afterimageTick += dt;
-      if (this.afterimageTick >= 0.075) {
+      if (this.afterimageTick >= 0.04) {
         this.afterimageTick = 0;
-        this.vfx.spawnDashAfterimage(
-          this.position,
-          this.facingYaw,
-          this.isMounted ? 0x2dd4bf : 0x38bdf8
-        );
+        if (this.isMounted) {
+          this.vfx.spawnDashAfterimage(this.position, this.facingYaw, 0x2dd4bf);
+        } else {
+          this.vfx.spawnDashStreak(this.position, this.facingYaw, 0x38bdf8);
+        }
+      }
+      if (this.dodgeTimer === 0 && !this.isMounted) {
+        // skid out of the step: a small ring and dust where the heel dug in
+        this.vfx.spawnShockwave(this.position, 0x7dd3fc, 0.5);
+        this.onDodge?.('end');
       }
 
       const groundY = this.world.getTerrainHeight(this.position.x, this.position.z);

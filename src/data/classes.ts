@@ -18,10 +18,10 @@ export interface HeroClassDef {
   swatches: number[];
   /** does the class show its hair? (hooded and helmed classes hide it) */
   hair: boolean;
-  /** weapons owned at the start; `equip` is drawn first */
+  /** the one plain Common weapon a new hero owns at the start (and draws first) */
   starters: string[];
   equip: string;
-  /** reference-art weapons delivered a few seconds after starting */
+  /** the class's reference-art weapon: not owned at the start, it is the reward for felling the first island's monster */
   armory: string[];
   /** added to the base attributes of a new character */
   mods: Partial<Record<'maxHp' | 'attack' | 'defense' | 'speed' | 'accuracy' | 'critChance', number>>;
@@ -46,7 +46,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
     glow: 0xe0245e,
     swatches: [0x1c1726, 0x3b1240, 0x6b1034, 0x1f2a52, 0x33323e],
     hair: true,
-    starters: ['wanderer_katana', 'iron_shortsword'],
+    starters: ['wanderer_katana'],
     equip: 'wanderer_katana',
     armory: ['crimson_executioner'],
     mods: { attack: 2, critChance: 2 },
@@ -62,7 +62,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
     glow: 0x6d7cff,
     swatches: [0x1b1630, 0x2a1646, 0x13213f, 0x2c2a38, 0x3a1530],
     hair: true,
-    starters: ['clockwork_pistol', 'hunter_shortbow'],
+    starters: ['clockwork_pistol'],
     equip: 'clockwork_pistol',
     armory: ['marshal_peacemaker'],
     mods: { accuracy: 4, speed: 1 },
@@ -94,7 +94,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
     glow: 0x8f5cff,
     swatches: [0x16121f, 0x1f1636, 0x1a1a3a, 0x2b1535, 0x2a2a34],
     hair: false,
-    starters: ['apprentice_staff', 'spark_gauntlets'],
+    starters: ['apprentice_staff'],
     equip: 'apprentice_staff',
     armory: ['emberwood_staff'],
     mods: { attack: 3, maxHp: -10, critChance: 3 },

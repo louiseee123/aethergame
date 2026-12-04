@@ -14,6 +14,7 @@ import { createMonster, MONSTER_BY_ID } from '../world/monster';
 import { monsterPortrait } from '../world/monster/portrait';
 import type { MonsterBase } from '../world/monster';
 import { classDef } from '../data/classes';
+import { setBladeWorld } from '../world/ronin/BladeCollision';
 import { sanitizeLook } from '../data/heroLook';
 import type { HeroClassId } from '../core/types';
 
@@ -99,6 +100,8 @@ const rig = new CharacterRig({
       : undefined,
 });
 scene.add(rig.root);
+// the game points the blade guard at the island's terrain and walls; here it is the flat preview floor
+setBladeWorld([], () => 0);
 // ?overlay=0 = the game's hero: hats and armour are worn (stats) but nothing is drawn over the body
 if (params.get('overlay') === '0') rig.gearOverlay = false;
 // ?class=samurai|marksman|cavalier|mage|assassin puts on a hero class body (coat= / glow= override its colours)
@@ -215,6 +218,7 @@ interface SimOptions {
 const api = {
   ready: true,
   archetype,
+  rig,
   setView(v: Partial<typeof state.view>): void {
     Object.assign(state.view, v);
   },
@@ -397,6 +401,34 @@ const api = {
   /** hero eye glow (ultimates) */
   eye(k: number, color = 0xfbbf24): void {
     rig.setEyeGlow(k, color);
+  },
+  /** joint transforms of the rig and a few animator internals (dev diagnostics) */
+  joints(): Record<string, unknown> {
+    const r3 = (o: THREE.Object3D): number[] => [o.rotation.x, o.rotation.y, o.rotation.z].map((x) => Math.round(x * 100) / 100);
+    const an = (rig as unknown as { roninAnim?: { deathHold: boolean; xfT: number; pelvisYSm: number; airBlend: number; lastActKey: string } }).roninAnim;
+    return {
+      body: rig.bodyPivot.position.toArray().map((x) => Math.round(x * 100) / 100),
+      bodyRot: r3(rig.bodyPivot),
+      chestRot: r3(rig.chestGroup),
+      pelvisRot: r3((rig as unknown as { ronin: { pelvis: THREE.Object3D } }).ronin.pelvis),
+      action: rig.currentAction,
+      timer: Math.round(rig.actionProgress * 100) / 100,
+      anim: an ? { hold: an.deathHold, xf: Math.round(an.xfT * 100) / 100, pelvisY: Math.round(an.pelvisYSm * 100) / 100, air: Math.round(an.airBlend * 100) / 100, key: an.lastActKey } : null,
+    };
+  },
+  /** stand the rig back up after a death collapse */
+  revive(): void {
+    rig.revive();
+  },
+  /** blade guard telemetry: deepest penetration (m) and correction (rad) of the last frame, plus the blade's world end points */
+  blade(): { depth: number; turn: number; hit: number; on: boolean; grip: number[]; tip: number[] } {
+    rig.root.updateMatrixWorld(true);
+    const a = (rig as unknown as { roninAnim?: { bladeStats: { depth: number; turn: number; hit: number; on: boolean }; blade: { tip: number } | null } }).roninAnim;
+    const g = new THREE.Vector3();
+    const t = new THREE.Vector3();
+    rig.weaponSocket.getWorldPosition(g);
+    t.set(0, 0, a?.blade?.tip ?? 1).applyMatrix4(rig.weaponSocket.matrixWorld);
+    return { depth: a?.bladeStats.depth ?? 0, turn: a?.bladeStats.turn ?? 0, hit: a?.bladeStats.hit ?? -3, on: !!a?.blade, grip: g.toArray(), tip: t.toArray() };
   },
   /** world-space eye / scabbard anchors, to aim close-up cameras at */
   anchors(): { eye: number[]; eyeDir: number[]; mouth: number[]; axis: number[] } {
