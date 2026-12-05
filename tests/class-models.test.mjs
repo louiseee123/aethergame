@@ -64,7 +64,7 @@ test('Celestial Justice Blast has a grounded gather and forward beam pose', asyn
   assert.equal(ultFor('Light', 'magic'), 'radiance');
   assert.equal(ultFor('Staff', 'magic'), 'blast');
   assert.notEqual(SCRIPTS.radiance, SCRIPTS.blast);
-  assert.deepEqual(ULT.radiance.impacts, [.60, .70, .79]);
+  assert.deepEqual(ULT.radiance.impacts, [.60, .63, .66, .69, .72, .75, .78, .81, .84]);
   assert.equal(ULT.radiance.name, 'Justice Blast'); assert.equal(ULT.radiance.dur, 14);
   const makePose = () => ({ pelvisX:0,pelvisY:0,pelvisZ:0,pelvisYaw:0,pelvisRoll:0,pelvisPitch:0,chestYaw:0,chestPitch:0,chestRoll:0,headYaw:0,headPitch:0,headRoll:0,air:0,lift:0,spin:0,flip:0,tilt:0,carry:0,twoHand:0,leftOnRope:0,footL:{x:0,z:0,yaw:0,lift:0,pitch:0},footR:{x:0,z:0,yaw:0,lift:0,pitch:0},handR:new THREE.Vector3(),handL:new THREE.Vector3(),poleR:new THREE.Vector3(),poleL:new THREE.Vector3(),swordF:new THREE.Vector3(),swordUp:new THREE.Vector3() });
   const gather = makePose(), fire = makePose();
@@ -551,7 +551,7 @@ test('Celestial wings are matte layered surfaces with idle and walking beats and
   assert.equal(disposed,1,'wing geometry disposed on rebuild');
 });
 
-test('Justice Blast cues the selected voice, hand charge, beam and three contacts once', async () => {
+test('Justice Blast cues the selected voice, hand charge, beam and nine contacts once', async () => {
   const THREE=await import('three');
   const {UltimateDirector}=await vite.ssrLoadModule('/src/systems/UltimateDirector.ts');
   const {CineOverlay}=await vite.ssrLoadModule('/src/ui/CineOverlay.ts');
@@ -575,9 +575,78 @@ test('Justice Blast cues the selected voice, hand charge, beam and three contact
     const home=rig.root.position.clone(),enemyHome=foe.position.clone();
     await director.play({player:{root:rig.root,human:rig,beast:null,home},enemy:{root:foe,human:null,beast:null,home:enemyHome},weapon:w,color:0xffd36b,lethal:false,onHit:(i,n)=>hits.push([i,n])});
     assert.equal(prepare,1);assert.deepEqual(lines,['charge','fire','end']);assert.ok(stops>=1);
-    assert.deepEqual(hits,[[0,3],[1,3],[2,3]]);assert.equal(fx.filter(x=>x[0]==='justiceBeam').length,1);
+    assert.deepEqual(hits,Array.from({length:9},(_,i)=>[i,9]));assert.equal(fx.filter(x=>x[0]==='justiceBeam').length,1);
     assert.equal(fx.filter(x=>x[0]==='chargeGlow').length,1);
-    const beam=fx.find(x=>x[0]==='justiceBeam');assert.ok(beam[1].z<beam[2].z && beam[2].z>=enemyHome.z);
+    const beam=fx.find(x=>x[0]==='justiceBeam');assert.ok(beam[1].z<beam[2].z && beam[2].z>enemyHome.z+25, 'beam continues beyond the enemy');
     assert.equal(director.active,false);assert.ok(rig.root.position.distanceTo(home)<1e-6);assert.deepEqual(errors,[]);
   } finally {Object.assign(CineOverlay,old);CineGrade.punch=punch;ImpactFx.trigger=trigger;globalThis.requestAnimationFrame=raf;console.warn=warn;TimeScale.hitStop=stop;TimeScale.slowMo=slow;}
+});
+
+
+test('Celestial uses its own palm and radiant volley choreography, not mage casts', async () => {
+  const { CombatChoreography }=await vite.ssrLoadModule('/src/systems/CombatChoreography.ts');
+  const d=classDef('celestial'), rig=new CharacterRig({archetype:'ronin',coatColor:d.swatches[0],trimColor:d.glow});
+  rig.setHeroClass('celestial',d.swatches[0],d.glow);const w=cloneWeapon(d.equip);rig.equipWeaponModel(w);
+  const c={root:rig.root,human:rig,beast:null,home:rig.root.position.clone()},ch=new CombatChoreography({},{});
+  assert.equal(ch.chooseStrike(c,w,undefined,0),'light_palm');assert.equal(ch.chooseStrike(c,w,undefined,1),'light_palm_left');
+  assert.equal(ch.chooseStrike(c,w,{animationType:'rapid_shoot'},0),'light_volley');
+  assert.equal(ch.chooseStrike(c,w,{animationType:'fan_fire'},0),'light_nova');
+  assert.equal(ch.impactCount(c,'light_volley'),3);assert.equal(ch.impactCount(c,'light_nova'),6);
+  for(const action of ['light_palm','light_palm_left','light_volley','light_nova']) {
+    rig.playActionAnimation(action,1);for(let i=0;i<55;i++){rig.updateLocomotion(1/60,0,false,true,w.category);if(i%10===0)finiteRig(rig.root);}rig.stopActionAnimation();
+  }
+});
+
+test('Celestial combat folds both wing joints and unfolds smoothly after battle', async () => {
+  const THREE=await import('three');const d=classDef('celestial'),rig=new CharacterRig({archetype:'ronin',coatColor:d.swatches[0],trimColor:d.glow});
+  rig.setHeroClass('celestial',d.swatches[0],d.glow);rig.equipWeaponModel(cloneWeapon(d.equip));
+  const left=rig.root.getObjectByName('celestial-wing-left'),right=rig.root.getObjectByName('celestial-wing-right');
+  const bounds=()=>{rig.root.updateMatrixWorld(true);const box=new THREE.Box3().setFromObject(left).union(new THREE.Box3().setFromObject(right));return box.max.x-box.min.x;};
+  for(let i=0;i<180;i++)rig.updateLocomotion(1/60,0,false,false,'magic');const open=bounds();
+  for(let i=0;i<180;i++)rig.updateLocomotion(1/60,0,false,true,'magic');const folded=bounds();
+  assert.ok(folded<open*.75,`wings fold narrower: ${folded} vs ${open}`);
+  assert.ok(Math.abs(left.getObjectByName('celestial-wing-tip').rotation.y)>.7,'outer hinge folds too');
+  for(let i=0;i<180;i++)rig.updateLocomotion(1/60,0,false,false,'magic');assert.ok(bounds()>folded*1.2,'wings reopen');
+});
+
+
+test('ultimate damage pulses preserve the total, finish lethal targets last, and reconcile interruptions', async () => {
+  const {ultimateDamageSlice:slice}=await vite.ssrLoadModule('/src/systems/ultimateDamage.ts');
+  for(const [total, initial, lethal] of [[101,250,false],[101,25,true],[29,1,true]]) {
+    let applied=0,hp=initial, count=9;
+    for(let i=0;i<count;i++) {
+      const part=slice(total,applied,hp,lethal,i,count,true);applied+=part;hp=Math.max(0,hp-part);
+      if(lethal && i<count-1) assert.ok(hp>=1,'target survives until last pulse');
+    }
+    assert.equal(applied,total);assert.equal(hp,Math.max(0,initial-total));
+    assert.equal(slice(total,applied,hp,lethal,0,1,true),0,'finish cannot double-apply');
+  }
+  const partial=slice(100,0,200,false,2,9,true);assert.equal(partial,33);
+  assert.equal(slice(100,partial,167,false,0,1,true),67,'interrupted film reconciles remainder');
+  assert.equal(slice(100,0,200,false,0,2,false),0,'other ultimate damage still lands at last contact');
+  assert.equal(slice(100,0,200,false,1,2,false),100);
+});
+
+
+test('Celestial volley launches from alternating hands and preserves hit and miss callbacks', async () => {
+  const THREE=await import('three');const {CombatChoreography}=await vite.ssrLoadModule('/src/systems/CombatChoreography.ts');
+  const {TimeScale}=await vite.ssrLoadModule('/src/core/TimeScale.ts');const {ImpactFx}=await vite.ssrLoadModule('/src/world/ImpactFrames.ts');
+  const d=classDef('celestial'),rig=new CharacterRig({archetype:'ronin',coatColor:d.swatches[0],trimColor:d.glow});rig.setHeroClass('celestial',d.swatches[0],d.glow);
+  const w=cloneWeapon(d.equip);rig.equipWeaponModel(w);const root=new THREE.Group();root.position.z=5;
+  const attacker={root:rig.root,human:rig,beast:null,home:rig.root.position.clone()},target={root,human:null,beast:null,home:root.position.clone()};
+  const calls=[],hands=[],hits=[];const vfx=new Proxy({}, {get:(_,key)=>(...args)=>calls.push([key,...args])});const sound=new Proxy({}, {get:()=>()=>{}});
+  const oldHand=rig.handWorld.bind(rig);rig.handWorld=(out,side)=>{hands.push(side);return oldHand(out,side)};
+  const raf=globalThis.requestAnimationFrame,stop=TimeScale.hitStop,trigger=ImpactFx.trigger;
+  try {
+    TimeScale.hitStop=()=>{};ImpactFx.trigger=()=>{};
+    globalThis.requestAnimationFrame=cb=>setImmediate(()=>{rig.updateLocomotion(.03,0,false,true,w.category);cb(performance.now());});
+    const choreo=new CombatChoreography(vfx,sound);
+    await choreo.attack(attacker,target,'light_volley',{onImpact:(i,n)=>hits.push([i,n]),connects:true,reaction:'hit',crit:false,heavy:false,color:0xffd36b});
+    assert.deepEqual(hands,['right','left','right']);assert.deepEqual(hits,[[0,3],[1,3],[2,3]]);
+    assert.equal(calls.filter(c=>c[0]==='spawnCelestialLance').length,3);
+    assert.equal(calls.filter(c=>c[0]==='spawnMuzzleFlashAndTracer').length,0);
+    calls.length=0;hits.length=0;
+    await choreo.attack(attacker,target,'light_palm',{onImpact:(i,n)=>hits.push([i,n]),connects:false,reaction:'hit',crit:false,heavy:false,color:0xffd36b});
+    assert.deepEqual(hits,[[0,1]]);assert.equal(calls.filter(c=>c[0]==='spawnImpactPop').length,0);
+  } finally {globalThis.requestAnimationFrame=raf;TimeScale.hitStop=stop;ImpactFx.trigger=trigger;}
 });

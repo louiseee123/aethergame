@@ -32,6 +32,10 @@ export type RoninAction =
   | 'jump_shot'
   | 'guard'
   | 'cast'
+  | 'light_palm'
+  | 'light_palm_left'
+  | 'light_volley'
+  | 'light_nova'
   | 'dodge'
   | 'overdrive'
   | 'interact'
@@ -612,7 +616,7 @@ export class RoninAnimator {
     // sword-arm weight: blade steers hand pose/frames
     this.applyPose(pose, dt, inp);
     this.secondary(dt, inp);
-    model.animateWings?.(this.t, this.speedSm, inp.combat, inp.action);
+    model.animateWings?.(this.t, this.speedSm, this.combatBlend, inp.action);
     model.animateArmor?.(this.t, this.speedSm, inp.combat, inp.action);
     model.animateCloth?.(dt, this.speedSm, clamp(-this.yawRate * .025 - this.vLX * .008, -.14, .14));
 
@@ -1971,6 +1975,25 @@ export class RoninAnimator {
       A.footR.x = -0.2;
       A.footR.z = 0.2;
       A.footL.z = -0.2;
+    } else if (type === 'light_palm' || type === 'light_palm_left' || type === 'light_volley' || type === 'light_nova') {
+      // The Celestial fights with open palms, not a staff: draw back, then
+      // project light, alternating hands for the volley and raising both for nova.
+      const nova = type === 'light_nova', volley = type === 'light_volley';
+      const charge = ease(seg(u, .06, .3));
+      const thrust = ease(seg(u, .29, .46));
+      const cycle = volley ? Math.sin((u - .3) * Math.PI * 8) * Math.sin(Math.PI * seg(u, .25, .82)) : 0;
+      const left = type === 'light_palm_left';
+      const r = nova ? thrust : left ? 0 : thrust + .25 * cycle;
+      const l = nova ? thrust : left ? thrust : volley ? thrust - .25 * cycle : 0;
+      A.pelvisY = -.12 - .08 * charge; A.pelvisYaw = -.2 * charge + .28 * thrust;
+      A.chestYaw = -.32 * charge + .5 * thrust; A.chestPitch = .06 * charge - .12 * thrust;
+      A.headYaw = -A.chestYaw * .65; A.headPitch = -.08;
+      A.handR.set(-.38, .32 + .19 * r + (nova ? .18 * charge : 0), .12 + .58 * r);
+      A.handL.set(.38, .38 + .15 * l + (nova ? .22 * charge : 0), .20 + .52 * l);
+      A.poleR.set(-.9, -.15, -.6); A.poleL.set(.9, -.15, -.6);
+      A.swordF.set(0, .1, 1); A.swordUp.set(0, 1, 0);
+      A.twoHand = 0; A.carry = 1; A.leftOnRope = 0;
+      A.footL.x = .3; A.footL.z = .26; A.footR.x = -.28; A.footR.z = -.25;
     } else if (type === 'cast') {
       const lift = Math.sin(u * Math.PI);
       A.pelvisY = 0.1 * lift - 0.02;

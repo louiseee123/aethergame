@@ -26,6 +26,7 @@ import { COMPANIONS_DB } from '../data/companions';
 import { weaponEffectColor } from '../world/ronin/weaponIcons';
 import { CombatChoreography } from './CombatChoreography';
 import { UltimateDirector } from './UltimateDirector';
+import { ultimateDamageSlice } from './ultimateDamage';
 import { COMBOS, makeTrioCombo } from './comboScripts';
 import type { Combatant } from './CombatChoreography';
 import { TimeScale } from '../core/TimeScale';
@@ -908,7 +909,7 @@ export class CombatManager {
     // Camera: blades, leaps and beast charges get a lateral 3/4 shot that keeps both fighters in frame; gunfire keeps the
     // punchy over-the-shoulder zoom. Enemy attacks wind up over the player's shoulder, then cut to the side as they strike.
     // (the airborne Skyfall Volley also takes the lateral shot so the leap itself is readable)
-    const rangedStrike = ['shoot', 'snipe', 'rapid', 'fan_fire', 'cast', 'cast_multi', 'cast_nova'].includes(strike);
+    const rangedStrike = ['shoot', 'snipe', 'rapid', 'fan_fire', 'cast', 'cast_multi', 'cast_nova', 'light_palm', 'light_palm_left', 'light_volley', 'light_nova'].includes(strike);
     const lowShot = ['jump_slash', 'jump_shot', 'slam', 'dive', 'pounce'].includes(strike);
     if (isPlayer) this.cameraCtrl.triggerActionCutaway(actorPos, targetPos, { side: !rangedStrike, low: lowShot });
     else this.cameraCtrl.triggerActionCutaway(actorPos, targetPos);
@@ -1096,7 +1097,7 @@ export class CombatManager {
     if (!isPlayer && (parryResult as string) === 'parry' && this.stats.base.hp > 0 && this.enemyCtrl.def.attributes.hp > 0) {
       await delay(180);
       const riposteDmg = this.outgoingDamage(Math.max(12, this.stats.base.attack * 1.15));
-      const riposteStrike = ['Staff', 'Light'].includes(this.weapons.equippedWeapon.subType) ? 'cast' : this.weapons.equippedWeapon.category === 'firearm' ? 'shoot' : 'slash_h';
+      const riposteStrike = this.weapons.equippedWeapon.subType === 'Light' ? 'light_palm' : this.weapons.equippedWeapon.subType === 'Staff' ? 'cast' : this.weapons.equippedWeapon.category === 'firearm' ? 'shoot' : 'slash_h';
       await this.choreo.attack(this.combatantOf('player'), this.combatantOf('enemy'), riposteStrike, {
         connects: true,
         reaction: 'hit',
@@ -1227,7 +1228,7 @@ export class CombatManager {
     await delay(220);
 
     // flash-draw into the new weapon: a spinning flurry with the blade, a rapid burst with the gun
-    await this.choreo.attack(this.combatantOf('player'), this.combatantOf('enemy'), ['Staff', 'Light'].includes(newW.subType) ? 'cast_multi' : newW.category === 'firearm' ? 'rapid' : 'spin_slash', {
+    await this.choreo.attack(this.combatantOf('player'), this.combatantOf('enemy'), newW.subType === 'Light' ? 'light_volley' : newW.subType === 'Staff' ? 'cast_multi' : newW.category === 'firearm' ? 'rapid' : 'spin_slash', {
       connects: true,
       reaction: 'hit',
       crit: true,
@@ -1310,13 +1311,22 @@ export class CombatManager {
     const ultDamage = this.outgoingDamage(Math.max(28, rawUlt));
     const lethal = ultDamage >= this.enemyCtrl.def.attributes.hp;
 
-    let landed = false;
-    const land = (): void => {
-      if (landed || !this.enemyCtrl) return;
-      landed = true;
+    let appliedUlt = 0;
+    const lightBeam = w.subType === 'Light';
+    // Spread the same precomputed total over the beam contacts. Keep a lethal
+    // target standing until the final pulse, and reconcile any skipped cues.
+    const land = (i: number, n: number): void => {
+      if (!this.enemyCtrl) return;
+      const part = ultimateDamageSlice(ultDamage, appliedUlt, this.enemyCtrl.def.attributes.hp, lethal, i, n, lightBeam);
+      if (!part) return;
+      appliedUlt += part;
       this.enemyCtrl.triggerHitFlash();
-      this.enemyCtrl.def.attributes.hp = Math.max(0, this.enemyCtrl.def.attributes.hp - ultDamage);
+      this.enemyCtrl.def.attributes.hp = Math.max(0, this.enemyCtrl.def.attributes.hp - part);
       if (this.enemyCtrl.def.attributes.hp <= 0) this.enemyCtrl.playDeath();
+      if (lightBeam && i < n - 1) {
+        this.uiHooks.onFloatingText(targetPos, `-${part}`, 'damage');
+        this.uiHooks.onCombatStateUpdated(this.buildUIState());
+      }
     };
 
     try {
@@ -1326,12 +1336,10 @@ export class CombatManager {
         weapon: w,
         color: ultColor,
         lethal,
-        onHit: (i, n) => {
-          if (i === n - 1) land();
-        },
+        onHit: land,
       });
     } finally {
-      land();
+      land(0, 1);
     }
 
     if (synergy && comp) {

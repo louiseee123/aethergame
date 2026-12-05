@@ -30,7 +30,8 @@ export type HumanStrike =
   | 'jump_shot'
   | 'cast'
   | 'cast_multi'
-  | 'cast_nova';
+  | 'cast_nova'
+  | 'light_palm' | 'light_palm_left' | 'light_volley' | 'light_nova';
 export type Strike = HumanStrike | CreatureAction;
 export type Reaction = 'hit' | 'dodge' | 'guard';
 
@@ -100,6 +101,10 @@ const HUMAN: Record<HumanStrike, StyleSpec> = {
   cast: { action: 'cast', dur: 0.85, impacts: [0.5], ranged: true, knock: 0.3 },
   cast_multi: { action: 'cast', dur: 1.15, impacts: [0.4, 0.52, 0.64], ranged: true, spread: 0.55, knock: 0.14 },
   cast_nova: { action: 'cast', dur: 1.3, impacts: [0.36, 0.44, 0.52, 0.6, 0.68, 0.76], ranged: true, spread: 1.7, knock: 0.1 },
+  light_palm: { action: 'light_palm', dur: .8, impacts: [.48], ranged: true, knock: .3 },
+  light_palm_left: { action: 'light_palm_left', dur: .8, impacts: [.48], ranged: true, knock: .3 },
+  light_volley: { action: 'light_volley', dur: 1.2, impacts: [.4, .52, .64], ranged: true, spread: .35, knock: .14 },
+  light_nova: { action: 'light_nova', dur: 1.35, impacts: [.36, .44, .52, .6, .68, .76], ranged: true, spread: .8, knock: .1 },
 };
 
 const BEAST: Record<string, StyleSpec> = {
@@ -152,7 +157,12 @@ export class CombatChoreography {
   public chooseStrike(a: Combatant, weapon: WeaponDefinition, skill: SkillDefinition | undefined, variant: number): Strike {
     if (a.beast) return a.beast.attackAction(!!skill);
     const t = skill?.animationType;
-    if (weapon.subType === 'Staff' || weapon.subType === 'Light') {
+    if (weapon.subType === 'Light') {
+      if (t === 'fan_fire') return 'light_nova';
+      if (t === 'rapid_shoot' || t === 'jump_shot') return 'light_volley';
+      return Math.abs(variant) % 2 ? 'light_palm_left' : 'light_palm';
+    }
+    if (weapon.subType === 'Staff') {
       // the staff casts instead of aiming
       switch (t) {
         case 'rapid_shoot':
@@ -481,18 +491,23 @@ export class CombatChoreography {
     if (spec.ranged && attacker.human) {
       // muzzle -> a point spread across the target's body (fan fire sweeps a wide arc; misses fly wide)
       const muzzle = _b;
-      attacker.human.muzzlePoint.getWorldPosition(muzzle);
+      const celestial = strike.startsWith('light_');
+      if (celestial) attacker.human.handWorld(muzzle, strike === 'light_palm_left' || (count > 1 && index % 2 === 1) ? 'left' : 'right');
+      else attacker.human.muzzlePoint.getWorldPosition(muzzle);
       const k = count > 1 ? index / (count - 1) - 0.5 : 0;
       const lateral = (spec.spread ?? 0) * k * 2 + (connects ? 0 : (index % 2 ? 1 : -1) * 1.1);
       const aim = tp.clone().addScaledVector(side, lateral);
       aim.y = tp.y + 0.2 + Math.random() * 1.0;
       const aimFlat = aim.clone();
       const kind = attacker.human.rangedKind;
-      this.vfx.spawnMuzzleFlashAndTracer(muzzle.clone(), new THREE.Vector3(aimFlat.x, aimFlat.y, aimFlat.z), h.crit && lastHit, attacker.human.rangedTint, kind);
-      if (kind === 'bow') this.sound.playBowShot(h.heavy);
+      if (celestial) this.vfx.spawnCelestialLance(muzzle.clone(), aimFlat, attacker.human.rangedTint ?? h.color, h.heavy || strike === 'light_nova');
+      else this.vfx.spawnMuzzleFlashAndTracer(muzzle.clone(), new THREE.Vector3(aimFlat.x, aimFlat.y, aimFlat.z), h.crit && lastHit, attacker.human.rangedTint, kind);
+      if (celestial) this.sound.playCastBolt(h.heavy);
+      else if (kind === 'bow') this.sound.playBowShot(h.heavy);
       else if (kind === 'staff') this.sound.playCastBolt(h.heavy || strike === 'cast_nova');
       else this.sound.playGunshot(h.heavy);
       if (connects) {
+        if (celestial) this.vfx.spawnAuraRing(tp, attacker.human.rangedTint ?? h.color);
         this.vfx.spawnImpactSparks(aim.clone().setY(tp.y), h.crit && lastHit);
         this.vfx.spawnImpactPop(aim.clone().setY(tp.y), h.color, h.crit && lastHit);
         this.sound.playHit(h.crit && lastHit);

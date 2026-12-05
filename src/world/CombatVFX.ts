@@ -99,6 +99,27 @@ export class CombatVFX {
     }
   }
 
+  /** A hand-cast radiant spear and expanding halo, distinct from a staff bolt. */
+  public spawnCelestialLance(from: THREE.Vector3, to: THREE.Vector3, color: number, heavy = false): void {
+    const group = new THREE.Group(); group.position.copy(from); group.lookAt(to);
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .85, depthWrite: false, blending: THREE.AdditiveBlending });
+    const white = new THREE.MeshBasicMaterial({ color: 0xfff9df, transparent: true, opacity: .95, depthWrite: false });
+    const spear = new THREE.Mesh(new THREE.ConeGeometry(heavy ? .16 : .11, heavy ? .8 : .55, 6), white);
+    spear.rotation.x = Math.PI / 2; group.add(spear);
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(heavy ? .3 : .22, .018, 6, 24), mat); group.add(halo);
+    const flare = new THREE.Mesh(new THREE.OctahedronGeometry(heavy ? .20 : .14), mat.clone()); group.add(flare);
+    const delta = to.clone().sub(from); const life = .27;
+    this.addEffect({ mesh: group, life, maxLife: life, dispose: true, tick: (_dt, k) => {
+      const t = 1 - k; group.position.copy(from).addScaledVector(delta, t);
+      halo.rotation.z += .16; flare.rotation.z -= .18;
+      mat.opacity = .85 * Math.min(1, k * 4); white.opacity = .95 * Math.min(1, k * 4);
+    }});
+    const release = new THREE.Mesh(new THREE.TorusGeometry(.22, .016, 6, 24),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .75, depthWrite: false, blending: THREE.AdditiveBlending }));
+    release.position.copy(from); release.lookAt(to);
+    this.addEffect({ mesh: release, life: .28, maxLife: .28, dispose: true, scaleGrow: 1.4 });
+  }
+
   public spawnSlashArc(targetPos: THREE.Vector3, colorHex = 0x38bdf8, heavy = false, attackerPos?: THREE.Vector3, tilt = 0.5): void {
     // A tapered, translucent cut, oriented toward the attacker instead of a randomly rotated torus.
     const segments = 30, radius = heavy ? 1.0 : 0.72, width = heavy ? 0.23 : 0.15;

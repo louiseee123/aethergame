@@ -906,8 +906,10 @@ const radiance: UltScript = {
     { u: .42, fn: () => { c.sound.voices?.justice('fire'); CineOverlay.say('Face the dawn! Justice Blast!', 3300); c.sound.playUltTick(1.6); } },
     { u: .59, fn: () => {
       const start = justiceAnchor(c).position.clone();
-      const end = c.foeNow.clone().addScaledVector(c.f, c.foeR + 1);
-      c.fx.justiceBeam(start, end, .38 * Math.min(c.k, 1.6), c.color, 3.4);
+      // Continue past the target and beyond the cinema frame, retaining the exact aim angle.
+      const direction = c.foeNow.clone().sub(start).normalize();
+      const end = start.clone().addScaledVector(direction, Math.max(45, c.dist + c.foeR + 30));
+      c.fx.justiceBeam(start, end, .38 * Math.min(c.k, 1.6), c.color, 3.8);
       c.fx.glint(start, 0xffffff, 1.8, .7); c.flash(0xfff5d4, 230, .6);
       c.sound.playUltIgnite(); c.shake(.45, .5);
     } },
@@ -916,7 +918,7 @@ const radiance: UltScript = {
   hit: (c, i, n) => {
     const last = i === n - 1;
     c.vfx.spawnImpactPop(c.E, c.color, true); c.vfx.spawnImpactSparks(c.E, last);
-    c.sound.playHit(true); c.shake(last ? .9 : .35, last ? .55 : .25); c.stop(last ? 150 : 45);
+    c.sound.playHit(last); c.shake(last ? .9 : .18, last ? .55 : .14); c.stop(last ? 150 : 12);
     if (last) {
       c.flash(0xfff3cc, 330, .75); c.fx.burst(c.E, c.color, Math.min(c.k, 2));
       c.frame(3, 'gun', 0); c.react('blown', .8); c.sound.playFinisher();

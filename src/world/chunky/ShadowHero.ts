@@ -514,22 +514,22 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     }
   }
 
-  public animateWings(time: number, speed: number, combat: boolean, action: string): void {
+  public animateWings(time: number, speed: number, combat: number, action: string): void {
     // A quiet breathing flutter plus occasional fuller beats, not constant
     // propeller-like flapping. Walking adds an irregular, slower double beat.
     const period = speed > .1 ? 5.3 : 7.4;
     const cycle = ((time % period) + period) % period;
     const pulse = cycle < 1.8 ? Math.sin(Math.PI * cycle / 1.8) * Math.sin(Math.PI * cycle / .9) : 0;
-    const beat = .035 * Math.sin(time * 1.15) + pulse * (speed > .1 ? .24 : .17);
+    const beat = (.035 * Math.sin(time * 1.15) + pulse * (speed > .1 ? .24 : .17)) * (1 - combat * .8);
     const ultimate = action === 'ult_radiance' ? 1 : 0;
     this.celestialWings.forEach((wing, i) => {
       const side = i === 0 ? -1 : 1;
-      wing.rotation.y = side * (.14 + beat + (combat ? .06 : 0) + ultimate * .22);
-      wing.rotation.z = side * (.06 + beat * .8 + ultimate * .12);
+      wing.rotation.y = side * (.14 + beat + combat * .88 + ultimate * .06);
+      wing.rotation.z = side * (.06 + beat * .8 - combat * .62 + ultimate * .06);
       wing.rotation.x = .035 * Math.sin(time * 1.3) + pulse * .06;
       const tip = this.celestialWingTips[i];
-      tip.rotation.y = side * (beat * .85 + .045 * Math.sin(time * 1.7 - .65));
-      tip.rotation.z = side * (beat * .6 + ultimate * .05);
+      tip.rotation.y = side * (beat * .85 + .045 * Math.sin(time * 1.7 - .65) + combat * .9);
+      tip.rotation.z = side * (beat * .6 - combat * .75 + ultimate * .03);
     });
     // The feather surfaces bend behind the joints, like flexible cloth; they
     // are unique to this rig and returned to their authored rest shape at zero.
