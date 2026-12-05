@@ -19,6 +19,7 @@ import { flameWisp, glowSprite, ownFlameMat, pulse, streakSprite } from './Class
 import type { HeroSkin } from './HeroSkin';
 import { blenderArmor } from './BlenderArmor';
 import { FlowingCape } from './FlowingCape';
+import featherSource from '../../assets/models/angel-feather.json?raw';
 
 export type ShadowKind = HeroClassId;
 
@@ -49,23 +50,16 @@ export { GLOW_SWATCHES };
 
 const WHITE = new THREE.Color(0xffffff);
 
-/** A softly ridged, tapered feather, rooted at the origin and pointing down local Y. */
-function angelFeather(): THREE.BufferGeometry {
-  const rows: [number, number, number][] = [[0, .10, 0], [.16, .34, .035], [.42, .48, .055], [.70, .38, .04], [.90, .20, .02], [1, 0, 0]];
-  const vertices: number[] = [];
-  for (const [y, width, ridge] of rows) vertices.push(-width, -y, 0, 0, -y, ridge, width, -y, 0);
-  const indices: number[] = [];
-  for (let i = 0; i < rows.length - 1; i++) for (let x = 0; x < 2; x++) {
-    const a = i * 3 + x, b = a + 3;
-    indices.push(a, b, a + 1, a + 1, b, b + 1);
-  }
+/** Blender-authored curved feather, instanced in layered wing fans. */
+const ANGEL_FEATHER = (() => {
+  const data = JSON.parse(featherSource) as { positions: number[]; indices: number[] };
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(data.positions, 3));
+  geo.setIndex(data.indices); geo.computeVertexNormals();
   return geo;
-}
-const ANGEL_FEATHER = angelFeather();
+})();
+
+type WingLayer = { geometry: THREE.BufferGeometry; rest: Float32Array; side: number; phase: number };
 
 export class ShadowHero extends ChunkySkin implements HeroSkin {
   readonly breathBase: { x: number; y: number; z: number };
@@ -98,6 +92,8 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
   private look: HeroLook = { ...DEFAULT_LOOK };
   private hatOn = false;
   private readonly celestialWings: THREE.Group[] = [];
+  private readonly celestialWingTips: THREE.Group[] = [];
+  private readonly wingLayers: WingLayer[] = [];
   private castingFist: THREE.Group | null = null;
   private castingHand: THREE.Group | null = null;
   private rightCastingHand: THREE.Group | null = null;
@@ -255,9 +251,9 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     mk('trim', k === 'celestial' ? 0xb4873f : 0x7d73a8, 0.3, 0.85);
     mk('gold', 0xb99450, 0.34, 0.78);
     if (k === 'celestial') {
-      mk('feather', 0xd7dfde, 0.86, 0.01, THREE.DoubleSide);
-      mk('featherShadow', 0xaebfc4, 0.88, 0.01, THREE.DoubleSide);
-      mk('featherWarm', 0xe5ddca, 0.84, 0.02, THREE.DoubleSide);
+      mk('feather', 0xe7e7e2, 1, 0, THREE.DoubleSide);
+      mk('featherShadow', 0xc5ced0, 1, 0, THREE.DoubleSide);
+      mk('featherWarm', 0xf5f2e9, 1, 0, THREE.DoubleSide);
       mk('celestialBlue', 0x334b5e, 0.56, 0.35, THREE.DoubleSide);
     }
     mk('leather', 0x3a2b3a, 0.7, 0.05);
@@ -472,45 +468,83 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
         [side * (.28 + i * .055), .57 - i * .025, .07], [.12, .037, .105], [0, 0, -side * .38], true));
       this.dressing.push(this.bar(chest, [side * .155, .25, .23], [.012, .21, .012], [0, 0, side * .45], .15));
 
-      const wing = grp(chest, [side * .19, .47, -.19]);
+      // Shoulder-pinned, two-joint wings: overlapping flight feathers, softer
+      // secondaries and short coverts hide the hinge and follow its motion.
+      const wing = grp(chest, [side * .18, .48, -.25]);
       wing.name = side < 0 ? 'celestial-wing-left' : 'celestial-wing-right';
       this.celestialWings.push(wing);
-      const primary: THREE.BufferGeometry[] = [], secondary: THREE.BufferGeometry[] = [], covert: THREE.BufferGeometry[] = [];
-      const quills: THREE.BufferGeometry[] = [];
-      const feather = (list: THREE.BufferGeometry[], x: number, y: number, z: number, width: number, len: number, angle: number, rib = false): void => {
-        const rotation = new THREE.Euler(0, side * .04, side * angle);
-        const q = new THREE.Quaternion().setFromEuler(rotation);
-        const transform = new THREE.Matrix4().compose(new THREE.Vector3(side * x, y, z), q, new THREE.Vector3(width, len, 1));
-        list.push(ANGEL_FEATHER.clone().applyMatrix4(transform));
-        if (rib) {
-          const line = new THREE.BoxGeometry(.006, len * .75, .005);
-          const mid = new THREE.Vector3(0, -len * .4, .045).applyQuaternion(q).add(new THREE.Vector3(side * x, y, z));
-          line.applyMatrix4(new THREE.Matrix4().compose(mid, q, new THREE.Vector3(1, 1, 1)));
-          quills.push(line);
-        }
+      const tip = grp(wing, [side * .76, .52, -.035]);
+      tip.name = 'celestial-wing-tip'; this.celestialWingTips.push(tip);
+      const inner: THREE.BufferGeometry[][] = [[], [], []];
+      const outer: THREE.BufferGeometry[][] = [[], [], []];
+      const feather = (layer: number, i: number, count: number, width: number, length: number, angle: number, yOffset: number, z: number): void => {
+        const t = i / (count - 1);
+        const x = .04 + 1.18 * t, y = .12 + .70 * Math.sin(t * 1.05) + yOffset;
+        const isOuter = x >= .76;
+        const pos = new THREE.Vector3(side * (x - (isOuter ? .76 : 0)), y - (isOuter ? .52 : 0), z + (isOuter ? .035 : 0));
+        const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(.05, side * .07, side * angle));
+        const g = ANGEL_FEATHER.clone().applyMatrix4(new THREE.Matrix4().compose(pos, q, new THREE.Vector3(width, length, 1)));
+        (isOuter ? outer : inner)[layer].push(g);
       };
-      // Long primaries fan out beyond the elbow; shorter overlapping secondaries fill the inner wing.
-      for (let i = 0; i < 10; i++) feather(primary, .16 + i * .083, .06 + i * .023, -.055, .19 - i * .003, .65 + i * .019, .27 + i * .073, true);
-      for (let i = 0; i < 10; i++) feather(secondary, .12 + i * .075, .14 + Math.sin(i / 9 * Math.PI) * .09, -.018, .155, .46 + i * .014, .18 + i * .052);
-      for (let i = 0; i < 12; i++) feather(covert, .08 + i * .061, .20 + Math.sin(i / 11 * Math.PI) * .07, .018, .105, .23 + i * .004, .16 + i * .038);
-      const prim = mesh(wing, mergeGeos(primary), m.featherShadow, [0, 0, 0], 1, [0, 0, 0], true); prim.name = 'celestial-primary-feathers';
-      const sec = mesh(wing, mergeGeos(secondary), m.feather, [0, 0, 0], 1, [0, 0, 0], true); sec.name = 'celestial-secondary-feathers';
-      const cov = mesh(wing, mergeGeos(covert), m.featherWarm, [0, 0, 0], 1, [0, 0, 0], true); cov.name = 'celestial-covert-feathers';
-      mesh(wing, mergeGeos(quills), m.steel2);
-      // A small gold shoulder clasp and the softly curved upper wing edge.
-      mesh(wing, G.sphere(8), m.trim, [side * .30, .19, .03], [.31, .025, .026], [0, 0, side * .14]);
-      mesh(wing, new THREE.OctahedronGeometry(.045), this.gl(.45), [side * .06, .18, .06]);
+      for (let i = 0; i < 15; i++) {
+        const t = i / 14;
+        feather(0, i, 15, .24 - .035 * t, .73 + .57 * t, .13 + .68 * t, -.02, -.075);
+      }
+      for (let i = 0; i < 18; i++) {
+        const t = i / 17;
+        feather(1, i, 18, .19, .46 + .33 * t, .12 + .55 * t, .04, -.035);
+      }
+      for (let i = 0; i < 22; i++) {
+        const t = i / 21;
+        feather(2, i, 22, .15, .25 + .13 * t, .10 + .43 * t, .10, .012);
+      }
+      for (const [parent, lists] of [[wing, inner], [tip, outer]] as const) {
+        lists.forEach((parts, layer) => {
+          if (!parts.length) return;
+          const geometry = mergeGeos(parts);
+          parts.forEach(g => g.dispose());
+          const f = mesh(parent, geometry, [m.featherShadow, m.feather, m.featherWarm][layer], [0, 0, 0], 1, [0, 0, 0], true);
+          f.name = ['celestial-primary-feathers', 'celestial-secondary-feathers', 'celestial-covert-feathers'][layer];
+          f.userData.rigOwnedGeometry = true;
+          const position = geometry.getAttribute('position') as THREE.BufferAttribute;
+          position.setUsage(THREE.DynamicDrawUsage);
+          this.wingLayers.push({ geometry, rest: new Float32Array(position.array as ArrayLike<number>), side, phase: layer * .45 + (parent === tip ? .8 : 0) });
+        });
+      }
     }
   }
 
   public animateWings(time: number, speed: number, combat: boolean, action: string): void {
-    const beat = Math.sin(time * (speed > .1 ? 3.4 : 1.35)) * (speed > .1 ? .13 : .045);
+    // A quiet breathing flutter plus occasional fuller beats, not constant
+    // propeller-like flapping. Walking adds an irregular, slower double beat.
+    const period = speed > .1 ? 5.3 : 7.4;
+    const cycle = ((time % period) + period) % period;
+    const pulse = cycle < 1.8 ? Math.sin(Math.PI * cycle / 1.8) * Math.sin(Math.PI * cycle / .9) : 0;
+    const beat = .035 * Math.sin(time * 1.15) + pulse * (speed > .1 ? .24 : .17);
+    const ultimate = action === 'ult_radiance' ? 1 : 0;
     this.celestialWings.forEach((wing, i) => {
       const side = i === 0 ? -1 : 1;
-      wing.rotation.y = side * (.15 + beat + (combat ? .10 : 0) + (action.startsWith('ult_') ? .25 : 0));
-      wing.rotation.z = side * (beat * .7 + (action.startsWith('ult_') ? .18 : 0));
-      wing.rotation.x = .06 * Math.sin(time * 1.2);
+      wing.rotation.y = side * (.14 + beat + (combat ? .06 : 0) + ultimate * .22);
+      wing.rotation.z = side * (.06 + beat * .8 + ultimate * .12);
+      wing.rotation.x = .035 * Math.sin(time * 1.3) + pulse * .06;
+      const tip = this.celestialWingTips[i];
+      tip.rotation.y = side * (beat * .85 + .045 * Math.sin(time * 1.7 - .65));
+      tip.rotation.z = side * (beat * .6 + ultimate * .05);
     });
+    // The feather surfaces bend behind the joints, like flexible cloth; they
+    // are unique to this rig and returned to their authored rest shape at zero.
+    for (const layer of this.wingLayers) {
+      const attr = layer.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const arr = attr.array as Float32Array, rest = layer.rest;
+      for (let i = 0; i < arr.length; i += 3) {
+        const x = rest[i], y = rest[i + 1];
+        const flex = Math.min(1, Math.max(0, .42 - y + Math.abs(x) * .25));
+        const wave = Math.sin(time * 2.0 - Math.abs(x) * 2.1 + layer.phase);
+        arr[i] = x + layer.side * flex * .016 * wave;
+        arr[i + 2] = rest[i + 2] + flex * (.035 * wave + .085 * pulse);
+      }
+      attr.needsUpdate = true;
+    }
   }
 
   private headCelestial(head: THREE.Group): void {

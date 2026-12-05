@@ -118,6 +118,7 @@ export class VoiceBank {
       if (!this.man) return;
       for (const list of Object.values(this.man.hero)) for (const c of list) void this.bytes(c.f).catch(() => undefined);
       for (const name of ['veil', 'strike', 'finale']) void this.bytes(`assassin/${name}.mp3`).catch(() => undefined);
+      for (const name of ['justice_charge', 'justice_fire', 'justice_end']) void this.bytes(`celestial/${name}.mp3`).catch(() => undefined);
     });
   }
 
@@ -145,6 +146,16 @@ export class VoiceBank {
     if (!this.enabled) return;
     const lengths = { veil: 2.98, strike: 2.30, finale: 2.33 };
     this.play({ f: `assassin/${kind}.mp3`, d: lengths[kind] }, 9, 0, 1, this.heroRate);
+  }
+
+  public prepareJustice(): void {
+    for (const name of ['justice_charge', 'justice_fire', 'justice_end']) void this.buffer(`celestial/${name}.mp3`);
+  }
+
+  public justice(kind: 'charge' | 'fire' | 'end'): void {
+    if (!this.enabled) return;
+    const lengths = { charge: 4.86, fire: 2.90, end: 2.38 };
+    this.play({ f: `celestial/justice_${kind}.mp3`, d: lengths[kind] }, 9, 0, 1, this.heroRate);
   }
 
   private bytes(f: string): Promise<ArrayBuffer> {

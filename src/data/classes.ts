@@ -119,7 +119,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
   },
   celestial: {
     id: 'celestial', name: 'Celestial', tag: 'Conjured Light',
-    blurb: 'A winged keeper who conjures light for protection and judgment.',
+    blurb: 'A winged keeper who gathers heavenly light and unleashes the Justice Blast.',
     subTypes: ['Light'], glow: 0xffd36b,
     swatches: [0xded4b8, 0xd7e3ed, 0xb7bdd6, 0xd9c49a, 0x829db5], hair: false,
     starters: ['dawn_attunement'], equip: 'dawn_attunement', armory: ['sun_attunement'],

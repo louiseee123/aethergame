@@ -57,20 +57,22 @@ test('class models stay attached and animate through customization, class and eq
   }
 });
 
-test('Celestial Radiance has its own synchronized overdrive and animated ascent', async () => {
+test('Celestial Justice Blast has a grounded gather and forward beam pose', async () => {
   const { SCRIPTS } = await vite.ssrLoadModule('/src/systems/ultScripts.ts');
   const { ultPose, newUltExtras } = await vite.ssrLoadModule('/src/world/ronin/UltPoses.ts');
   const THREE = await import('three');
   assert.equal(ultFor('Light', 'magic'), 'radiance');
   assert.equal(ultFor('Staff', 'magic'), 'blast');
   assert.notEqual(SCRIPTS.radiance, SCRIPTS.blast);
-  assert.deepEqual(ULT.radiance.impacts, [.52, .63, .76]);
+  assert.deepEqual(ULT.radiance.impacts, [.60, .70, .79]);
+  assert.equal(ULT.radiance.name, 'Justice Blast'); assert.equal(ULT.radiance.dur, 14);
   const makePose = () => ({ pelvisX:0,pelvisY:0,pelvisZ:0,pelvisYaw:0,pelvisRoll:0,pelvisPitch:0,chestYaw:0,chestPitch:0,chestRoll:0,headYaw:0,headPitch:0,headRoll:0,air:0,lift:0,spin:0,flip:0,tilt:0,carry:0,twoHand:0,leftOnRope:0,footL:{x:0,z:0,yaw:0,lift:0,pitch:0},footR:{x:0,z:0,yaw:0,lift:0,pitch:0},handR:new THREE.Vector3(),handL:new THREE.Vector3(),poleR:new THREE.Vector3(),poleL:new THREE.Vector3(),swordF:new THREE.Vector3(),swordUp:new THREE.Vector3() });
-  const up = makePose(), down = makePose();
-  ultPose('radiance', .45, up, 3, newUltExtras());
-  ultPose('radiance', .99, down, 6.6, newUltExtras());
-  assert.ok(up.lift > 1 && up.air > .9); assert.ok(down.lift < .1);
-  assert.ok(up.handR.x < 0 && up.handL.x > 0);
+  const gather = makePose(), fire = makePose();
+  const extras = newUltExtras();
+  ultPose('radiance', .45, gather, 6, extras);
+  ultPose('radiance', .7, fire, 9.8, newUltExtras());
+  assert.equal(gather.lift, 0); assert.equal(gather.air, 0); assert.equal(extras.hideWeapon, true);
+  assert.ok(fire.handR.z > gather.handR.z + .3 && fire.handL.z > gather.handL.z + .3);
   const rig = new CharacterRig({ archetype:'ronin', coatColor:0xeeeeee, trimColor:0xffcc77 });
   const def = classDef('celestial'); rig.setHeroClass('celestial', def.swatches[0], def.glow); const w=cloneWeapon(def.equip); rig.equipWeaponModel(w);
   rig.playActionAnimation('ult_radiance', ULT.radiance.dur);
@@ -530,4 +532,52 @@ test('shadow-step searches, reappears behind scaled foes, and restores interrupt
     SCRIPTS.daggers.tick(c,.92,0);assert.equal(hero.visible,false);
     SCRIPTS.daggers.end(c);assert.equal(hero.visible,true);assert.deepEqual(spoken,['stop']);
   }
+});
+
+
+test('Celestial wings are matte layered surfaces with idle and walking beats and owned geometry', () => {
+  const def=classDef('celestial'), rig=new CharacterRig({archetype:'ronin',coatColor:def.swatches[0],trimColor:def.glow});
+  rig.setHeroClass('celestial',def.swatches[0],def.glow);
+  const wing=rig.root.getObjectByName('celestial-wing-left'), tip=wing.getObjectByName('celestial-wing-tip');
+  const primary=wing.getObjectByName('celestial-primary-feathers');
+  assert.ok(tip && primary && wing.getObjectByName('celestial-secondary-feathers') && wing.getObjectByName('celestial-covert-feathers'));
+  assert.equal(primary.material.metalness,0); assert.ok(primary.material.roughness>.8);
+  const geometry=primary.geometry, before=geometry.attributes.position.array.slice();
+  let disposed=0; geometry.addEventListener('dispose',()=>disposed++);
+  const sample=(speed)=>{const angles=[]; for(let i=0;i<500;i++){rig.updateLocomotion(.02,speed,false,false,'magic');angles.push(wing.rotation.y);} return Math.max(...angles)-Math.min(...angles)};
+  assert.ok(sample(0)>.2,'idle includes an occasional flap'); assert.ok(sample(.5)>.3,'walking includes an occasional flap');
+  assert.ok(before.some((v,i)=>Math.abs(v-geometry.attributes.position.array[i])>1e-4),'feathers flex');
+  rig.setHeroClass('samurai',classDef('samurai').swatches[0],classDef('samurai').glow);
+  assert.equal(disposed,1,'wing geometry disposed on rebuild');
+});
+
+test('Justice Blast cues the selected voice, hand charge, beam and three contacts once', async () => {
+  const THREE=await import('three');
+  const {UltimateDirector}=await vite.ssrLoadModule('/src/systems/UltimateDirector.ts');
+  const {CineOverlay}=await vite.ssrLoadModule('/src/ui/CineOverlay.ts');
+  const {CineGrade}=await vite.ssrLoadModule('/src/world/CineGrade.ts');
+  const {ImpactFx}=await vite.ssrLoadModule('/src/world/ImpactFrames.ts');
+  const {TimeScale}=await vite.ssrLoadModule('/src/core/TimeScale.ts');
+  const d=classDef('celestial'), rig=new CharacterRig({archetype:'ronin',coatColor:d.swatches[0],trimColor:d.glow});
+  rig.setHeroClass('celestial',d.swatches[0],d.glow);const w=cloneWeapon(d.equip);rig.equipWeaponModel(w);
+  const foe=new THREE.Group();foe.position.z=5;foe.add(new THREE.Mesh(new THREE.BoxGeometry(1,2,1),new THREE.MeshBasicMaterial()));
+  const lines=[],hits=[],fx=[],errors=[]; let stops=0,prepare=0;
+  const names=['begin','flash','hit','speed','scope','end','say'];const old=Object.fromEntries(names.map(k=>[k,CineOverlay[k]]));
+  const punch=CineGrade.punch,trigger=ImpactFx.trigger,raf=globalThis.requestAnimationFrame,warn=console.warn,stop=TimeScale.hitStop,slow=TimeScale.slowMo;
+  try {
+    for(const k of names) CineOverlay[k]=()=>{};CineGrade.punch=()=>{};ImpactFx.trigger=()=>{};TimeScale.hitStop=()=>{};TimeScale.slowMo=()=>{};console.warn=(...v)=>errors.push(v.join(' '));
+    const ctl={collectProps:()=>[],freeDistance:()=>Infinity,startCinematic:()=>{},endCinematic:()=>{},triggerShake:()=>{}};
+    const vfx=new Proxy({}, {get:()=>()=>{}}),voices={prepareJustice:()=>prepare++,justice:k=>lines.push(k),stop:()=>stops++};
+    const sound=new Proxy({voices},{get:(t,k)=>t[k]??(()=>{})});
+    globalThis.requestAnimationFrame=cb=>setImmediate(()=>{rig.actionPoseTimer-=.14;rig.updateLocomotion(.001,0,false,true,w.category);cb(performance.now());});
+    const director=new UltimateDirector(new THREE.PerspectiveCamera(),ctl,vfx,sound);
+    director.fx=new Proxy({}, {get:(_,key)=>(...args)=>fx.push([key,...args])});
+    const home=rig.root.position.clone(),enemyHome=foe.position.clone();
+    await director.play({player:{root:rig.root,human:rig,beast:null,home},enemy:{root:foe,human:null,beast:null,home:enemyHome},weapon:w,color:0xffd36b,lethal:false,onHit:(i,n)=>hits.push([i,n])});
+    assert.equal(prepare,1);assert.deepEqual(lines,['charge','fire','end']);assert.ok(stops>=1);
+    assert.deepEqual(hits,[[0,3],[1,3],[2,3]]);assert.equal(fx.filter(x=>x[0]==='justiceBeam').length,1);
+    assert.equal(fx.filter(x=>x[0]==='chargeGlow').length,1);
+    const beam=fx.find(x=>x[0]==='justiceBeam');assert.ok(beam[1].z<beam[2].z && beam[2].z>=enemyHome.z);
+    assert.equal(director.active,false);assert.ok(rig.root.position.distanceTo(home)<1e-6);assert.deepEqual(errors,[]);
+  } finally {Object.assign(CineOverlay,old);CineGrade.punch=punch;ImpactFx.trigger=trigger;globalThis.requestAnimationFrame=raf;console.warn=warn;TimeScale.hitStop=stop;TimeScale.slowMo=slow;}
 });

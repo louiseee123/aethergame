@@ -36,3 +36,12 @@ as timing and silhouette guides. Walk uses overlapping stance phases; run uses
 shorter contacts and a flight phase, with stronger recovery, counter-rotation,
 forward lean and delayed arm swing. Stride and cadence still follow measured
 movement, and weapon-specific carries, IK and action blends remain in control.
+
+### Celestial wing references
+
+The original `build_angel_feather.py` Blender mesh supplies curved, tapered
+feathers for two jointed wings. The renderer overlaps long primaries, mid-sized
+secondaries and small coverts, with flexible tips and matte two-sided materials.
+The layered anatomy and shoulder attachment were informed by [covert feather
+anatomy](https://en.wikipedia.org/wiki/Covert_feather) and [angel wing shape and
+feather layering](https://www.alibaba.com/product-insights/mastering-the-art-of-drawing-angel-wings-step-by-step-techniques-for-realistic-and-elegant-designs.html).

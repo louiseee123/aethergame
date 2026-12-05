@@ -877,15 +877,16 @@ export class RoninAnimator {
         P.twoHand = 0;
         break;
       case 'celestial': {
-        // An open-handed, balanced caster; there is no staff or firearm to carry.
-        P.pelvisX = -0.015; P.pelvisY = -0.06; P.pelvisZ = 0; P.pelvisPitch = 0;
-        P.pelvisYaw = 0.08; P.pelvisRoll = -0.02;
-        P.chestYaw = -0.08; P.chestPitch = breathe * 0.01; P.chestRoll = 0;
-        P.headYaw = 0.05; P.headPitch = -0.04; P.headRoll = 0;
-        P.footL.x = 0.27; P.footL.z = 0.18; P.footL.yaw = 0.12;
-        P.footR.x = -0.25; P.footR.z = -0.14; P.footR.yaw = -0.28;
-        P.handR.set(-0.4, 0.38 + breathe * 0.008, 0.4); P.handL.set(0.4, 0.42 + breathe * 0.008, 0.34);
-        P.swordF.set(0, 0.2, 1); P.swordUp.set(0, 1, 0); P.twoHand = 0;
+        // A calm archangel: open chest, grounded asymmetry and a protective palm.
+        P.pelvisX = -.045; P.pelvisY = -.045; P.pelvisZ = -.01;
+        P.pelvisYaw = -.12; P.pelvisRoll = -.045; P.pelvisPitch = 0;
+        P.chestYaw = .12; P.chestPitch = -.035 + breathe * .009; P.chestRoll = .035;
+        P.headYaw = -.1; P.headPitch = -.09; P.headRoll = -.02;
+        P.footL.x = .22; P.footL.z = .24; P.footL.yaw = .22;
+        P.footR.x = -.28; P.footR.z = -.16; P.footR.yaw = -.35;
+        P.handR.set(-.43, .14 + breathe * .01, .18);
+        P.handL.set(.42, .48 + breathe * .012, .36);
+        P.swordF.set(-.12, .15, 1); P.swordUp.set(0, 1, 0); P.twoHand = 0;
         break;
       }
       case 'mage':
@@ -990,10 +991,13 @@ export class RoninAnimator {
         if (this.swordKind !== 'pole') { P.swordF.set(.5,-.22,.82); P.swordUp.set(0,1,0); }
         break;
       case 'celestial':
-        P.pelvisY = -.08 + bounce*.007; P.pelvisYaw = .08; P.chestYaw = -.07;
-        P.headYaw = .06; P.headPitch = -.05; P.footL.x = .30; P.footL.z = .20; P.footR.x = -.28; P.footR.z = -.17;
-        P.handR.set(-.34,.54+breathe*.016,.51); P.handL.set(.38,.52-breathe*.014,.4);
-        P.swordF.set(0,.1,1); P.swordUp.set(0,1,0); P.twoHand = P.shaft = 0;
+        // A forward guarding palm and a reserved hand ready to gather light.
+        P.pelvisY = -.14 + bounce * .007; P.pelvisYaw = -.18; P.chestYaw = .14;
+        P.chestPitch = .04; P.headYaw = -.12; P.headPitch = -.08;
+        P.footL.x = .32; P.footL.z = .30; P.footL.yaw = .22;
+        P.footR.x = -.29; P.footR.z = -.27; P.footR.yaw = -.45;
+        P.handR.set(-.40, .30 + breathe * .012, .12); P.handL.set(.38, .55 - breathe * .014, .53);
+        P.swordF.set(-.12, .18, 1); P.swordUp.set(0, 1, 0); P.twoHand = P.shaft = 0;
         break;
     }
   }

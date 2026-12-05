@@ -229,19 +229,25 @@ export function ultPose(id: UltId, u: number, A: UltPoseTarget, t: number, X: Ul
 
     // ---------------------------------------------------------------------------------------------------------------
     case 'radiance': {
-      // Ascend with wings spread, gather light overhead, then cast judgment down on the foe.
-      const rise = ease(seg(u, .10, .32)) * (1 - ease(seg(u, .82, .98)));
-      const open = ease(seg(u, .18, .4));
-      const cast = ease(seg(u, .68, .76));
-      A.lift = 1.65 * rise; A.air = rise;
-      A.pelvisY = -.08 * (1 - rise); A.chestPitch = -.12 * rise + .26 * cast * rise;
-      A.headPitch = -.18 * rise + .25 * cast; A.chestRoll = .025 * Math.sin(t * 2) * rise;
-      A.handR.set(lerp(-.27, -.56, open), lerp(.42, .95, open) - cast*.27, lerp(.35, .12, open) + cast*.48);
-      A.handL.set(lerp(.27, .56, open), lerp(.42, .95, open) - cast*.27, lerp(.35, .12, open) + cast*.48);
-      A.swordF.set(0, .2, 1); A.swordUp.set(0,1,0);
-      A.poleR.set(-.7,-.2,-.6); A.poleL.set(.7,-.2,-.6);
-      feet(A, [.23,-.12,.15], [-.23,.12,-.15]);
-      A.footL.lift = .14 * rise; A.footR.lift = .08 * rise;
+      // Grounded two-handed gathering at the hip, then both palms drive a
+      // sustained beam forward. The torso and front foot brace against recoil.
+      const gather = ease(seg(u, .14, .30));
+      const fire = ease(seg(u, .53, .59));
+      const recover = ease(seg(u, .87, .99));
+      const hold = 1 - recover;
+      const tremor = Math.sin(t * 23) * .012 * gather * (1 - fire);
+      A.lift = 0; A.air = 0; A.twoHand = 0; A.carry = 1;
+      A.pelvisY = -.10 - .13 * gather * hold;
+      A.pelvisYaw = -.26 * gather * hold + .16 * fire * hold;
+      A.chestYaw = -.34 * gather * hold + .30 * fire * hold;
+      A.chestPitch = .08 * gather - .16 * fire * hold;
+      A.headYaw = -A.chestYaw * .7; A.headPitch = -.10;
+      A.handR.set(lerp(-.39, -.29, gather) + .10 * fire, lerp(.36, .27, gather) + .30 * fire + tremor, lerp(.26, .33, gather) + .36 * fire);
+      A.handL.set(lerp(.42, -.08, gather) + .20 * fire, lerp(.43, .31, gather) + .26 * fire - tremor, lerp(.30, .36, gather) + .35 * fire);
+      A.swordF.set(0, .06, 1); A.swordUp.set(0, 1, 0);
+      A.poleR.set(-.9, -.15, -.6); A.poleL.set(.85, -.15, -.6);
+      feet(A, [.31, .30, .18], [-.29, -.32, -.45]);
+      X.hideWeapon = u < .94;
       break;
     }
 

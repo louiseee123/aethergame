@@ -90,6 +90,10 @@ export class UltimateDirector {
       this.sound.voices?.stop();
       this.sound.voices?.prepareAssassin();
     }
+    if (!combo && id === 'radiance') {
+      this.sound.voices?.stop();
+      this.sound.voices?.prepareJustice();
+    }
     const beast = combo ? o.beast ?? null : null;
     this.running = true;
 

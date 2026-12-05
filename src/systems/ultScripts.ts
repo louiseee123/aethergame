@@ -873,33 +873,57 @@ const judge: UltScript = {
   },
 };
 
-// Celestial's light is a descending constellation, not the mage's cannon blast.
+/** A live point between the caster's actual hands, shared by the charge and beam. */
+function justiceAnchor(c: UltCtx): THREE.Object3D {
+  let anchor = c.st.justiceAnchor as THREE.Object3D | undefined;
+  if (!anchor) { anchor = new THREE.Object3D(); c.st.justiceAnchor = anchor; }
+  const right = c.hero.handWorld(new THREE.Vector3(), 'right');
+  const left = c.hero.handWorld(new THREE.Vector3(), 'left');
+  anchor.position.copy(right).add(left).multiplyScalar(.5).addScaledVector(c.f, .10);
+  return anchor;
+}
+
+// Justice Blast: gather light between two palms and drive one sustained beam
+// through the target, with an original voiced call rather than a stock bark.
 const radiance: UltScript = {
-  eye: [.04, .16, .35, .46],
+  eye: [.04, .16, .48, .62],
   keys: c => [
     ...open(c, .05, .14, .21),
-    { u:.32, p:()=>c.H_(-3.5,.7,2.5), l:()=>c.CHEST_(0,.4,0), fov:48, e:'io' },
-    { u:.49, p:()=>c.H_(2.8,2.1,3), l:()=>c.CHEST_(0,.3,0), fov:45, e:'lin' },
-    { u:.51, cut:true, p:()=>c.E_(2.4,3.5,-2), l:()=>c.F_(0,0,0), fov:52 },
-    { u:.72, p:()=>c.E_(-2.5,4,-2), l:()=>c.F_(0,0,0), fov:48, e:'lin', sh:.014 },
-    { u:.75, cut:true, p:()=>c.M_(-c.dist*.95,4,-c.dist*.15), l:()=>c.F_(0,.5,0), fov:52, sh:.035 },
-    { u:1, p:()=>c.M_(-c.dist*.95,2,-c.dist*.25), l:()=>c.M_(0,1,0), fov:50, e:'out' },
+    { u: .25, cut: true, p: () => c.H_(-3.1, 1.45, 3.9), l: () => c.CHEST_(0, -.08, .2), fov: 48 },
+    { u: .42, p: () => c.H_(-2.8, 1.35, 3.4), l: () => c.CHEST_(0, -.08, .2), fov: 46, e: 'io' },
+    { u: .52, p: () => c.H_(-2.5, 1.35, 3.2), l: () => c.CHEST_(0, -.08, .2), fov: 44, e: 'in' },
+    { u: .58, cut: true, p: () => c.M_(-Math.max(6, c.dist * 1.2), 2.0, -.3), l: () => c.M_(0, 1.05, 0), fov: 48, sh: .025 },
+    { u: .70, p: () => c.M_(-Math.max(5.5, c.dist * 1.1), 1.8, .4), l: () => c.F_(0, 0, 0), fov: 45, e: 'lin', sh: .03 },
+    { u: .76, cut: true, p: () => c.E_(1.8, 1.4, -2.6), l: () => c.F_(0, 0, 0), fov: 38, sh: .045 },
+    { u: .86, p: () => c.E_(-1.8, 1.7, -2.5), l: () => c.F_(0, 0, 0), fov: 44, e: 'out' },
+    { u: .90, cut: true, p: () => c.H_(2.7, 1.5, 3.5), l: () => c.CHEST_(0, 0, 0), fov: 46 },
+    { u: 1, p: () => c.M_(-c.dist * .85, 1.8, -1.2), l: () => c.M_(0, 1.1, 0), fov: 50, e: 'io' },
   ],
   cues: c => [
-    ...eyeCues(c,.06,.15),
-    {u:.21,fn:()=>{ c.sound.playUltIgnite(); c.fx.pillar(c.H, 5, .36, c.color, 1.1); c.vfx.spawnShockwave(c.H,c.color,.8); }},
-    {u:.36,fn:()=>{ c.sound.playUltTick(1.4); c.fx.converge(c.hero.muzzlePoint, 0xffe8aa, 1.0, 24, 1.2); }},
-    {u:.44,fn:()=>{ c.fx.glint(c.chest, 0xffffff, 1.2, .6); c.sound.playUltTick(2); }},
+    ...eyeCues(c, .06, .15),
+    { u: .02, fn: () => { c.sound.voices?.justice('charge'); CineOverlay.say('Let the heavens bear witness. I gather the light for those who cannot stand alone.', 5500); } },
+    { u: .23, fn: () => { c.sound.playUltIgnite(); c.fx.converge(justiceAnchor(c), c.color, 3.8, 30, 1.6); c.fx.chargeGlow(justiceAnchor(c), c.color, 5.1, 1.5); } },
+    { u: .42, fn: () => { c.sound.voices?.justice('fire'); CineOverlay.say('Face the dawn! Justice Blast!', 3300); c.sound.playUltTick(1.6); } },
+    { u: .59, fn: () => {
+      const start = justiceAnchor(c).position.clone();
+      const end = c.foeNow.clone().addScaledVector(c.f, c.foeR + 1);
+      c.fx.justiceBeam(start, end, .38 * Math.min(c.k, 1.6), c.color, 3.4);
+      c.fx.glint(start, 0xffffff, 1.8, .7); c.flash(0xfff5d4, 230, .6);
+      c.sound.playUltIgnite(); c.shake(.45, .5);
+    } },
+    { u: .73, fn: () => { c.sound.voices?.justice('end'); CineOverlay.say('No shadow can endure this radiance.', 3000); } },
   ],
-  hit: (c,i) => {
-    const at = c.E.clone().addScaledVector(c.l, i === 0 ? -c.foeR*.45 : i === 1 ? c.foeR*.45 : 0);
-    c.fx.pillar(at, Math.max(7,c.foeTop+5), (i===2 ? .8 : .38)*Math.min(c.k,2), i===2 ? 0xffe5a0 : c.color, .9);
-    c.vfx.spawnShockwave(at, c.color, i===2 ? 2.2 : 1.0);
-    c.vfx.spawnImpactPop(at,c.color,true); c.sound.playHit(true);
-    c.shake(i===2 ? .85 : .3,.4); c.stop(i===2 ? 160 : 70);
-    if(i===2){ c.flash(0xfff1c6,350,.75); c.fx.burst(c.E,0xffe5a0,Math.min(c.k,2)); c.frame(3,'gun',0); c.react('launch',.8); c.slow(.45,500); c.sound.playFinisher(); }
-    else c.react('stagger',.35);
+  hit: (c, i, n) => {
+    const last = i === n - 1;
+    c.vfx.spawnImpactPop(c.E, c.color, true); c.vfx.spawnImpactSparks(c.E, last);
+    c.sound.playHit(true); c.shake(last ? .9 : .35, last ? .55 : .25); c.stop(last ? 150 : 45);
+    if (last) {
+      c.flash(0xfff3cc, 330, .75); c.fx.burst(c.E, c.color, Math.min(c.k, 2));
+      c.frame(3, 'gun', 0); c.react('blown', .8); c.sound.playFinisher();
+    } else c.react('shake', .65);
   },
+  tick: c => { justiceAnchor(c); },
+  end: c => { c.sound.voices?.stop(); },
 };
 
 export const SCRIPTS: Record<UltId, UltScript> = { iaido, quickdraw, snipe, barrage, blast, slam, reap, whirl, flurry, judge, radiance, daggers };

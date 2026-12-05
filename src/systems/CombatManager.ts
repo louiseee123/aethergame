@@ -1294,7 +1294,7 @@ export class CombatManager {
     const targetPos = this.enemyCtrl.position.clone();
 
     this.activeActorBanner = `OVERDRIVE ULTIMATE: ${ultName.toUpperCase()}`;
-    if (!(this.stats.heroClass === 'assassin' && (w.subType === 'Wraith Blades' || w.subType === 'Dual Blades')))
+    if (!(this.stats.heroClass === 'assassin' && (w.subType === 'Wraith Blades' || w.subType === 'Dual Blades')) && w.subType !== 'Light')
       this.sound.voices?.hero(this.stats.heroClass === 'celestial' ? 'celestial_ultimate' : 'ult', { force: true });
     this.uiHooks.onBattleLog(`${this.stats.name} awakens 100% Aether Resonance: ${ultName}!`, 'crit');
     this.uiHooks.onCombatStateUpdated(this.buildUIState());

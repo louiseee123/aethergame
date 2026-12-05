@@ -382,6 +382,25 @@ export class UltimateFx {
     setTimeout(geoDispose, life * 1000 + 600);
   }
 
+  /** A warm, translucent beam with a narrower luminous core for Justice Blast. */
+  public justiceBeam(from: THREE.Vector3, to: THREE.Vector3, radius: number, color: number, life = 3.4): void {
+    const len = from.distanceTo(to);
+    const geo = new THREE.CylinderGeometry(1, 1, 1, 20, 1, true);
+    geo.rotateX(Math.PI / 2); geo.translate(0, 0, .5);
+    const outerMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .42, depthWrite: false, side: THREE.DoubleSide });
+    const coreMat = new THREE.MeshBasicMaterial({ color: 0xfff9e5, transparent: true, opacity: .88, depthWrite: false, side: THREE.DoubleSide });
+    const outer = new THREE.Mesh(geo, outerMat), core = new THREE.Mesh(geo.clone(), coreMat);
+    const group = new THREE.Group(); group.add(outer, core); group.position.copy(from); group.lookAt(to);
+    outer.renderOrder = core.renderOrder = 7;
+    this.vfx.addEffect({ mesh: group, life, maxLife: life, dispose: true, tick: (_dt, k) => {
+      const t = 1 - k, grow = easeOut(t / .08), fade = Math.min(1, k / .16);
+      const flicker = 1 + .07 * Math.sin(t * 60);
+      outer.scale.set(radius * flicker * fade, radius * flicker * fade, len * grow);
+      core.scale.set(radius * .43 * fade, radius * .43 * fade, len * grow);
+      outerMat.opacity = .42 * fade; coreMat.opacity = .88 * fade;
+    }});
+  }
+
   /** the finishing flourish: a soft column of light, a ground shockwave, sparks and a flare (replaces the solid overdrive cylinder) */
   public burst(pos: THREE.Vector3, color: number, k = 1): void {
     this.pillar(pos, 7 * k, 0.5 * k, color, 0.8);
