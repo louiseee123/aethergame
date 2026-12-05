@@ -38,6 +38,8 @@ const HERO: Record<string, { chance: number; prio: number }> = {
   atk: { chance: 0.4, prio: 0 },
   boxer_punch: { chance: 1, prio: 0 },
   boxer_hurt: { chance: 1, prio: 1 },
+  boxer_walk: { chance: 1, prio: 0 },
+  boxer_battle: { chance: 1, prio: 2 },
   heavy: { chance: 0.6, prio: 1 },
   crit: { chance: 0.7, prio: 1 },
   hurt: { chance: 0.55, prio: 1 },
@@ -57,9 +59,11 @@ const HERO: Record<string, { chance: number; prio: number }> = {
 };
 
 /** Boxer battle barks share the arrival actor; skill and combo lines are separate. */
-export const BOXER_BARKS: Record<'boxer_punch' | 'boxer_hurt', VoiceClip[]> = {
+export const BOXER_BARKS: Record<'boxer_punch' | 'boxer_hurt' | 'boxer_walk' | 'boxer_battle', VoiceClip[]> = {
   boxer_punch: [2.736, 3.456, 3.744, 2.064, 4.104, 2.736, 1.296, 2.256, 1.416, 3.576, 2.088, 2.808, 1.896].map((d, i) => ({ f: `boxer/punch_${i + 1}.mp3`, d })),
   boxer_hurt: [3.576, 2.064, 1.2, 2.64, 3.168, 1.8, 3.984, 1.968, 3.024].map((d, i) => ({ f: `boxer/hit_${i + 1}.mp3`, d })),
+  boxer_walk: [2.544, 2.064, 2.088, 2.808, 3.624].map((d, i) => ({ f: `boxer/walk_${i + 1}.mp3`, d })),
+  boxer_battle: [1.824, 2.208, 3.144].map((d, i) => ({ f: `boxer/battle_${i + 1}.mp3`, d })),
 };
 
 /** how often a foe shouts for each kind of moment, and how much it matters on the foes' channel */

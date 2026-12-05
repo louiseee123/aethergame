@@ -90,7 +90,7 @@ test('Boxer arrival recordings preload separately and use the normal mute and pi
   for(const name of ['arrival','roar'])await access(new URL(`../src/assets/voice/boxer/${name}.mp3`,import.meta.url));
   const bank=Object.create(VoiceBank.prototype),decoded=[],played=[];
   Object.assign(bank,{enabled:true,heroRate:.9,buffer:f=>{decoded.push(f);return Promise.resolve(null)},play:(...args)=>played.push(args)});
-  bank.prepareArrival('boxer');assert.deepEqual(decoded.slice(0,2),['boxer/arrival.mp3','boxer/roar.mp3']);assert.equal(decoded.length,24);
+  bank.prepareArrival('boxer');assert.deepEqual(decoded.slice(0,2),['boxer/arrival.mp3','boxer/roar.mp3']);assert.equal(decoded.length,32);
   decoded.length=0;bank.prepareArrival('samurai');assert.deepEqual(decoded,['arrival/where.mp3','arrival/hands.mp3','arrival/realm.mp3']);
   bank.boxerArrival('arrival');bank.boxerArrival('roar');assert.deepEqual(played.map(x=>x[0].f),['boxer/arrival.mp3','boxer/roar.mp3']);assert.equal(played[0][4],.9);
   bank.enabled=false;bank.boxerArrival('roar');assert.equal(played.length,2);

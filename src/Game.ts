@@ -27,6 +27,7 @@ import { BOSS_LINES } from './data/bossLines';
 import { foeVoice } from './data/foeBarks';
 import { CharacterStats } from './systems/CharacterStats';
 import { CombatManager } from './systems/CombatManager';
+import { BoxerWalkingChatter } from './systems/BoxerWalkingChatter';
 import { CompanionManager } from './systems/CompanionManager';
 import { DuelInitiationSystem } from './systems/DuelInitiationSystem';
 import { EnemyAIController, EnemySpawnConfig } from './systems/EnemyAIController';
@@ -128,6 +129,7 @@ export class Game {
   private titleViewActive = false;
   /** the pause / settings panel is open: the world (and everything in it) holds still */
   private paused = false;
+  private readonly boxerWalkingChatter = new BoxerWalkingChatter();
   private metNpcs = new Set<string>();
   /** how many times the hero has spoken to each townsperson (greetings rotate), who has already thanked him for the monster */
   private npcVisits = new Map<string, number>();
@@ -2599,6 +2601,7 @@ export class Game {
         this.stateManager.state === GameState.DuelInitiation ||
         this.stateManager.state === GameState.Combat;
 
+      const beforeX = this.player.position.x, beforeZ = this.player.position.z;
       this.player.update(dt, this.cameraCtrl.yaw, inCombatPose);
       if (this.arrivalFilm.active) {
         this.arrivalFilm.update(dt);
@@ -2622,6 +2625,12 @@ export class Game {
         // cannot be pulled into a duel before they have answered.
         this.duelSystem.update(dt, this.enemies);
       }
+      const walkingBoxer = this.stats.heroClass === 'boxer' && this.voices.enabled &&
+        this.stateManager.state === GameState.Exploration && !this.player.isMounted && this.player.isGrounded &&
+        !this.paused && !this.tutorial.isOpen && !this.ui.isModalOpen() && !this.ui.isDialogueOpen() &&
+        !this.arrivalFilm.active && !this.aftermathFilm.active && !this.unseal.active && !this.legendFilm.active && !this.evolutionFilm.active &&
+        Math.hypot(this.player.position.x - beforeX, this.player.position.z - beforeZ) > dt * 0.15;
+      this.boxerWalkingChatter.update(dt, walkingBoxer, () => this.voices.hero('boxer_walk'));
       this.reapDefeated();
       // the townsfolk watch the monster that stalks them
       const stalker = this.liveMonster();

@@ -307,7 +307,9 @@ export class CombatManager {
     const uiState = this.buildUIState();
     this.uiHooks.onCombatStart(uiState);
     if (gapFactor < 1) this.uiHooks.onBattleLog(`Level disadvantage: outgoing damage is ${Math.round(gapFactor * 100)}% against this foe. Level up to close the gap.`, 'system');
-    this.foeBark('engage', { delay: 0.5 });
+    // Let the Boxer react first; the opponent still gets their own engagement bark.
+    const boxerLine = this.stats.heroClass === 'boxer' ? this.sound.voices?.hero('boxer_battle', { force: true }) ?? 0 : 0;
+    this.foeBark('engage', { delay: Math.max(0.5, boxerLine + 0.25) });
     this.armStall();
 
     if (ambushStrike) {
