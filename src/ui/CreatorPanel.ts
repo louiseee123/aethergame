@@ -76,6 +76,12 @@ const defaults = (cls: HeroClassId): CreatorState => {
   return { cls, name: HERO_NAMES[0], coat: d.swatches[0], glow: d.glow, look: { ...DEFAULT_LOOK }, weapon: d.equip };
 };
 
+/** Wrap around the available classes in either direction. */
+export function adjacentClass(current: HeroClassId, direction: -1 | 1): HeroClassId {
+  const index = Math.max(0, CLASS_ORDER.indexOf(current));
+  return CLASS_ORDER[(index + direction + CLASS_ORDER.length) % CLASS_ORDER.length];
+}
+
 export class CreatorPanel {
   public state: CreatorState;
   private readonly card: HTMLElement;
@@ -134,8 +140,9 @@ export class CreatorPanel {
     const tiles = CLASS_ORDER.map((c) => {
       const d = HERO_CLASSES[c];
       const [r, g, b] = [(d.glow >> 16) & 255, (d.glow >> 8) & 255, d.glow & 255];
-      return `<button type="button" class="cls-tile" data-cls="${c}" role="radio" title="${d.name}: ${d.tag}" style="--c:${hex(d.glow)};--g1:rgba(${r},${g},${b},.62);--g2:rgba(${r},${g},${b},.26)">${glyph('cls_' + c, 34)}<b>${d.name}</b></button>`;
+      return `<button type="button" class="cls-tile" data-cls="${c}" role="radio" title="${d.name}: ${d.tag}" style="--c:${hex(d.glow)};--g1:rgba(${r},${g},${b},.62);--g2:rgba(${r},${g},${b},.26)"><span class="cls-emblem">${glyph('cls_' + c, 34)}</span><span class="cls-copy"><small>CHOOSE YOUR CLASS</small><b>${d.name}</b><span>${d.tag}</span><em>${d.blurb}</em></span></button>`;
     }).join('');
+    const dots = CLASS_ORDER.map((c) => `<button type="button" class="cls-dot" data-class-dot="${c}" aria-label="Select ${HERO_CLASSES[c].name}" title="${HERO_CLASSES[c].name}"></button>`).join('');
     const ic = (id: string, g: string, title: string): string => `<button type="button" class="sb-btn" id="${id}" title="${title}">${glyph(g, 20)}</button>`;
     return `
       <div class="brass-card cr-card">
@@ -145,7 +152,14 @@ export class CreatorPanel {
         <nav class="cr-tabs" role="tablist">${tab('hero', 'cls_samurai', 'Hero', true)}${tab('color', 'palette', 'Colour')}${tab('style', 'hat', 'Style')}</nav>
         <div class="cr-panes">
           <section class="cr-pane active" data-pane="hero">
-            <div id="class-picker" role="radiogroup" aria-label="Class">${tiles}</div>
+            <div class="class-carousel" aria-label="Choose a class">
+              <div class="class-carousel-row">
+                <button type="button" class="cls-arrow" id="class-prev" aria-label="Previous class">${glyph('chev_l', 18)}</button>
+                <div id="class-picker" role="radiogroup" aria-label="Class">${tiles}</div>
+                <button type="button" class="cls-arrow" id="class-next" aria-label="Next class">${glyph('chev_r', 18)}</button>
+              </div>
+              <div class="class-carousel-footer"><div class="cls-dots" aria-label="Choose class directly">${dots}</div><span id="class-count" aria-live="polite"></span></div>
+            </div>
             <div id="cls-wield"></div>
             <div class="cr-row">
               <label>Name</label>
@@ -224,8 +238,16 @@ export class CreatorPanel {
     this.root.querySelectorAll<HTMLButtonElement>('#class-picker .cls-tile').forEach((t) => {
       const on = t.dataset.cls === this.state.cls;
       t.classList.toggle('active', on);
+      t.hidden = !on;
+      t.tabIndex = on ? 0 : -1;
       t.setAttribute('aria-checked', on ? 'true' : 'false');
     });
+    this.root.querySelectorAll<HTMLButtonElement>('.cls-dot').forEach(dot => {
+      const on = dot.dataset.classDot === this.state.cls;
+      dot.classList.toggle('active', on);
+      if (on) dot.setAttribute('aria-current', 'true'); else dot.removeAttribute('aria-current');
+    });
+    this.q('#class-count').textContent = `${String(CLASS_ORDER.indexOf(this.state.cls) + 1).padStart(2, '0')} / ${String(CLASS_ORDER.length).padStart(2, '0')}`;
     const sub = this.q('#cls-sub');
     sub.textContent = d.tag;
     const first = this.q<HTMLInputElement>('#cust-name');
@@ -324,6 +346,14 @@ export class CreatorPanel {
   // ====================================================================================================================
   // events
   // ====================================================================================================================
+  private selectClass(c: HeroClassId): void {
+    if (c === this.state.cls) return;
+    const d = classDef(c);
+    this.state.cls = c; this.state.coat = d.swatches[0]; this.state.glow = d.glow;
+    this.state.weapon = d.equip; this.state.look = { ...this.state.look, helm: 0 };
+    this.open = null; this.paintAll(); this.afterChange(true);
+  }
+
   private wire(): void {
     const root = this.root;
     // tabs
@@ -334,22 +364,20 @@ export class CreatorPanel {
         root.querySelectorAll<HTMLElement>('.cr-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === this.tab));
       })
     );
-    // class
-    root.querySelectorAll<HTMLButtonElement>('#class-picker .cls-tile').forEach((t) =>
-      t.addEventListener('click', () => {
-        const c = (t.dataset.cls as HeroClassId) || 'samurai';
-        if (c === this.state.cls) return;
-        const d = classDef(c);
-        this.state.cls = c;
-        this.state.coat = d.swatches[0];
-        this.state.glow = d.glow;
-        this.state.weapon = d.equip;
-        this.state.look = { ...this.state.look, helm: 0 };
-        this.open = null;
-        this.paintAll();
-        this.afterChange(true);
-      })
-    );
+    // Carousel arrows wrap; dots remain direct selection targets. Keyboard
+    // users can also traverse the selected radio with Left/Right.
+    const stepClass = (direction: -1 | 1): void => this.selectClass(adjacentClass(this.state.cls, direction));
+    this.q('#class-prev').addEventListener('click', () => stepClass(-1));
+    this.q('#class-next').addEventListener('click', () => stepClass(1));
+    root.querySelectorAll<HTMLButtonElement>('.cls-dot').forEach(dot => dot.addEventListener('click', () => {
+      const cls = dot.dataset.classDot as HeroClassId;
+      if (CLASS_ORDER.includes(cls)) this.selectClass(cls);
+    }));
+    this.q('#class-picker').addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault(); stepClass(event.key === 'ArrowLeft' ? -1 : 1);
+      root.querySelector<HTMLButtonElement>('#class-picker .cls-tile.active')?.focus();
+    });
     // weapon in hand
     this.q('#cls-wield').addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('.wf');

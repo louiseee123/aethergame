@@ -770,3 +770,22 @@ test('Bisaya Boxer has a shirtless articulated body, trunks and paired boxing ga
   assert.ok(rig.skin.leftHand.getObjectByName('boxer-glove'));finiteRig(rig.root);
   const a=new THREE.Vector3();assert.ok(rig.ronin.eyeWorld(a).toArray().every(Number.isFinite));
 });
+
+test('boxer face features conform to and follow the head, and gloves remain paired', async () => {
+  const THREE=await import('three');const d=classDef('boxer');
+  const rig=new CharacterRig({archetype:'ronin',coatColor:d.swatches[0],trimColor:d.glow});
+  rig.setHeroClass('boxer',d.swatches[0],d.glow,DEFAULT_LOOK);const w=cloneWeapon(d.equip);rig.equipWeaponModel(w);
+  const head=rig.headGroup,face=head.getObjectByName('boxer-face');assert.ok(face&&face.visible);
+  for(const name of ['boxer-eye','boxer-pupil','boxer-brow','boxer-moustache','boxer-nose','boxer-mouth','boxer-goatee']) {
+    const feature=head.getObjectByName(name);assert.ok(feature&&feature.visible,name);assert.equal(feature.parent,head);
+    const p=feature.position;const surface=.145*Math.sqrt(Math.max(0,1-(p.x/.145)**2-((p.y-.012)/.19)**2));
+    assert.ok(Math.abs(p.z-surface)<.012,`${name} sits on the facial surface`);
+  }
+  assert.equal(head.getObjectByName('fighter-hair-cap').visible,false);
+  const eye=head.getObjectByName('boxer-eye');const local=eye.position.clone();
+  rig.playActionAnimation('thrust',1);for(let i=0;i<35;i++)rig.updateLocomotion(1/60,0,false,true,'melee');
+  assert.ok(eye.position.distanceTo(local)<1e-9);finiteRig(rig.root);
+  for(const hand of [rig.weaponModel,rig.skin.leftHand])for(const name of ['boxer-glove-body','boxer-glove-thumb','boxer-glove-cuff','boxer-glove-stitching','boxer-glove-badge'])assert.ok(hand.getObjectByName(name),name);
+  rig.setLook({...DEFAULT_LOOK,skin:5,helm:2});assert.equal(face.material.color.getHex(),0x52352e);assert.equal(eye.parent,head);
+  const out=new THREE.Vector3(),dir=new THREE.Vector3();rig.ronin.eyeWorld(out,dir);assert.ok(out.toArray().every(Number.isFinite));assert.ok(Math.abs(dir.length()-1)<1e-6);
+});

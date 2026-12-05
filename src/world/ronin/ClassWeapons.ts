@@ -317,16 +317,38 @@ export function buildStaff(weapon: WeaponDefinition, muzzle: THREE.Object3D, glo
 // Soft, rounded boxing gloves for the Bisaya Boxer, not the Mage's spiked plates.
 export function boxingGlove(weapon: WeaponDefinition, glowHex?: number): THREE.Group {
   const group = new THREE.Group(); group.name = 'boxer-glove';
-  const leather = std(0xb82035, .48, .02, glowHex ?? 0, glowHex ? .12 : 0);
-  const cuff = std(0xf1eee6, .75, .01);
-  const seam = std(0xe4b753, .55, .05);
-  const glove = put(group, new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), leather), -.025, .015, .015);
-  glove.scale.set(.14, .13, .16); glove.castShadow = true;
-  const thumb = put(group, new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), leather), .105, .025, -.015);
-  thumb.scale.set(.065,.075,.105); thumb.rotation.y = -.25; thumb.castShadow = true;
-  const band = put(group, rod(.10,.105,-.19,-.10,cuff,16),-.025,.015);
-  band.name = 'boxer-glove-cuff';
-  put(group, new THREE.Mesh(new THREE.BoxGeometry(.12,.012,.015), seam),-.025,.143,.015);
+  const leather = std(0xb91f35, .42, .02, glowHex ?? 0, glowHex ? .12 : 0);
+  const leatherDark = std(0x741a2b, .6, .01);
+  const cuff = std(0xf1eee6, .72, .01);
+  const seam = std(0xe8d8c0, .8, .01);
+  const gold = std(0xe6b941, .55, .05);
+  // A rounded, closed glove profile: wider over the knuckles, narrowing into
+  // the wrist. The lathe is laid on the fist's +Z axis.
+  const profile: [number, number][] = [[.002,-.15],[.085,-.15],[.105,-.10],[.122,-.04],[.139,.025],[.14,.095],[.115,.145],[.06,.175],[.002,.18]];
+  const geo = new THREE.LatheGeometry(profile.map(([r,z]) => new THREE.Vector2(r,z)), 32);
+  geo.rotateX(Math.PI / 2);
+  // Rotate X maps +Y to +Z; this keeps the actual knuckles at +Z.
+  const glove = put(group,new THREE.Mesh(geo,leather),-.025,.015,0);
+  glove.scale.y = .88; glove.castShadow = true; glove.name='boxer-glove-body';
+  const thumb = put(group,new THREE.Mesh(new THREE.SphereGeometry(1,24,16),leather),.075,-.035,-.015);
+  thumb.scale.set(.05,.06,.085); thumb.rotation.y=-.30; thumb.castShadow=true; thumb.name='boxer-glove-thumb';
+  const band = put(group,rod(.10,.103,-.19,-.105,cuff,24),-.025,.015); band.name='boxer-glove-cuff';
+  put(group,rod(.103,.103,-.19,-.18,leatherDark,24),-.025,.015);
+  // A shallow cuff patch and stitching, kept close to the surface.
+  const patch = put(group,new THREE.Mesh(new THREE.BoxGeometry(.08,.012,.06),gold),-.025,.118,-.145);
+  patch.name='boxer-glove-patch';
+  // Curved piping sits on the leather surface rather than floating above it.
+  const seamCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-.135,.090,.083),new THREE.Vector3(-.100,.121,.09),
+    new THREE.Vector3(-.025,.140,.095),new THREE.Vector3(.050,.121,.09),new THREE.Vector3(.085,.090,.083),
+  ]);
+  const piping = put(group,new THREE.Mesh(new THREE.TubeGeometry(seamCurve,24,.0025,6,false),seam));
+  piping.name='boxer-glove-stitching';
+  // An understated stitched badge follows the top of the glove.
+  const badge = put(group,new THREE.Mesh(new THREE.SphereGeometry(1,20,12),cuff),-.025,.132,.005);
+  badge.scale.set(.032,.004,.025); badge.name='boxer-glove-badge';
+  const badgeMark = put(group,new THREE.Mesh(new THREE.SphereGeometry(1,16,10),gold),-.025,.136,.005);
+  badgeMark.scale.set(.012,.002,.01);
   void weapon;
   return group;
 }

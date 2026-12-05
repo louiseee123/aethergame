@@ -173,7 +173,8 @@
   #stage-hint { bottom: 56px; font-size: 9px; }
 }
 @media (max-width: 700px) and (orientation: portrait) {
-  #class-picker { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .cls-tile { min-height: 104px; padding: 11px; }
+  .cls-copy em { font-size: 11px; }
   #start-modal.modal-backdrop { flex-direction: column; background: none; }
   #stage-zone { order: -1; flex: 1 1 0; min-height: 34dvh; }
   #start-modal .cr-card { --m: 0px; align-self: stretch; width: 100%; margin: 0; max-height: 58dvh; border-radius: 16px 16px 0 0; padding: 10px 14px 12px; }
@@ -212,5 +213,6 @@
   #start-modal .cr-ic { min-width: 44px; }
 }
 @media (max-width: 360px) and (orientation: portrait) {
-  #class-picker { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cls-copy em { display: none; }
+  .cls-tile { min-height: 92px; }
 }

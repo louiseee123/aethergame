@@ -14,7 +14,6 @@ export class BoxerHero extends FighterHero implements HeroSkin {
   private readonly trunks: THREE.MeshStandardMaterial;
   private readonly trunksLight: THREE.MeshStandardMaterial;
   private readonly hairCap: THREE.Mesh;
-  private readonly hairline: THREE.Mesh;
 
   constructor(rig: CharacterRig, opts: { shorts: number; look?: HeroLook }) {
     super(rig, { coatColor: opts.shorts, hairOrHatColor: 0x171319 });
@@ -55,15 +54,38 @@ export class BoxerHero extends FighterHero implements HeroSkin {
       mesh(foot,G.box(),dark,[0,-.078,.055],[.16,.018,.29]);
       for (let i=0;i<3;i++) mesh(foot,G.box(),white,[0,.018,.04+i*.045],[.09,.008,.009]);
     }
-    // Hide tall spikes while retaining the face and give the boxer a close,
-    // short haircut, rather than a mask or armour helmet.
-    this.hairCap = mesh(rig.headGroup,new THREE.SphereGeometry(1,16,10,0,Math.PI*2,0,Math.PI*.52),this.p.hair,[0,.15,.005],[.153,.115,.16]);
-    this.hairCap.name='boxer-short-hair';
-    // Low hairline and a subtle moustache suggest a seasoned ring fighter
-    // without attempting a literal portrait of any real person.
-    this.hairline = mesh(rig.headGroup, G.box(), this.p.hair, [0,.145,.127],[.23,.045,.06]);
-    this.hairline.name = 'boxer-hairline';
-    mesh(rig.headGroup, G.box(), this.p.hair, [0,-.061,.196],[.082,.011,.012]);
+    // Replace the inherited angular face, rather than layering details over
+    // its mismatched wedges. Everything is anchored in the head joint frame.
+    for (const child of rig.headGroup.children) {
+      if (child !== this.eyeGlow && child !== rig.headgearSocket) child.visible = false;
+    }
+    const head = rig.headGroup;
+    const face = mesh(head, G.sphere(12), this.p.skin, [0,.012,0], [.145,.19,.145], [0,0,0], true);
+    face.name = 'boxer-face';
+    // Analytic ellipsoid surface: eyes, brows and facial hair are placed on
+    // the curved face, with a little overlap to prevent gaps when animated.
+    const front = (x: number, y: number): number => .145 * Math.sqrt(Math.max(0, 1 - (x/.145)**2 - ((y-.012)/.19)**2));
+    const ink = this.p.hair;
+    for (const side of [-1, 1]) {
+      const ear = mesh(head, G.sphere(8), this.p.skin, [side*.142,.005,-.005], [.025,.042,.023]); ear.name = 'boxer-ear';
+      const x = side*.053;
+      const eyeZ = front(x,.047);
+      const eye = mesh(head, G.sphere(8), this.p.white, [x,.047,eyeZ-.001], [.023,.009,.004], [0,side*.35,0]);
+      eye.name = 'boxer-eye';
+      const pupil = mesh(head, G.sphere(8), this.p.iris, [x,.047,eyeZ+.004], [.007,.007,.003], [0,side*.35,0]);
+      pupil.name = 'boxer-pupil';
+      const brow = mesh(head, G.sphere(8), ink, [x,.073,front(x,.073)-.002], [.032,.006,.004], [0,side*.35,-side*.10]);
+      brow.name = 'boxer-brow';
+      const whisker = mesh(head, G.sphere(8), ink, [side*.024,-.054,front(side*.024,-.054)-.001], [.025,.006,.004], [0,side*.15,-side*.10]);
+      whisker.name = 'boxer-moustache';
+    }
+    const nose = mesh(head, G.sphere(10), this.p.skin, [0,-.003,front(0,-.003)-.003], [.019,.032,.020]); nose.name='boxer-nose';
+    const mouth = mesh(head, G.sphere(8), this.p.skinDark, [0,-.077,front(0,-.077)-.001], [.032,.005,.004]); mouth.name='boxer-mouth';
+    const chin = mesh(head, G.sphere(8), ink, [0,-.113,front(0,-.113)-.002], [.026,.013,.005]); chin.name='boxer-goatee';
+    // Close-fitting cap follows exactly the same ellipsoid as the skull.
+    this.hairCap = mesh(head,new THREE.SphereGeometry(1,32,18,0,Math.PI*2,0,1.05),ink,[0,.012,0],[.147,.192,.147]);
+    this.hairCap.name='boxer-short-hair'; this.hairCap.userData.rigOwnedGeometry = true;
+    this.eyeGlow.position.z = -.037;
     this.applyLook(opts.look ?? DEFAULT_LOOK);
   }
 
@@ -77,10 +99,16 @@ export class BoxerHero extends FighterHero implements HeroSkin {
     this.M.recolor(this.p.skinLight,tint(skin,.055));
     this.M.recolor(this.p.skinDark,tint(skin,-.075));
     this.M.recolor(this.p.hair,0x171319);this.M.recolor(this.p.hairLight,0x242026);
-    this.hairCap.scale.y = [.115, .085, .14][look.helm] ?? .115;
-    this.hairline.position.x = look.helm === 2 ? .025 : 0;
+    this.hairCap.scale.y = [.192, .188, .198][look.helm] ?? .192;
+  }
+  override eyeWorld(out: THREE.Vector3, dir?: THREE.Vector3): THREE.Vector3 {
+    const head = this.rig.headGroup;
+    head.updateWorldMatrix(true, false);
+    out.set(0,.047,.145).applyMatrix4(head.matrixWorld);
+    if (dir) dir.set(0,0,1).transformDirection(head.matrixWorld);
+    return out;
   }
   override setBodyArmorEquipped(_on: boolean): void { for (const item of this.dressing) item.visible = false; }
-  override setHeadgearEquipped(on: boolean): void { for (const s of this.hairSpikes) s.visible=false; if(this.hairCap)this.hairCap.visible=!on; if(this.hairline)this.hairline.visible=!on; }
+  override setHeadgearEquipped(on: boolean): void { for (const s of this.hairSpikes) s.visible=false; if(this.hairCap)this.hairCap.visible=!on; }
   override setScabbardVisible(_on: boolean): void { this.scabbardGroup.visible=false; }
 }
