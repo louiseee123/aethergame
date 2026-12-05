@@ -27,6 +27,16 @@ export interface DamageCalculationResult {
   counterDamageToAttacker: number;
 }
 
+/** Critical investment has diminishing returns; saved raw stats remain untouched. */
+export const effectiveCritChance = (raw: number): number => Math.max(2, raw <= 30 ? raw : 30 + 35 * (1 - Math.exp(-(raw - 30) / 35)));
+export const effectiveCritDamage = (raw: number): number => raw <= 1.8 ? Math.max(1, raw) : 1.8 + 0.7 * (1 - Math.exp(-(raw - 1.8) / 0.7));
+
+/** Fighting above your level remains possible, but a large gap should be dangerous. */
+export function levelDisadvantage(playerLevel: number, enemyLevel: number): number {
+  const gap = Math.max(0, enemyLevel - playerLevel - 3);
+  return Math.max(0.2, Math.pow(0.9, gap));
+}
+
 export class DamageCalculator {
   public static calculateEffectiveSpeed(c: CombatantSnapshot): number {
     const baseSpeed = Math.max(3, c.attributes.speed + c.weapon.speedModifier);
@@ -74,7 +84,7 @@ export class DamageCalculator {
       attacker.stages.critChance * 8 +
       (StatusEffectManager.hasStatus(attacker.statuses, 'focused') ? 20 : 0);
 
-    const clampedCrit = Math.max(2, Math.min(85, baseCrit));
+    const clampedCrit = effectiveCritChance(baseCrit);
     const isCritical = Math.random() * 100 < clampedCrit;
 
     // 3. Attack & Weapon Power
@@ -110,7 +120,8 @@ export class DamageCalculator {
     }
 
     // 6. Critical Multiplier & Random Variation (0.90x - 1.08x)
-    const critMult = isCritical ? attacker.attributes.critDamage : 1.0;
+    // Diminishing returns keep old high-crit saves viable without allowing uncapped one-hit builds.
+    const critMult = isCritical ? effectiveCritDamage(attacker.attributes.critDamage) : 1.0;
     const randomVariance = 0.9 + Math.random() * 0.18;
 
     const finalDamage = Math.max(3, Math.round(rawDamage * statusMod * critMult * randomVariance));

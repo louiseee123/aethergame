@@ -2,7 +2,7 @@
 // effect cues (UltimateDirector) are all functions of the SAME action progress u (0..1), so they stay in sync whatever
 // hit-stop or slow-motion does to the clock.
 
-export type UltId = 'iaido' | 'quickdraw' | 'snipe' | 'barrage' | 'blast' | 'slam' | 'reap' | 'whirl' | 'flurry' | 'judge';
+export type UltId = 'iaido' | 'quickdraw' | 'snipe' | 'barrage' | 'blast' | 'slam' | 'reap' | 'whirl' | 'flurry' | 'judge' | 'radiance' | 'daggers' | 'horizon' | 'boxer_roll';
 
 export interface UltDef {
   id: string;
@@ -10,13 +10,17 @@ export interface UltDef {
   action: string;
   /** seconds of simulated time */
   dur: number;
-  /** progress of every contact moment (damage lands on the LAST one) */
+  /** progress of every contact moment (Justice Blast deals damage throughout) */
   impacts: number[];
   name: string;
   tag: string;
 }
 
 export const ULT: Record<UltId, UltDef> = {
+  boxer_roll: { id: 'boxer_roll', action: 'ult_boxer_roll', dur: 15.5, impacts: [.63], name: 'Dempsey Fake-Out', tag: 'Bisaya Boxer · Overdrive' },
+  horizon: { id: 'horizon', action: 'ult_horizon', dur: 13, impacts: [.64, .69, .74, .79, .84], name: 'Horizon Spear', tag: 'Cavalier · Overdrive' },
+  daggers: { id: 'daggers', action: 'ult_daggers', dur: 12, impacts: [0.78, 0.84], name: 'Veil of Twin Fangs', tag: 'Assassin · Overdrive' },
+  radiance: { id: 'radiance', action: 'ult_radiance', dur: 14, impacts: [0.60, 0.63, 0.66, 0.69, 0.72, 0.75, 0.78, 0.81, 0.84], name: 'Justice Blast', tag: 'Celestial · Overdrive' },
   iaido: { id: 'iaido', action: 'ult_iaido', dur: 6.2, impacts: [0.42, 0.87], name: 'Moonlit Draw', tag: 'Iai · Overdrive' },
   quickdraw: { id: 'quickdraw', action: 'ult_quickdraw', dur: 5.2, impacts: [0.43, 0.49, 0.55, 0.61, 0.67, 0.73], name: 'Dead Man\'s Fan', tag: 'Gunslinger · Overdrive' },
   snipe: { id: 'snipe', action: 'ult_snipe', dur: 6.6, impacts: [0.705], name: 'Deadeye Execution', tag: 'Marksman · Overdrive' },
@@ -30,14 +34,19 @@ export const ULT: Record<UltId, UltDef> = {
 };
 
 /** which ultimate a weapon performs */
-export function ultFor(subType: string, category: string): UltId {
+export function ultFor(subType: string, category: string, heroClass?: string): UltId {
+  if (heroClass === 'boxer' && subType === 'Gauntlet') return 'boxer_roll';
+  if (heroClass === 'cavalier' && subType === 'Spear') return 'horizon';
+  if (heroClass === 'assassin' && (subType === 'Wraith Blades' || subType === 'Dual Blades')) return 'daggers';
   switch (subType) {
     case 'Katana':
       return 'iaido';
     case 'Longsword':
       return 'judge';
     case 'Short Sword':
+      return 'flurry';
     case 'Dual Blades':
+    case 'Wraith Blades':
       return 'flurry';
     case 'Heavy Blade':
       return 'slam';
@@ -47,13 +56,14 @@ export function ultFor(subType: string, category: string): UltId {
     case 'Twinblade':
     case 'Spear':
       return 'whirl';
-    case 'Wraith Blades':
     case 'Gauntlet':
       return 'flurry';
     case 'Bow':
       return 'snipe';
     case 'Staff':
       return 'blast';
+    case 'Light':
+      return 'radiance';
     case 'Pistol':
     case 'Revolver':
       return 'quickdraw';

@@ -3,6 +3,7 @@
 // Everything here is data: stats, skills, lair, lines of the townsfolk. Rigs live in world/monster, wiring in Game / EnemyAIController.
 import type { EnemyDefinition, SkillDefinition } from '../core/types';
 import { sk } from './bossSkills';
+import { DEN_X, DEN_Z } from './worldLayout';
 import type { NpcRole } from './npcs';
 
 export interface MonsterDef {
@@ -283,6 +284,8 @@ export const MONSTER_DEFS: MonsterDef[] = [
 
 // the patrol loop round each den: a lazy ring that the beast walks, never leaving its lair
 for (const m of MONSTER_DEFS) {
+  // The sealed monster lair is in the far eastern corner, not beside the settlement.
+  m.den.at = [DEN_X, DEN_Z];
   const [cx, cz] = m.den.at;
   m.lair = [0, 1, 2, 3, 4].map((i): [number, number] => {
     const a = 0.7 + i * 1.27 + m.island * 0.5;

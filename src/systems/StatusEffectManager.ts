@@ -3,7 +3,7 @@ import { StatBuffKey, StatStageModifiers, StatusEffectId, StatusEffectInstance }
 const STATUS_META: Record<StatusEffectId, { name: string; description: string }> = {
   bleeding: {
     name: 'Bleeding',
-    description: 'Loses 10% Max HP at the end of each turn.',
+    description: 'Loses 9% Max HP each turn (3% against bosses, further reduced by a level gap).',
   },
   stunned: {
     name: 'Stunned',
@@ -97,7 +97,8 @@ export class StatusEffectManager {
     combatantName: string,
     maxHp: number,
     currentHp: number,
-    list: StatusEffectInstance[]
+    list: StatusEffectInstance[],
+    bleedFraction = 0.09
   ): { newHp: number; bleedDamage: number; logs: string[]; remaining: StatusEffectInstance[] } {
     let hp = currentHp;
     let bleedDamage = 0;
@@ -105,7 +106,7 @@ export class StatusEffectManager {
 
     for (const s of list) {
       if (s.id === 'bleeding' && hp > 0) {
-        bleedDamage = Math.max(4, Math.round(maxHp * 0.09));
+        bleedDamage = Math.max(4, Math.round(maxHp * bleedFraction));
         hp = Math.max(0, hp - bleedDamage);
         logs.push(`${combatantName} suffers ${bleedDamage} damage from Bleeding!`);
       }

@@ -107,6 +107,11 @@ export const ITEMS_DB: Record<string, ItemDefinition> = {
   },
 
   // === CRAFTING / UPGRADE / EXPLORATION LOOT ===
+  astral_core: {
+    id: 'astral_core', name: 'Astral Core', category: 'material', rarity: 'Ascendant',
+    description: 'Recovered from distant frontier caches and monster hoards. Used for Ascendant promotion and post-forge resonance.',
+    usableInCombat: false, usableInWorld: false, value: 200,
+  },
   aether_gear: {
     id: 'aether_gear',
     name: 'Tempered Brass Gear',

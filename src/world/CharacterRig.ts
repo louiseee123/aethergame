@@ -9,7 +9,7 @@ import { CLASS_SCALE, createHeroSkin } from './chunky/ClassHero';
 import { DEFAULT_LOOK, HEIGHT_SCALE, sanitizeLook } from '../data/heroLook';
 import type { HeroLook } from '../data/heroLook';
 import type { HeroSkin } from './chunky/HeroSkin';
-import { buildClassWeapon, gauntletCap } from './ronin/ClassWeapons';
+import { buildClassWeapon, buildWraithBlade, gauntletCap, boxingGlove, buildBoxingGlove } from './ronin/ClassWeapons';
 import { createCreatureSkin } from './chunky';
 import { buildGreatsword, buildRevolver, buildScythe } from './ronin/WeaponModels';
 import { RoninAnimator } from './ronin/RoninAnimator';
@@ -52,6 +52,9 @@ export class CharacterRig {
   public muzzlePoint: THREE.Object3D = new THREE.Object3D();
   /** blade-trail root override (set by bespoke weapon models; null = the weapon socket) */
   public trailBase: THREE.Object3D | null = null;
+  /** Second dagger's live trail anchors; null for one-handed equipment. */
+  public offhandMuzzlePoint: THREE.Object3D | null = null;
+  public offhandTrailBase: THREE.Object3D | null = null;
 
   private coatMat: THREE.MeshStandardMaterial;
   private trimMat: THREE.MeshStandardMaterial;
@@ -72,11 +75,10 @@ export class CharacterRig {
   private lastWeapon: WeaponDefinition | null = null;
   private lastHat: ArmorDefinition | null = null;
   private lastArmor: ArmorDefinition | null = null;
-  /**
-   * false for the hero: his gear counts (stats, runes, the pack) but no hat / armour is drawn over his body, which is
-   * the design. (NPCs, icons and the dev preview keep the overlays.)
-   */
+  /** Whether the head and body gear sockets draw their equipped models. */
   public gearOverlay = true;
+  /** Isolated menu rigs use body collision, but must not collide with world terrain or buildings. */
+  public previewRig = false;
   private lastCoat = 0x1c1726;
   private lastLook: HeroLook = { ...DEFAULT_LOOK };
   private lastHair = 0x2e211c;
@@ -492,7 +494,7 @@ export class CharacterRig {
     this.lastHair = opts.hairOrHatColor ?? this.lastHair;
     this.ronin = createHeroSkin(this.heroClass, this, { coatColor: opts.coatColor, hairColor: opts.hairOrHatColor ?? this.lastHair });
     this.skin = this.ronin;
-    this.roninAnim = new RoninAnimator(this, this.ronin);
+    this.roninAnim = new RoninAnimator(this, this.ronin, 'ronin', true);
     if (opts.hatType && opts.hatType !== 'none') this.buildHeadgearStyle(opts.hatType, 0x241c18, opts.trimColor);
     this.ronin.setHeadgearEquipped(!!opts.hatType && opts.hatType !== 'none');
   }
@@ -543,6 +545,7 @@ export class CharacterRig {
     this.stripDuelistBody();
     this.currentWeaponMesh = null;
     this.leftExtra = null;
+    this.offhandMuzzlePoint = this.offhandTrailBase = null;
     this.enchantOrbitGroup = null;
     this.runeAura?.dispose();
     this.runeAura = null;
@@ -550,7 +553,7 @@ export class CharacterRig {
     this.applyBodyScale();
     this.ronin = createHeroSkin(cls, this, { coatColor: this.lastCoat, hairColor: this.lastHair, look: this.lastLook });
     this.skin = this.ronin;
-    this.roninAnim = new RoninAnimator(this, this.ronin);
+    this.roninAnim = new RoninAnimator(this, this.ronin, 'ronin', true);
     this.equipHeadgearDefinition(this.lastHat);
     this.equipArmorDefinition(this.lastArmor);
     if (this.lastWeapon) this.equipWeaponModel(this.lastWeapon);
@@ -574,6 +577,13 @@ export class CharacterRig {
 
   /** empties the legacy FK duelist body (joint groups survive and are re-parented into the new skeleton) */
   private stripDuelistBody(): void {
+    // Class switching removes the old joint children. Free the rig-owned Blender
+    // copies and the dynamic cape before detaching them; source templates remain intact.
+    this.bodyPivot.traverse((node) => {
+      if ((node as THREE.Mesh).isMesh && (node.userData.blenderArmorOwned || node.userData.rigOwnedGeometry)) {
+        (node as THREE.Mesh).geometry.dispose();
+      }
+    });
     const joints: THREE.Group[] = [
       this.chestGroup,
       this.headGroup,
@@ -935,6 +945,7 @@ export class CharacterRig {
     }
     this.leftExtra?.removeFromParent();
     this.leftExtra = null;
+    this.offhandMuzzlePoint = this.offhandTrailBase = null;
     this.rangedTint = null;
     this.rangedKind = null;
     this.enchantOrbitGroup = null;
@@ -967,6 +978,25 @@ export class CharacterRig {
     const own = this.skin?.ownWeapon?.(weapon, this.muzzlePoint) ?? null;
     if (own) {
       group.add(own);
+    } else if (weapon.subType === 'Light') {
+      // No physical implement: a small star suspended just beyond the open casting palm.
+      const radiance = new THREE.Group();
+      radiance.name = 'conjured-light';
+      radiance.position.z = 0.18;
+      const color = enchant?.glowColor ?? weapon.visualStyle.primaryColor;
+      const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.085, 1), new THREE.MeshBasicMaterial({ color: 0xfff7dc, toneMapped: false }));
+      const ringMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending });
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.009, 6, 24), ringMat);
+      const cross = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.006, 6, 24), ringMat.clone());
+      cross.rotation.x = Math.PI / 2;
+      radiance.add(core, ring, cross);
+      group.add(radiance);
+      this.muzzlePoint.position.set(0, 0, 0.2);
+      group.add(this.muzzlePoint);
+      this.rangedTint = color;
+      this.rangedKind = 'staff';
+    } else if (this.heroClass === 'assassin' && weapon.subType === 'Dual Blades') {
+      group.add(buildWraithBlade(weapon, this.muzzlePoint, enchant?.glowColor));
     } else if (weapon.subType === 'Revolver') {
       group.add(buildRevolver(weapon, this.muzzlePoint, enchant ? enchant.glowColor : undefined));
     } else if (weapon.subType === 'Heavy Blade') {
@@ -979,7 +1009,9 @@ export class CharacterRig {
     } else if (weapon.subType === 'Spear' || weapon.subType === 'Bow' || weapon.subType === 'Staff' || weapon.subType === 'Gauntlet' || weapon.subType === 'Wraith Blades') {
       // the class weapons (ronin/ClassWeapons.ts)
       const glow = enchant ? enchant.glowColor : undefined;
-      const cw = buildClassWeapon(weapon, this.muzzlePoint, glow)!;
+      const cw = this.heroClass === 'boxer' && weapon.subType === 'Gauntlet'
+        ? buildBoxingGlove(weapon, this.muzzlePoint, glow)
+        : buildClassWeapon(weapon, this.muzzlePoint, glow)!;
       this.trailBase = (cw.userData.trailBase as THREE.Object3D | undefined) ?? null;
       haloAnchor = (cw.userData.haloAnchor as THREE.Vector3 | undefined) ?? null;
       group.add(cw);
@@ -991,7 +1023,7 @@ export class CharacterRig {
         // the off hand wears the twin of the gauntlet (the left fist is built mirrored)
         const wrap = new THREE.Group();
         wrap.scale.x = -1;
-        wrap.add(gauntletCap(weapon, glow));
+        wrap.add(this.heroClass === 'boxer' ? boxingGlove(weapon, glow) : gauntletCap(weapon, glow));
         this.skin.leftHand.add(wrap);
         this.leftExtra = wrap;
       }
@@ -1153,8 +1185,22 @@ export class CharacterRig {
       group.add(this.muzzlePoint);
     }
 
+    // Paired assassin blades belong in separate hands, not both in the right-hand socket.
+    if (this.ronin && this.heroClass === 'assassin' && this.skin?.leftHand && (weapon.subType === 'Wraith Blades' || weapon.subType === 'Dual Blades')) {
+      const offhand = new THREE.Group();
+      offhand.name = 'offhand-weapon';
+      offhand.rotation.x = Math.PI / 2;
+      offhand.scale.x = -1;
+      this.muzzlePoint.name = 'dagger-tip';
+      offhand.add(group.clone(true));
+      this.offhandMuzzlePoint = offhand.getObjectByName('dagger-tip') ?? null;
+      this.offhandTrailBase = offhand;
+      this.skin.leftHand.add(offhand);
+      this.leftExtra = offhand;
+    }
+
     // how far the weapon reaches from the grip (the blade guard keeps it out of the body, the ground and walls)
-    const bladeExtent = measureBlade(group);
+    const bladeExtent = weapon.subType === 'Light' ? null : measureBlade(group);
 
     // Orbiting Elemental Enchantment Motes AND High-Rarity Weapon Halos (Epic / Masterwork / Legendary / Mythic)!
     const rarInfo = RARITY_CONFIG[weapon.rarity];
@@ -1162,7 +1208,8 @@ export class CharacterRig {
       weapon.rarity === 'Epic' ||
       weapon.rarity === 'Masterwork' ||
       weapon.rarity === 'Legendary' ||
-      weapon.rarity === 'Mythic';
+      weapon.rarity === 'Mythic' ||
+      weapon.rarity === 'Ascendant';
 
     if (!own && (enchant || hasHighRarity)) {
       const orbit = new THREE.Group();
@@ -1191,7 +1238,7 @@ export class CharacterRig {
         hiltRing.position.z = -len * 0.35;
         orbit.add(hiltRing);
 
-        if (weapon.rarity === 'Legendary' || weapon.rarity === 'Mythic') {
+        if (weapon.rarity === 'Legendary' || weapon.rarity === 'Mythic' || weapon.rarity === 'Ascendant') {
           const outerCrown = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.014, 10, 32), rarRingMat);
           outerCrown.rotation.x = 0.65;
           outerCrown.position.z = -len * 0.35;
@@ -1217,6 +1264,7 @@ export class CharacterRig {
   /** hides / shows the weapon in hand (ultimates sheathe and holster it for a beat) */
   public setWeaponVisible(on: boolean): void {
     if (this.currentWeaponMesh) this.currentWeaponMesh.visible = on;
+    if (this.leftExtra) this.leftExtra.visible = on;
   }
 
   /** aether glow over the hero's eyes (0 = off) */
@@ -1236,6 +1284,17 @@ export class CharacterRig {
   /** world position between the eyes + the way the face looks */
   public eyeWorld(out: THREE.Vector3, dir?: THREE.Vector3): THREE.Vector3 {
     return this.ronin ? this.ronin.eyeWorld(out, dir) : out.set(0, 1.8, 0);
+  }
+
+  /** Off-hand model, including any class-specific gauntlet. */
+  public get leftHandModel(): THREE.Group | null {
+    return this.skin?.leftHand ?? null;
+  }
+
+  /** Animated hand positions for first-person cinematic framing. */
+  public handWorld(out: THREE.Vector3, side: 'left' | 'right'): THREE.Vector3 {
+    const hand = side === 'left' ? this.skin?.leftHand : this.weaponSocket;
+    return hand ? hand.getWorldPosition(out) : out.copy(this.root.position).add(new THREE.Vector3(0, 1, 0));
   }
 
   /** the hero's scabbard mouth + axis (mouth -> tip) in world space; false for rigs without one */
@@ -1261,6 +1320,11 @@ export class CharacterRig {
     this.actionPoseTimer = duration;
     this.actionSide = Math.random() < 0.5 ? -1 : 1;
     if (type !== 'death') this.roninAnim?.revive();
+  }
+
+  public stopActionAnimation(): void {
+    this.actionPoseTimer = 0;
+    this.actionPoseType = 'none';
   }
 
   /** 0..1 progress of the running action animation, -1 when none is playing (choreography keys root motion off it) */
@@ -1314,9 +1378,18 @@ export class CharacterRig {
       this.coatMat.emissive.setHex(0x000000);
     }
 
+    const light = this.currentWeaponMesh?.getObjectByName('conjured-light');
+    if (light) {
+      const casting = this.actionPoseTimer > 0 && (this.actionPoseType === 'cast' || this.actionPoseType.startsWith('light_') || this.actionPoseType.startsWith('ult_'));
+      const target = casting ? 1.4 : (isCombatIdle ? .45 : .28);
+      const scale = THREE.MathUtils.lerp(light.scale.x, target, 1 - Math.exp(-dt * 9));
+      light.scale.setScalar(scale);
+      light.rotation.z += dt * 1.5;
+    }
+
     // Smooth crouch blend
     const targetCrouch = isCrouching ? 1 : 0;
-    this.crouchBlend = THREE.MathUtils.lerp(this.crouchBlend, targetCrouch, Math.min(1, dt * 10));
+    this.crouchBlend = THREE.MathUtils.lerp(this.crouchBlend, targetCrouch, 1 - Math.exp(-dt * (isCrouching ? 8 : 6)));
     this.bodyPivot.position.y = -this.crouchBlend * 0.25;
 
     // Hit stagger / flinch backward impulse

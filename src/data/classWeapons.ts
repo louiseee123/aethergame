@@ -20,6 +20,7 @@ type Row = [
 const SKILLS: Record<string, string[]> = {
   Spear: ['quick_slash', 'piercing_strike', 'lance_charge', 'counter_stance', 'gale_leap', 'iron_resolve'],
   'Wraith Blades': ['quick_slash', 'piercing_strike', 'whirlwind_flurry', 'shadow_strike', 'gale_leap', 'iron_resolve'],
+  Light: ['light_bolt', 'light_barrage', 'light_lance', 'light_nova', 'light_starfall', 'light_focus'],
   Staff: ['arcane_bolt', 'hexbarrage', 'void_lance', 'storm_nova', 'starfall', 'arcane_focus'],
   Gauntlet: ['spirit_jab', 'rift_cross', 'shatter_palm', 'phantom_barrage', 'wraithstep', 'ward_stance'],
   Bow: ['quick_nock', 'piercing_arrow', 'eagle_eye', 'arrow_rain', 'thousand_needles', 'skyfall_arrows', 'hawk_sight'],
@@ -72,8 +73,18 @@ export const CLASS_WEAPONS: WeaponDefinition[] = [
     ['aeon_crown_staff', 'Aeon Crown Staff', 'Legendary', 66, 99, 28, 5, 1150, 1.7, 0xd0b8ff, 0x150e2a, 'A halo of broken hours circles its crown; time stutters near it.'],
     ['lair_voidbloom_staff', 'Voidbloom Staff', 'Mythic', 96, 100, 38, 8, 4000, 1.72, 0xe8d0ff, 0x100a22, 'In its crown a black flower opens once per spell, and the world goes quiet.'],
   ]),
+  // ---- Celestial: internal attunements, not physical implements. Stats mirror the old staff tiers for save migration. ----
+  ...make('Light', 'firearm', [
+    ['dawn_attunement', 'Dawn Attunement', 'Common', 15, 96, 9, 3, 60, 0.24, 0xffdd83, 0xfff7df, 'A spark of living light gathers in an open palm.'],
+    ['sun_attunement', 'Sun Attunement', 'Uncommon', 22, 94, 14, 3, 150, 0.24, 0xffd378, 0xfff7dd, 'A warm, unwavering radiance shaped by will.'],
+    ['moon_attunement', 'Moon Attunement', 'Rare', 29, 95, 18, 4, 280, 0.24, 0xe8edff, 0xffe8ac, 'Moonlight answers the keeper’s call.'],
+    ['aurora_attunement', 'Aurora Attunement', 'Epic', 37, 95, 22, 3, 520, 0.24, 0xb6eeff, 0xffe19a, 'Auroral light dances between the fingers.'],
+    ['aeon_attunement', 'Aeon Attunement', 'Legendary', 66, 99, 28, 5, 1150, 0.24, 0xffd88c, 0xffffff, 'The light of a thousand mornings.'],
+    ['firmament_attunement', 'Firmament Attunement', 'Mythic', 96, 100, 38, 8, 4000, 0.24, 0xfff2ba, 0xffffff, 'A constellation of stars kindles in the palm.'],
+  ]),
   // ---- Mage: magic gauntlets ----
   ...make('Gauntlet', 'melee', [
+    ['ring_gloves', 'Ring Gloves', 'Common', 17, 96, 12, 5, 60, 0.34, 0xcf293c, 0xf2eee5, 'A matched pair of well-worn gloves, ready for the next round.'],
     ['spark_gauntlets', 'Spark Gauntlets', 'Common', 17, 96, 12, 5, 60, 0.34, 0x6a5f8a, 0x2a1c3a, 'Plated gloves etched with a single rune. They tingle when you make a fist.'],
     ['ironsoul_knuckles', 'Ironsoul Knuckles', 'Uncommon', 24, 95, 16, 5, 150, 0.36, 0x8571c9, 0x22173a, 'Soul-iron studs that ring like bells on impact.'],
     ['riftbound_gauntlets', 'Riftbound Gauntlets', 'Rare', 31, 94, 20, 6, 290, 0.38, 0x9d83f5, 0x1d1438, 'Each punch opens a tiny rift that drags a little of the foe away.'],
@@ -83,11 +94,17 @@ export const CLASS_WEAPONS: WeaponDefinition[] = [
   ]),
   // ---- Assassin: wraith blades ----
   ...make('Wraith Blades', 'melee', [
-    ['shade_fangs', 'Shade Fangs', 'Common', 16, 97, 14, 6, 60, 0.7, 0x8e7ad0, 0x2a1840, 'Curved little blades that drink the light around them.'],
-    ['gloomtalon_blades', 'Gloomtalon Blades', 'Uncommon', 23, 96, 18, 6, 150, 0.76, 0x9a82ee, 0x22143a, 'A raptor\'s talon, forged long. Hooks into armour seams.'],
-    ['night_crescents', 'Night Crescents', 'Rare', 30, 95, 22, 7, 290, 0.82, 0xa78bfa, 0x1c1236, 'Twin crescents veined like a bat\'s wing. They hum when unseen.'],
-    ['umbral_wings', 'Umbral Wings', 'Epic', 38, 96, 26, 8, 540, 0.88, 0xb99cff, 0x180f30, 'Wing-blades that fold shadow along the edge. Cuts leave a violet afterglow.'],
+    ['shade_fangs', 'Shade Daggers', 'Common', 16, 97, 14, 6, 60, 0.7, 0x8e7ad0, 0x2a1840, 'A matched pair of short daggers, one in each hand.'],
+    ['gloomtalon_blades', 'Gloomtalon Blades', 'Uncommon', 23, 96, 18, 6, 150, 0.76, 0x9a82ee, 0x22143a, 'Matched shadow daggers, forged to find the seams in armour.'],
+    ['night_crescents', 'Night Crescents', 'Rare', 30, 95, 22, 7, 290, 0.82, 0xa78bfa, 0x1c1236, 'Twin daggers veined with aether. They hum when unseen.'],
+    ['umbral_wings', 'Umbral Wings', 'Epic', 38, 96, 26, 8, 540, 0.88, 0xb99cff, 0x180f30, 'Paired daggers that fold shadow along the edge. Cuts leave a violet afterglow.'],
     ['voidwing_pair', 'Voidwing Pair', 'Legendary', 66, 98, 34, 9, 1200, 0.94, 0xd0b4ff, 0x130c28, 'Pulled from the wraith-king\'s own mantle. They float when set down.'],
-    ['lair_scythewings', 'Reaper\'s Scythewings', 'Mythic', 96, 99, 40, 10, 4400, 1.0, 0xe9d0ff, 0x0f0920, 'Great crescents veined with living lightning. The wraith\'s final gift.'],
+    ['lair_scythewings', 'Reaper\'s Scythewings', 'Mythic', 96, 99, 40, 10, 4400, 1.0, 0xe9d0ff, 0x0f0920, 'Twin daggers veined with living lightning. The wraith\'s final gift.'],
   ]),
 ];
+
+/** Old Celestial staff items map one-to-one, preserving rarity, upgrades and runes. */
+export const CELESTIAL_STAFF_MIGRATION: Record<string, string> = {
+  apprentice_staff: 'dawn_attunement', emberwood_staff: 'sun_attunement', moonglass_staff: 'moon_attunement',
+  stormroot_staff: 'aurora_attunement', aeon_crown_staff: 'aeon_attunement', lair_voidbloom_staff: 'firmament_attunement',
+};

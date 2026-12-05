@@ -36,6 +36,12 @@ export function lineHash(text: string): string {
 /** how often the hero shouts for each kind of moment, and how much it matters (a louder moment cuts a quieter shout) */
 const HERO: Record<string, { chance: number; prio: number }> = {
   atk: { chance: 0.4, prio: 0 },
+  boxer_punch: { chance: 1, prio: 0 },
+  boxer_hurt: { chance: 1, prio: 1 },
+  boxer_walk: { chance: 1, prio: 0 },
+  boxer_battle: { chance: 1, prio: 2 },
+  boxer_parry: { chance: 1, prio: 2 },
+  ...Object.fromEntries(['jab', 'cross', 'barrage', 'counter', 'guard', 'step', 'body', 'heart'].map(k => [`boxer_art_${k}`, { chance: 1, prio: 1 }])),
   heavy: { chance: 0.6, prio: 1 },
   crit: { chance: 0.7, prio: 1 },
   hurt: { chance: 0.55, prio: 1 },
@@ -52,6 +58,16 @@ const HERO: Record<string, { chance: number; prio: number }> = {
   tame: { chance: 1, prio: 3 },
   ult: { chance: 1, prio: 4 },
   unseal: { chance: 1, prio: 4 },
+};
+
+/** Boxer battle barks share the arrival actor; skill and combo lines are separate. */
+export const BOXER_BARKS: Record<string, VoiceClip[]> = {
+  boxer_punch: [2.736, 3.456, 3.744, 2.064, 4.104, 2.736, 1.296, 2.256, 1.416, 3.576, 2.088, 2.808, 1.896].map((d, i) => ({ f: `boxer/punch_${i + 1}.mp3`, d })),
+  boxer_hurt: [3.576, 2.064, 1.2, 2.64, 3.168, 1.8, 3.984, 1.968, 3.024].map((d, i) => ({ f: `boxer/hit_${i + 1}.mp3`, d })),
+  boxer_walk: [2.544, 2.064, 2.088, 2.808, 3.624].map((d, i) => ({ f: `boxer/walk_${i + 1}.mp3`, d })),
+  boxer_battle: [1.824, 2.208, 3.144].map((d, i) => ({ f: `boxer/battle_${i + 1}.mp3`, d })),
+  boxer_parry: [2.616, 2.016, 2.616, 3.888, 2.424].map((d, i) => ({ f: `boxer/parry_${i + 1}.mp3`, d })),
+  ...Object.fromEntries(Object.entries({ jab: 2.664, cross: 3.336, barrage: 4.848, counter: 4.224, guard: 2.424, step: 2.616, body: 3.024, heart: 3.216 }).map(([k, d]) => [`boxer_art_${k}`, [{ f: `boxer/art_${k}.mp3`, d }]])),
 };
 
 /** how often a foe shouts for each kind of moment, and how much it matters on the foes' channel */
@@ -117,7 +133,81 @@ export class VoiceBank {
     void this.loading.then(() => {
       if (!this.man) return;
       for (const list of Object.values(this.man.hero)) for (const c of list) void this.bytes(c.f).catch(() => undefined);
+      for (const list of Object.values(BOXER_BARKS)) for (const c of list) void this.bytes(c.f).catch(() => undefined);
+      for (const name of ['roll', 'punchline']) void this.bytes(`boxer/ultimate_${name}.mp3`).catch(() => undefined);
+      for (const name of ['veil', 'strike', 'finale']) void this.bytes(`assassin/${name}.mp3`).catch(() => undefined);
+      for (const name of ['ultimate_throw', 'ultimate_reveal', 'ultimate_flurry']) void this.bytes(`cavalier/${name}.mp3`).catch(() => undefined);
+      for (const name of ['justice_charge', 'justice_fire', 'justice_end']) void this.bytes(`celestial/${name}.mp3`).catch(() => undefined);
     });
+  }
+
+  /** Opening-film lines use the same voice bus, mute setting and selected hero pitch as battle barks. */
+  public arrival(kind: 'where' | 'hands' | 'realm'): void {
+    if (!this.enabled) return;
+    const lengths = { where: 2.01, hands: 4.31, realm: 7.24 };
+    this.play({ f: `arrival/${kind}.mp3`, d: lengths[kind] }, 4, 0, 1, this.heroRate);
+  }
+
+  public warmArrival(): void {
+    for (const name of ['where', 'hands', 'realm']) void this.bytes(`arrival/${name}.mp3`).catch(() => undefined);
+    for (const name of ['arrival', 'roar']) void this.bytes(`boxer/${name}.mp3`).catch(() => undefined);
+  }
+
+  public prepareArrival(heroClass?: string): void {
+    if (heroClass === 'boxer') {
+      for (const name of ['arrival', 'roar']) void this.buffer(`boxer/${name}.mp3`);
+      for (const list of Object.values(BOXER_BARKS)) for (const c of list) void this.buffer(c.f);
+    } else {
+      for (const name of ['where', 'hands', 'realm']) void this.buffer(`arrival/${name}.mp3`);
+    }
+  }
+
+  /** The Boxer has his own Cebuano reaction to arriving and the roar. */
+  public boxerArrival(kind: 'arrival' | 'roar'): void {
+    if (!this.enabled) return;
+    const lengths = { arrival: 4.248, roar: 7.896 };
+    this.play({ f: `boxer/${kind}.mp3`, d: lengths[kind] }, 4, 0, 1, this.heroRate);
+  }
+
+  public prepareBoxerUltimate(): void {
+    for (const name of ['roll', 'punchline']) void this.buffer(`boxer/ultimate_${name}.mp3`);
+  }
+
+  public boxerUltimate(kind: 'roll' | 'punchline'): void {
+    if (!this.enabled) return;
+    const lengths = { roll: 3.024, punchline: 2.976 };
+    this.play({ f: `boxer/ultimate_${kind}.mp3`, d: lengths[kind] }, 9, 0, 1, this.heroRate);
+  }
+
+  /** Predecode the Assassin's authored ultimate lines after the audio context is unlocked. */
+  public prepareAssassin(): void {
+    for (const name of ['veil', 'strike', 'finale']) void this.buffer(`assassin/${name}.mp3`);
+  }
+
+  public assassin(kind: 'veil' | 'strike' | 'finale'): void {
+    if (!this.enabled) return;
+    const lengths = { veil: 2.98, strike: 2.30, finale: 2.33 };
+    this.play({ f: `assassin/${kind}.mp3`, d: lengths[kind] }, 9, 0, 1, this.heroRate);
+  }
+
+  public prepareJustice(): void {
+    for (const name of ['justice_charge', 'justice_fire', 'justice_end']) void this.buffer(`celestial/${name}.mp3`);
+  }
+
+  public justice(kind: 'charge' | 'fire' | 'end'): void {
+    if (!this.enabled) return;
+    const lengths = { charge: 4.86, fire: 2.90, end: 2.38 };
+    this.play({ f: `celestial/justice_${kind}.mp3`, d: lengths[kind] }, 9, 0, 1, this.heroRate);
+  }
+
+  public prepareCavalier(): void {
+    for (const name of ['ultimate_throw', 'ultimate_reveal', 'ultimate_flurry']) void this.buffer(`cavalier/${name}.mp3`);
+  }
+
+  public cavalier(kind: 'throw' | 'reveal' | 'flurry'): void {
+    if (!this.enabled) return;
+    const lengths = { throw: 1.59, reveal: 1.59, flurry: 2.25 };
+    this.play({ f: `cavalier/ultimate_${kind}.mp3`, d: lengths[kind] }, 9, 0, 1, this.heroRate);
   }
 
   private bytes(f: string): Promise<ArrayBuffer> {
@@ -178,14 +268,15 @@ export class VoiceBank {
 
   /** the hero shouts: `kind` picks the set, `chance` the odds (default per kind), `force` ignores the odds and the quiet beat between shouts */
   public hero(kind: string, o: { chance?: number; delay?: number; force?: boolean } = {}): number {
-    if (!this.enabled || !this.man) return 0;
-    const list = this.man.hero[kind];
+    if (!this.enabled) return 0;
+    const list = BOXER_BARKS[kind as keyof typeof BOXER_BARKS] ?? this.man?.hero[kind];
     if (!list || !list.length) return 0;
     const r = HERO[kind] ?? { chance: 1, prio: 4 };
     const now = performance.now();
     if (!o.force) {
       if (Math.random() > (o.chance ?? r.chance)) return 0;
-      if (now < this.heroFree) return 0;
+      // A hit may interrupt a lower-priority punch, but not a cinematic or another reaction.
+      if (now < this.heroFree && !(kind === 'boxer_hurt' && this.cur && now < this.cur.until && this.cur.prio < r.prio)) return 0;
     }
     // never the same take twice in a row
     let i = Math.floor(Math.random() * list.length);
@@ -241,9 +332,22 @@ export class VoiceBank {
     return d;
   }
 
+  /** Cache the key-holder's recorded lines before its duel begins. */
+  public warmBoss(island: number): void {
+    void this.loading.then(() => {
+      for (const clip of Object.values(this.man?.boss?.[String(island)] ?? {})) void this.bytes(clip.f).catch(() => undefined);
+    });
+  }
+
   /** a Sovereign speaks one of its scripted lines (found by the exact text): returns its length (0 = no recording) */
   public boss(island: number, text: string, delay = 0): number {
-    const clip = this.enabled ? this.man?.boss?.[String(island)]?.[lineHash(text)] : undefined;
+    if (!this.enabled) return 0;
+    if (!this.man) {
+      const token = this.ftoken;
+      void this.loading.then(() => { if (this.enabled && this.man && this.ftoken === token) this.boss(island, text, delay); });
+      return 0;
+    }
+    const clip = this.man.boss?.[String(island)]?.[lineHash(text)];
     if (!clip) return 0;
     return this.playFoe(clip, 9, delay, 1.05, 1);
   }

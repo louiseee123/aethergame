@@ -10,16 +10,18 @@ import * as THREE from 'three';
 import type { CharacterRig } from '../CharacterRig';
 import type { HeroClassId } from '../../core/types';
 import { GLOW_SWATCHES } from '../../data/classes';
-import { ARMOR_TONES, DEFAULT_LOOK, EYE_TONES, sanitizeLook } from '../../data/heroLook';
+import { ARMOR_TONES, CAPE_TONES, DEFAULT_LOOK, EYE_TONES, SKIN_TONES, TRIM_TONES, sanitizeLook } from '../../data/heroLook';
 import type { HeroLook } from '../../data/heroLook';
 import { RN } from '../ronin/RoninModel';
-import { crescentBlade } from '../ronin/ClassWeapons';
 import { SpringChain } from '../ronin/RoninKit';
 import { ChunkySkin, G, coneAt, frustum, grp, lathe, mergeGeos, mesh, plate, ragged, strips, tint } from './ChunkySkin';
 import { flameWisp, glowSprite, ownFlameMat, pulse, streakSprite } from './ClassFx';
 import type { HeroSkin } from './HeroSkin';
+import { blenderArmor } from './BlenderArmor';
+import { FlowingCape } from './FlowingCape';
+import featherSource from '../../assets/models/angel-feather.json?raw';
 
-export type ShadowKind = HeroClassId;
+export type ShadowKind = Exclude<HeroClassId, 'boxer'>;
 
 const TORSO: [number, number][] = [
   [0.001, -0.17],
@@ -38,6 +40,7 @@ const SPEC: Record<ShadowKind, { sx: number; sz: number; w: number; headScale: n
   marksman: { sx: 1.1, sz: 0.74, w: 0.97, headScale: 1.04 },
   cavalier: { sx: 1.22, sz: 0.82, w: 1.07, headScale: 1.1 },
   mage: { sx: 1.05, sz: 0.7, w: 0.94, headScale: 1.0 },
+  celestial: { sx: 1.05, sz: 0.7, w: 0.94, headScale: 1.0 },
   assassin: { sx: 1.0, sz: 0.66, w: 0.9, headScale: 1.0 },
   samurai: { sx: 1.13, sz: 0.78, w: 1.03, headScale: 1.07 },
 };
@@ -46,6 +49,17 @@ const SPEC: Record<ShadowKind, { sx: number; sz: number; w: number; headScale: n
 export { GLOW_SWATCHES };
 
 const WHITE = new THREE.Color(0xffffff);
+
+/** Blender-authored curved feather, instanced in layered wing fans. */
+const ANGEL_FEATHER = (() => {
+  const data = JSON.parse(featherSource) as { positions: number[]; indices: number[] };
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(data.positions, 3));
+  geo.setIndex(data.indices); geo.computeVertexNormals();
+  return geo;
+})();
+
+type WingLayer = { geometry: THREE.BufferGeometry; rest: Float32Array; side: number; phase: number };
 
 export class ShadowHero extends ChunkySkin implements HeroSkin {
   readonly breathBase: { x: number; y: number; z: number };
@@ -59,6 +73,7 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
   private readonly flame = { core: ownFlameMat(0x8f5cff, 0.8), hot: ownFlameMat(0xe0a8ff, 0.62) };
   private readonly headTop: THREE.Object3D[] = [];
   private readonly headRef: THREE.Group;
+  private readonly legacyHead = new THREE.Group();
   private eye: { halos: THREE.Sprite[]; streaks: THREE.Sprite[]; bars: THREE.MeshBasicMaterial[]; node: THREE.Group } | null = null;
   private glow: number;
   private readonly clothKeys: string[] = [];
@@ -66,12 +81,23 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
   private readonly baseCol: Record<string, number> = {};
   /** the cloak: everything that hangs behind the hero (hidden by the Cloak option) */
   private readonly cloakParts: THREE.Object3D[] = [];
+  private flowingCape: FlowingCape | null = null;
+  private capeEmblem: THREE.Object3D | null = null;
+  private capeGroup: THREE.Group | null = null;
+  private capeMaterial: THREE.MeshStandardMaterial | null = null;
   /** the pieces the helm styles switch between, and what each style shows */
   private readonly helmAll = new Set<THREE.Object3D>();
   private helmSet: THREE.Object3D[][] = [[], [], []];
   private peakMesh: THREE.Mesh | null = null;
   private look: HeroLook = { ...DEFAULT_LOOK };
   private hatOn = false;
+  private readonly celestialWings: THREE.Group[] = [];
+  private readonly celestialWingTips: THREE.Group[] = [];
+  private readonly wingLayers: WingLayer[] = [];
+  private wingSpread = 0;
+  private castingFist: THREE.Group | null = null;
+  private castingHand: THREE.Group | null = null;
+  private rightCastingHand: THREE.Group | null = null;
 
   constructor(kind: ShadowKind, rig: CharacterRig, opts: { coatColor: number; glow: number; look?: HeroLook }) {
     super(rig, { headY: 0.83, headScale: SPEC[kind].headScale });
@@ -88,11 +114,32 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     this.hookArms();
     this.hookLegs();
     this.buildTorso(rig.chestGroup);
-    this.buildHead(rig.headGroup);
+    // Keep the class-specific cloth, wings and shoulder joints, but retire the
+    // old breastplate overlays: they were intersecting the new fitted shell.
+    this.torsoMesh.visible = false;
+    const oldTorsoDressing = this.dressing.splice(0);
+    for (const piece of oldTorsoDressing) {
+      if (piece.name === 'jointed-sode' || piece.name === 'jointed-pauldron') this.dressing.push(piece);
+      else piece.visible = false;
+    }
+    // Keep legacy head pieces for their existing animation/equipment hooks, but
+    // show the newly authored Blender helmet instead of two overlapping heads.
+    this.legacyHead.visible = false;
+    rig.headGroup.add(this.legacyHead);
+    this.buildHead(this.legacyHead);
     this.buildArms();
     this.buildPelvis();
     this.buildLegs();
+    this.buildFlowingCape(rig.chestGroup);
+    // Replace the older ball-joint sleeves, knee spheres and boots with the
+    // Blender-authored joint-local limb meshes; sockets and hands stay intact.
+    for (const joint of [rig.leftArm, rig.rightArm, rig.leftForearm, rig.rightForearm,
+      rig.leftLeg, rig.rightLeg, rig.leftShin, rig.rightShin, this.leftFoot, this.rightFoot]) {
+      for (const child of joint.children) if ((child as THREE.Mesh).isMesh) child.visible = false;
+    }
     this.buildEyes(rig.headGroup);
+    // Do not stack the obsolete free-floating procedural armor over the fitted Blender shells.
+    this.buildBlenderArmor(rig);
     this.setCustomization(opts.coatColor, opts.glow);
     this.applyLook(this.look);
     rig.headGroup.add(rig.headgearSocket);
@@ -102,6 +149,85 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     this.scabbardGroup.visible = false;
     this.pelvis.add(this.scabbardGroup);
     if (kind === 'samurai') this.buildScabbard();
+  }
+
+  /** Replace the old rigid strips with one continuous, shoulder-pinned cloth. */
+  private buildFlowingCape(chest: THREE.Group): void {
+    for (const old of this.cloakParts) {
+      old.visible = false;
+      if (old.name.endsWith('-back-cloth')) old.name += '-legacy';
+    }
+    this.cloakParts.length = 0;
+    const config: Record<ShadowKind, { width: number; length: number; split: number }> = {
+      samurai: { width: .53, length: .90, split: .07 },
+      marksman: { width: .50, length: 1.05, split: .18 },
+      cavalier: { width: .65, length: 1.20, split: .04 },
+      mage: { width: .57, length: 1.14, split: .10 },
+      assassin: { width: .55, length: 1.05, split: .16 },
+      celestial: { width: .51, length: 1.02, split: .12 },
+    };
+    const g = grp(chest, [0, .56, -.205]);
+    g.name = `${this.kind}-back-cloth`;
+    const cloth = this.kind === 'assassin' ? this.mat.robe : this.kind === 'mage' || this.kind === 'celestial' ? this.mat.clothDark : this.mat.cloth;
+    this.capeGroup = g;
+    // A separate material allows the cape to be dyed without recolouring the hood or clothing.
+    this.capeMaterial = this.M.make(cloth.color.getHex(), { rough: .9, metal: .02, side: THREE.DoubleSide });
+    this.flowingCape = new FlowingCape(this.capeMaterial, config[this.kind]);
+    g.add(this.flowingCape.mesh);
+    {
+      const crest = grp(g);
+      crest.name = `${this.kind}-back-emblem`;
+      mesh(crest, new THREE.TorusGeometry(.075, .008, 8, 28), this.gl(.2));
+      mesh(crest, G.sphere(6), this.gl(.6), [0, 0, 0], [.025, .025, .01]);
+      this.capeEmblem = crest;
+      this.flowingCape.attachEmblem(crest);
+    }
+    this.cloakParts.push(g);
+  }
+
+  public animateCloth(dt: number, speed: number, turn: number): void {
+    if (!this.flowingCape || dt <= 0) return;
+    this.flowingCape.update(dt, speed, turn);
+    if (this.capeEmblem) this.flowingCape.attachEmblem(this.capeEmblem);
+  }
+
+  /** New, real 3D Blender-authored breastplate, helm and articulated pauldrons.
+   * The older cloth, wings, hands, leg armor and animation skeleton remain live. */
+  private buildBlenderArmor(rig: CharacterRig): void {
+    const groups: Record<string, THREE.Group> = {};
+    const parent: Record<string, THREE.Object3D> = {
+      torso: rig.chestGroup, leftArm: rig.leftArm, rightArm: rig.rightArm,
+      leftForearm: rig.leftForearm, rightForearm: rig.rightForearm,
+      leftLeg: rig.leftLeg, rightLeg: rig.rightLeg, leftShin: rig.leftShin, rightShin: rig.rightShin,
+      leftFoot: this.leftFoot, rightFoot: this.rightFoot,
+      head: rig.headGroup, head0: rig.headGroup, head1: rig.headGroup, head2: rig.headGroup,
+    };
+    for (const part of Object.keys(parent)) {
+      const g = new THREE.Group();
+      g.name = `blender-${this.kind}-${part}`;
+      parent[part].add(g);
+      groups[part] = g;
+    }
+    const eyes = this.gl(.25);
+    this.headEyeBars.push(eyes);
+    for (const [key, geometry] of blenderArmor(this.kind)) {
+      const [part, material] = key.split(':');
+      const mat = material === 'eyes' ? eyes : this.mat[material];
+      if (!groups[part] || !mat) throw new Error(`Unknown Blender armor material/part: ${key}`);
+      // Templates are cached; each rig owns a disposable GPU geometry instance.
+      const m = new THREE.Mesh(geometry.clone(), mat);
+      m.userData.blenderArmorOwned = true;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      groups[part].add(m);
+    }
+    this.dressing.push(groups.torso, groups.leftArm, groups.rightArm);
+    for (let style = 0; style < 3; style++) {
+      const g = groups[`head${style}`];
+      this.headTop.push(g);
+      this.helmAll.add(g);
+      this.helmSet[style].push(g);
+    }
   }
 
   // ---------------------------------------------------------------------------------------------------------------------
@@ -114,26 +240,35 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
       this.mat[name] = M.make(c, { rough, metal, side });
       this.baseCol[name] = c;
     };
-    const dark = k === 'assassin' ? 0x0d0a13 : 0x14111c;
+    const dark = k === 'celestial' ? 0xe5e1d4 : k === 'assassin' ? 0x0d0a13 : 0x14111c;
     mk('blk', dark, 0.55, 0.22);
     mk('blk2', tint(dark, 0.07, 0.04, 0), 0.45, 0.4);
-    mk('robe', 0x0e0b14, 0.9, 0.02, THREE.DoubleSide);
+    mk('robe', k === 'celestial' ? 0xcdd7e0 : 0x0e0b14, 0.9, 0.02, THREE.DoubleSide);
     mk('cloth', coat, 0.85, 0.02, THREE.DoubleSide);
     mk('clothDark', tint(coat, -0.04, 0, 0), 0.88, 0.02, THREE.DoubleSide);
     mk('clothLight', tint(coat, 0.1, 0.08, 0), 0.8, 0.02, THREE.DoubleSide);
-    mk('steel', 0x1c1927, 0.34, 0.78);
-    mk('steel2', 0x35304a, 0.3, 0.82);
-    mk('trim', 0x7d73a8, 0.3, 0.85);
+    mk('steel', k === 'celestial' ? 0xe5d8b4 : 0x1c1927, 0.34, 0.78);
+    mk('steel2', k === 'celestial' ? 0xfff2d6 : 0x35304a, 0.3, 0.82);
+    mk('trim', k === 'celestial' ? 0xb4873f : 0x7d73a8, 0.3, 0.85);
+    mk('gold', 0xb99450, 0.34, 0.78);
+    if (k === 'celestial') {
+      mk('feather', 0xe7e7e2, 1, 0, THREE.DoubleSide);
+      mk('featherShadow', 0xc5ced0, 1, 0, THREE.DoubleSide);
+      mk('featherWarm', 0xf5f2e9, 1, 0, THREE.DoubleSide);
+      mk('celestialBlue', 0x334b5e, 0.56, 0.35, THREE.DoubleSide);
+    }
     mk('leather', 0x3a2b3a, 0.7, 0.05);
     mk('leatherDark', 0x241a2a, 0.76, 0.04);
     mk('wrap', k === 'marksman' ? 0x5c5776 : 0x9a96a8, 0.9, 0.02);
     mk('wrapDark', k === 'marksman' ? 0x433f58 : 0x6a6679, 0.92, 0.02);
     mk('skin', 0x6c50b6, 0.62, 0.04);
+    mk('face', 0xb57b5d, 0.75, 0.01);
+    mk('faceLight', 0xd89e7d, 0.7, 0.01);
     mk('skinDark', 0x45348c, 0.68, 0.04);
     mk('skinLight', 0x8a6ad6, 0.6, 0.04);
     mk('voidFace', 0x05030a, 0.9, 0);
-    mk('glove', 0x120f19, 0.5, 0.15);
-    mk('boot', k === 'cavalier' ? 0x1c1927 : 0x16121f, 0.6, 0.15);
+    mk('glove', k === 'celestial' ? 0xf4e8cf : 0x120f19, 0.5, 0.15);
+    mk('boot', k === 'celestial' ? 0xd8d2c2 : k === 'cavalier' ? 0x1c1927 : 0x16121f, 0.6, 0.15);
     mk('lilac', 0x6b46d8, 0.55, 0.1);
     // the samurai's black lacquer (plates), a darker crimson lacquer, and a double-sided lacquer for open lames
     mk('lac', 0x1b1119, 0.36, 0.55);
@@ -168,6 +303,19 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     return r * this.sz * 0.93 * Math.sqrt(Math.max(0, 1 - Math.pow(x / (r * this.sx), 2)));
   }
 
+  /** Fine, raised metalwork made as one mesh per material rather than a draw call per line. */
+  private inlay(parent: THREE.Object3D, paths: [number, number][][], z: number, material: THREE.Material, width = .009): THREE.Mesh {
+    const pieces: THREE.BufferGeometry[] = [];
+    for (const path of paths) for (let i = 1; i < path.length; i++) {
+      const [x0, y0] = path[i - 1], [x1, y1] = path[i];
+      const dx = x1 - x0, dy = y1 - y0;
+      const segment = new THREE.BoxGeometry(width, Math.hypot(dx, dy), .006);
+      segment.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, -Math.atan2(dx, dy))), new THREE.Vector3(1, 1, 1)));
+      pieces.push(segment);
+    }
+    return mesh(parent, mergeGeos(pieces), material);
+  }
+
   /** an aether-lit flame cluster */
   private fire(parent: THREE.Object3D, pos: [number, number, number], size: number, leaves = 3, seed = 0, rot: [number, number, number] = [0, 0, 0]): THREE.Group {
     const f = flameWisp(this.glow, size, leaves, seed, this.flame);
@@ -191,6 +339,7 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     for (const sx of [-1, 1]) mesh(chest, G.sphere(7), neck, [sx * 0.135, 0.612, -0.03], [0.17, 0.062, 0.11], [0, 0, -sx * 0.32]);
     if (k === 'marksman') this.torsoMarksman(chest);
     else if (k === 'cavalier') this.torsoCavalier(chest);
+    else if (k === 'celestial') this.torsoCelestial(chest);
     else if (k === 'mage') this.torsoMage(chest);
     else if (k === 'samurai') this.torsoSamurai(chest);
     else this.torsoAssassin(chest);
@@ -252,6 +401,7 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
 
   private scarf(chest: THREE.Group, at: [number, number, number], w: number, len: number, mat: THREE.Material): void {
     const g = grp(chest, at);
+    g.name = `${this.kind}-back-cloth`;
     mesh(g, ragged([[0, w, len], [w * 0.7, w * 0.8, len * 0.78]], 0, 0.12), mat, [0, 0, 0], 1, [0, 0, 0], true);
     this.scarfTail.add(g, [0.1, 0, 0], 38, 2.6, 1.0, 1.05);
     this.cloakParts.push(g);
@@ -286,12 +436,156 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     for (let i = 0; i < 3; i++) this.dressing.push(mesh(chest, lathe([[0.15 - i * 0.01, 0.56 + i * 0.04], [0.17 - i * 0.012, 0.58 + i * 0.04], [0.16 - i * 0.012, 0.61 + i * 0.04], [0.14 - i * 0.01, 0.6 + i * 0.04]], 8), m.steel, [0, 0, -0.01], [1.2, 1, 0.95], [0, 0, 0], true));
     // cape from the pauldrons: long, ragged, indigo with a violet lining
     const cape = grp(chest, [0, 0.6, -0.2]);
+    cape.name = 'cavalier-back-cloth';
     mesh(cape, ragged([[-0.26, 0.2, 0.96], [-0.09, 0.19, 1.1], [0.09, 0.19, 1.08], [0.26, 0.2, 0.92]], 0, 0.1), m.cloth, [0, 0, 0], 1, [0, 0, 0], true);
     mesh(cape, ragged([[-0.17, 0.12, 0.78], [0, 0.14, 0.9], [0.17, 0.12, 0.76]], -0.012, 0.1), m.lilac, [0, 0, 0], 1, [0, 0, 0]);
     this.scarfTail.add(cape, [0.06, 0, 0], 30, 2.4, 0.9, 0.9);
     this.cloakParts.push(cape);
     // the pauldrons: three stacked plates, big spikes, a lit rim
-    for (const sx of [-1, 1]) this.pauldron(chest, sx as 1 | -1, 1.3, 4);
+    for (const sx of [-1, 1]) this.pauldron(sx > 0 ? this.rig.leftArm : this.rig.rightArm, sx as 1 | -1, 1.0, 4);
+  }
+
+  /** A ceremonial armored seraph, with jointed wings of layered, ridged feathers. */
+  private torsoCelestial(chest: THREE.Group): void {
+    const m = this.mat;
+    const armor = mesh(chest, lathe([[0.19, -0.06], [0.24, 0.22], [0.29, 0.46], [0.26, 0.57], [0.16, 0.62]], 12), m.steel2, [0, 0, 0], [this.sx, 1, this.sz], [0, 0, 0], true);
+    this.dressing.push(armor);
+    // Nested cuirass plates and the sunburst give the light body definition from a distance.
+    const breast = mesh(chest, plate([[-.22,.48],[-.16,.20],[0,.08],[.16,.20],[.22,.48],[.13,.55],[0,.48],[-.13,.55]], .025), m.celestialBlue, [0, 0, .205]);
+    this.dressing.push(breast);
+    const inset = mesh(chest, plate([[-.16,.45],[-.11,.23],[0,.14],[.11,.23],[.16,.45],[0,.39]], .02), m.steel, [0, 0, .228]);
+    this.dressing.push(inset);
+    const sun = mesh(chest, new THREE.TorusGeometry(.075, .009, 8, 32), m.trim, [0, .33, .25]);
+    this.dressing.push(sun);
+    this.dressing.push(mesh(chest, new THREE.OctahedronGeometry(.043), this.gl(.5), [0, .33, .265]));
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4;
+      this.dressing.push(this.bar(chest, [Math.sin(a) * .105, .33 + Math.cos(a) * .105, .254], [.009, .045, .008], [0, 0, -a], .3));
+    }
+    for (const side of [-1, 1]) {
+      // Layered wing-shaped pauldrons rather than the mage's spiked shoulders.
+      this.dressing.push(mesh(chest, G.sphere(10), m.celestialBlue, [side * .29, .54, 0], [.18, .09, .15], [0, 0, side * .2], true));
+      for (let i = 0; i < 3; i++) this.dressing.push(mesh(chest, G.sphere(8), i === 0 ? m.trim : m.steel2,
+        [side * (.28 + i * .055), .57 - i * .025, .07], [.12, .037, .105], [0, 0, -side * .38], true));
+      this.dressing.push(this.bar(chest, [side * .155, .25, .23], [.012, .21, .012], [0, 0, side * .45], .15));
+
+      // Shoulder-pinned, two-joint wings: overlapping flight feathers, softer
+      // secondaries and short coverts hide the hinge and follow its motion.
+      const wing = grp(chest, [side * .18, .48, -.25]);
+      wing.name = side < 0 ? 'celestial-wing-left' : 'celestial-wing-right';
+      wing.rotation.y = side * 1.02; wing.rotation.z = -side * .56;
+      this.celestialWings.push(wing);
+      const tip = grp(wing, [side * .76, .52, -.035]);
+      tip.name = 'celestial-wing-tip'; tip.rotation.y = side * .9; tip.rotation.z = -side * .75;
+      this.celestialWingTips.push(tip);
+      const inner: THREE.BufferGeometry[][] = [[], [], []];
+      const outer: THREE.BufferGeometry[][] = [[], [], []];
+      const feather = (layer: number, i: number, count: number, width: number, length: number, angle: number, yOffset: number, z: number): void => {
+        const t = i / (count - 1);
+        const x = .04 + 1.18 * t, y = .12 + .70 * Math.sin(t * 1.05) + yOffset;
+        const isOuter = x >= .76;
+        const pos = new THREE.Vector3(side * (x - (isOuter ? .76 : 0)), y - (isOuter ? .52 : 0), z + (isOuter ? .035 : 0));
+        const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(.05, side * .07, side * angle));
+        const g = ANGEL_FEATHER.clone().applyMatrix4(new THREE.Matrix4().compose(pos, q, new THREE.Vector3(width, length, 1)));
+        (isOuter ? outer : inner)[layer].push(g);
+      };
+      for (let i = 0; i < 15; i++) {
+        const t = i / 14;
+        feather(0, i, 15, .24 - .035 * t, .73 + .57 * t, .13 + .68 * t, -.02, -.075);
+      }
+      for (let i = 0; i < 18; i++) {
+        const t = i / 17;
+        feather(1, i, 18, .19, .46 + .33 * t, .12 + .55 * t, .04, -.035);
+      }
+      for (let i = 0; i < 22; i++) {
+        const t = i / 21;
+        feather(2, i, 22, .15, .25 + .13 * t, .10 + .43 * t, .10, .012);
+      }
+      for (const [parent, lists] of [[wing, inner], [tip, outer]] as const) {
+        lists.forEach((parts, layer) => {
+          if (!parts.length) return;
+          const geometry = mergeGeos(parts);
+          parts.forEach(g => g.dispose());
+          const f = mesh(parent, geometry, [m.featherShadow, m.feather, m.featherWarm][layer], [0, 0, 0], 1, [0, 0, 0], true);
+          f.name = ['celestial-primary-feathers', 'celestial-secondary-feathers', 'celestial-covert-feathers'][layer];
+          f.userData.rigOwnedGeometry = true;
+          const position = geometry.getAttribute('position') as THREE.BufferAttribute;
+          position.setUsage(THREE.DynamicDrawUsage);
+          this.wingLayers.push({ geometry, rest: new Float32Array(position.array as ArrayLike<number>), side, phase: layer * .45 + (parent === tip ? .8 : 0) });
+        });
+      }
+    }
+  }
+
+  public animateWings(time: number, speed: number, _combat: number, action: string, actionU: number, dt: number): void {
+    // Folded in exploration and battle alike. Only an actual attack opens the
+    // shoulder and tip hinges; an interrupted action eases back to the fold.
+    const ultimate = action.startsWith('ult_');
+    const attack = action.startsWith('light_') || ['cast', 'slash', 'slash_h', 'slash_up', 'heavy_slash', 'thrust', 'jump_slash', 'spin_slash', 'recoil', 'snipe', 'rapid', 'fan_fire', 'jump_shot'].includes(action);
+    const smooth = (a: number, b: number, x: number): number => {
+      const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1);
+      return t * t * (3 - 2 * t);
+    };
+    const envelope = actionU < 0 ? 0 : smooth(0, .22, actionU) * (1 - smooth(ultimate ? .88 : .70, 1, actionU));
+    const target = (ultimate ? 1 : attack ? .65 : 0) * envelope;
+    this.wingSpread += (target - this.wingSpread) * (1 - Math.exp(-Math.max(0, dt) * 9));
+    const fold = 1 - this.wingSpread;
+    // Small, occasional beats remain visible in the folded posture without
+    // spreading into the player's sightline during idle or movement.
+    const period = speed > .1 ? 5.3 : 7.4;
+    const cycle = ((time % period) + period) % period;
+    const pulse = cycle < 1.8 ? Math.sin(Math.PI * cycle / 1.8) * Math.sin(Math.PI * cycle / .9) : 0;
+    const beat = .018 * Math.sin(time * 1.15) + pulse * (speed > .1 ? .065 : .05);
+    this.celestialWings.forEach((wing, i) => {
+      const side = i === 0 ? -1 : 1;
+      wing.rotation.y = side * (.14 + beat + fold * .88);
+      wing.rotation.z = side * (.06 + beat * .8 - fold * .62);
+      wing.rotation.x = .025 * Math.sin(time * 1.3) + pulse * .025;
+      const tip = this.celestialWingTips[i];
+      tip.rotation.y = side * (beat * .85 + .025 * Math.sin(time * 1.7 - .65) + fold * .9);
+      tip.rotation.z = side * (beat * .6 - fold * .75);
+    });
+    // The feather surfaces bend behind the joints, like flexible cloth; they
+    // are unique to this rig and returned to their authored rest shape at zero.
+    for (const layer of this.wingLayers) {
+      const attr = layer.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const arr = attr.array as Float32Array, rest = layer.rest;
+      for (let i = 0; i < arr.length; i += 3) {
+        const x = rest[i], y = rest[i + 1];
+        const flex = Math.min(1, Math.max(0, .42 - y + Math.abs(x) * .25));
+        const wave = Math.sin(time * 2.0 - Math.abs(x) * 2.1 + layer.phase);
+        arr[i] = x + layer.side * flex * .016 * wave;
+        arr[i + 2] = rest[i + 2] + flex * (.035 * wave + .085 * pulse);
+      }
+      attr.needsUpdate = true;
+    }
+  }
+
+  private headCelestial(head: THREE.Group): void {
+    const m = this.mat;
+    mesh(head, G.sphere(12), m.celestialBlue, [0, .04, -.02], [.17, .19, .16], [0, 0, 0], true);
+    this.faceWedge(head, m.steel, m.steel2);
+    // A narrow recessed visor separates the luminous eyes from the ivory faceplate.
+    mesh(head, plate([[-.125,.075],[0,.045],[.125,.075],[.115,.02],[0,.005],[-.115,.02]], .012), m.celestialBlue, [0, 0, .191]);
+    this.slitEyes(head, .12, .065);
+    for (const side of [-1, 1]) {
+      mesh(head, plate([[0,0],[.06,.025],[.09,.12],[.045,.09],[.02,.15],[-.01,.06]], .02), m.trim, [side * .13, .08, .06], [side, 1, 1], [0, 0, side * -.12]);
+      this.bar(head, [side * .085, -.06, .19], [.008, .11, .008], [0, 0, -side * .35], .35);
+    }
+    mesh(head, new THREE.OctahedronGeometry(.036), this.gl(.5), [0, .17, .16]);
+    // Three genuinely different crest choices, independent of the floating halo.
+    const crown = grp(head); const laurel = grp(head); const diadem = grp(head);
+    crown.name = 'celestial-crown'; laurel.name = 'celestial-laurel'; diadem.name = 'celestial-diadem';
+    for (const side of [-1, 1]) {
+      mesh(crown, coneAt([side * .1, .18, .02], [side * .35, 1, 0], .026, .15, 5), m.trim);
+      for (let i = 0; i < 3; i++) mesh(laurel, G.sphere(6), m.trim, [side * (.13 + i * .01), .08 + i * .045, .09], [.025, .045, .01], [0, 0, -side * .55]);
+      this.bar(diadem, [side * .075, .155, .14], [.11, .014, .01], [0, 0, side * .25], .15);
+    }
+    mesh(crown, coneAt([0, .19, .08], [0, 1, 0], .03, .19, 5), m.trim);
+    mesh(diadem, new THREE.OctahedronGeometry(.035), this.gl(.55), [0, .18, .16]);
+    this.headTop.push(crown, laurel, diadem);
+    for (const o of [crown, laurel, diadem]) this.helmAll.add(o);
+    this.helmSet = [[crown], [laurel], [diadem]];
   }
 
   private torsoMage(chest: THREE.Group): void {
@@ -324,7 +618,7 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     // high collar with a glowing rim
     this.dressing.push(mesh(chest, lathe([[0.1, 0.5], [0.185, 0.7], [0.168, 0.74], [0.09, 0.58]], 8), m.blk, [0, 0, -0.014], [1.15, 1, 0.92], [0, 0, 0], true));
     // the pauldrons are torn and spiked
-    for (const sx of [-1, 1]) this.pauldron(chest, sx as 1 | -1, 1.0, 3);
+    for (const sx of [-1, 1]) this.pauldron(sx > 0 ? this.rig.leftArm : this.rig.rightArm, sx as 1 | -1, .85, 3);
     // a hanging back cloth (the hood's tail)
     this.scarf(chest, [0, 0.66, -0.2], 0.16, 0.95, m.lilac);
   }
@@ -352,40 +646,14 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     const sp = mesh(chest, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, 0.0095, 12, false), this.gl(0.2));
     this.dressing.push(sp);
     this.dressing.push(mesh(chest, G.sphere(6), this.gl(0.6), [0, cy, this.front(0, cy) + 0.02], [0.02, 0.02, 0.012]));
-    // the collar: a tall ragged robe collar behind the head, lined with aether
-    const col = grp(chest, [0, 0.6, -0.1], [-0.4, 0, 0]);
-    const pieces: [number, number, number][] = [[-0.2, 0.12, 0.34], [-0.1, 0.12, 0.44], [0, 0.12, 0.5], [0.1, 0.12, 0.44], [0.2, 0.12, 0.34]];
-    const g = ragged(pieces, 0, 0);
-    g.scale(1, -1, 1);
-    mesh(col, g, m.robe, [0, 0, 0], 1, [0, 0, 0]);
-    this.headTop.push(col);
-    // shoulder fire (the wraith burns)
-    for (const sx of [-1, 1]) this.fire(chest, [sx * 0.33, 0.62, -0.02], 0.5, 3, sx * 1.7, [0, 0, -sx * 0.25]);
+    // The old spiked collar, shoulder flames and floating scythe-wings are
+    // deliberately absent: the fitted hood and cloak provide the silhouette.
     // a ragged cloak down the back
     const cloak = grp(chest, [0, 0.58, -0.17]);
+    cloak.name = 'assassin-back-cloth';
     mesh(cloak, ragged([[-0.2, 0.17, 0.85], [-0.07, 0.15, 1.0], [0.07, 0.15, 0.96], [0.2, 0.17, 0.8]], 0, 0.1), m.robe, [0, 0, 0], 1, [0, 0, 0], true);
     this.scarfTail.add(cloak, [0.05, 0, 0], 32, 2.5, 0.95, 0.95);
     this.cloakParts.push(cloak);
-    // the floating scythe-wings behind the shoulders (crimson-edged)
-    for (const sx of [-1, 1]) {
-      const wing = grp(chest, [sx * 0.52, 0.34, -0.16]);
-      const lean = grp(wing, [0, 0, 0], [0, 0, -sx * 0.34]);
-      const inner = grp(lean, [0, 0, 0], [-Math.PI / 2 + 0.12, 0, 0]);
-      inner.scale.set(sx, 1.0, 1.0);
-      inner.add(crescentBlade({ len: 0.95, bend: 0.5, width: 0.26, body: 0x140b22, edge: 0xff2f8f, glow: this.glow }));
-      const ph = sx * 0.9;
-      const top = wing;
-      const y0 = top.position.y;
-      const rz0 = wing.rotation.z;
-      const mm = inner.children[0].children[0] as THREE.Mesh;
-      const prev = mm.onBeforeRender;
-      mm.onBeforeRender = (...a) => {
-        const t = performance.now() * 0.001;
-        top.position.y = y0 + Math.sin(t * 1.7 + ph) * 0.035;
-        top.rotation.z = rz0 + Math.sin(t * 1.1 + ph) * 0.05;
-        prev.apply(mm, a as never);
-      };
-    }
   }
 
   /** the dō: a lacquered cuirass of horizontal lames with lit lacing and the sun sigil, a high collar, layered sode, a long haori */
@@ -453,7 +721,7 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     this.dressing.push(mesh(chest, lathe([[0.1, 0.5], [0.175, 0.7], [0.155, 0.73], [0.09, 0.56]], 8), m.lac2, [0, 0, -0.014], [1.16, 1, 0.92], [0, 0, 0], true));
     this.dressing.push(mesh(chest, new THREE.TorusGeometry(0.162, 0.0065, 12, 28), this.gl(0.2), [0, 0.722, -0.014], [1.16, 0.92, 1], [Math.PI / 2, 0, 0]));
     // sode on both shoulders
-    for (const sx of [-1, 1]) this.sode(chest, sx as 1 | -1);
+    for (const sx of [-1, 1]) this.sode(sx > 0 ? this.rig.leftArm : this.rig.rightArm, sx as 1 | -1);
     // haori: the long coat behind, black outside and crimson within; the sun burns on its back
     const cape = grp(chest, [0, 0.6, -0.2]);
     mesh(cape, ragged([[-0.25, 0.2, 0.74], [-0.08, 0.19, 0.84], [0.08, 0.19, 0.82], [0.25, 0.2, 0.7]], 0, 0.1), m.cloth, [0, 0, 0], 1, [0, 0, 0], true);
@@ -466,9 +734,11 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
   }
 
   /** sode: the layered rectangular shoulder guards (three lames hung from a lacquered cap, the lowest edge lit) */
-  private sode(chest: THREE.Group, side: 1 | -1): void {
+  private sode(arm: THREE.Group, side: 1 | -1): void {
     const m = this.mat;
-    const g = grp(chest, [side * 0.375, 0.6, -0.004], [0, 0, -side * 0.18]);
+    const g = grp(arm, [0, 0.035, -0.004], [0, 0, -side * 0.18]);
+    g.name = 'jointed-sode';
+    this.dressing.push(g);
     mesh(g, G.sphere(8), m.lac2, [0, 0, 0], [0.165, 0.09, 0.155], [0, 0, 0], true);
     for (let i = 0; i < 3; i++) {
       const y = -0.065 - i * 0.078;
@@ -480,9 +750,11 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
   }
 
   /** a torn, spiked pauldron (the shoulder armour of the wizard art): a dome, a rim of spikes, a hanging rag */
-  private pauldron(chest: THREE.Group, side: 1 | -1, big: number, spikes: number): void {
+  private pauldron(arm: THREE.Group, side: 1 | -1, big: number, spikes: number): void {
     const m = this.mat;
-    const g = grp(chest, [side * 0.372, 0.595, -0.005], [0, 0, -side * 0.38]);
+    const g = grp(arm, [0, 0.035, -0.005], [0, 0, -side * 0.38]);
+    g.name = 'jointed-pauldron';
+    this.dressing.push(g);
     mesh(g, G.sphere(8), this.kind === 'cavalier' ? m.steel2 : m.blk2, [0, 0, 0], [0.175 * big, 0.092 * big, 0.155 * big], [0, 0, 0], true);
     if (this.kind === 'cavalier') {
       for (let i = 1; i <= 2; i++) mesh(g, G.sphere(8), i % 2 ? m.steel : m.steel2, [side * i * 0.035, -0.045 * i, 0], [(0.17 - i * 0.012) * big, 0.07 * big, (0.15 - i * 0.01) * big], [0, 0, side * i * 0.14], true);
@@ -496,7 +768,7 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
       sp.push(coneAt([side * 0.03 * big + bx * 0.0, 0.06 * big, bz * 0.5 - 0.02], [side * 0.5, 1.0, Math.sin(a) * 0.9], 0.036 * big, (0.17 + (i % 2) * 0.07) * big, 5));
     }
     mesh(g, mergeGeos(sp), this.kind === 'cavalier' ? m.steel : m.blk, [0, 0, 0], 1, [0, 0, 0], true);
-    if (this.kind === 'mage') {
+    if ((this.kind === 'mage' || this.kind === 'celestial')) {
       // the torn edge: a ragged strip hangs off the outside of the shoulder
       mesh(g, ragged([[side * 0.1, 0.08, 0.26], [side * 0.03, 0.07, 0.2]], 0.0, 0), m.robe, [0, -0.04, -0.03], 1, [0, side * 0.2, 0]);
       this.bar(g, [0, 0.065, 0.1], [0.14, 0.01, 0.01], [0, 0, 0]);
@@ -510,9 +782,18 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     const k = this.kind;
     if (k === 'marksman') this.headMarksman(head);
     else if (k === 'cavalier') this.headCavalier(head);
+    else if (k === 'celestial') this.headCelestial(head);
     else if (k === 'mage') this.headMage(head);
     else if (k === 'samurai') this.headSamurai(head);
     else this.headAssassin(head);
+    if (k === 'celestial') {
+      const halo = mesh(head, new THREE.TorusGeometry(0.28, 0.012, 8, 36), this.gl(0.7), [0, 0.38, -0.08], 1, [Math.PI / 2, 0, 0]);
+      halo.name = 'celestial-halo';
+      for (let i = 0; i < 4; i++) {
+        const a = i * Math.PI / 2;
+        mesh(head, G.sphere(6), this.gl(0.9), [Math.cos(a) * 0.28, 0.38, -0.08 + Math.sin(a) * 0.28], 0.027);
+      }
+    }
   }
 
   /** the angular face wedge that mask / helm plates sit on (front at z ~ 0.182) */
@@ -598,6 +879,8 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     // the hood and a tall peak that bends back
     mesh(head, G.sphere(10), m.blk, [0, 0.055, -0.035], [0.18, 0.205, 0.205], [0, 0, 0], true);
     const peak = mesh(head, G.cone(6), m.blk, [0, 0.2, -0.09], [0.12, 0.52, 0.12], [-0.8, 0, 0], true);
+    // Articulated linework rides the peak itself, so the short/halo styles still work.
+    this.inlay(peak, [[[-.55,.1],[-.34,.28],[0,.42],[.34,.28],[.55,.1]], [[-.32,.29],[0,.60],[.32,.29]]], .62, this.gl(.12, 1, .7), .04);
     this.headTop.push(peak);
     this.peakMesh = peak;
     // a dark opening and the mask inside it
@@ -705,9 +988,14 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     }
     // hat: crown + band + a wide, slightly drooping brim
     const hat = grp(head, [0, 0.14, -0.015], [-0.07, 0, 0]);
+    hat.name = 'marksman-hat';
     mesh(hat, G.mast(0.17, 0.125, 0.15, 10), m.blk, [0, 0, 0], 1, [0, 0, 0], true);
     mesh(hat, G.mast(0.175, 0.172, 0.04, 10), m.leather, [0, 0.0, 0]);
     this.bar(hat, [0, 0.02, 0.17], [0.05, 0.02, 0.012]);
+    // Machined band, sight marks and clasp are part of the hat, so Hood/Plume and gear switches stay correct.
+    this.inlay(hat, [[[-.14,.026],[-.075,.035],[0,.03],[.075,.035],[.14,.026]]], .176, m.trim, .007);
+    for (const x of [-.12, -.09, .09, .12]) mesh(hat, G.sphere(6), m.trim, [x,.03,.177], [.008,.008,.004]);
+    mesh(hat, new THREE.OctahedronGeometry(.023), this.gl(.35), [0,.035,.19], [1,1,.35]);
     const brim = mesh(hat, G.mast(0.32, 0.3, 0.018, 14), m.blk, [0, -0.005, 0.02], [1, 1, 1.0], [0, 0, 0], true);
     brim.rotation.x = 0.04;
     mesh(hat, G.mast(0.322, 0.322, 0.008, 14), m.blk2, [0, -0.012, 0.02]);
@@ -810,7 +1098,7 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
         mesh(fo, G.taper(0.1, 0.078, foreLen * 0.78, 6), m.steel2, [0, -foreLen * 0.06, 0], 1, [0, 0, 0], true);
         mesh(fo, coneAt([0, -0.02, -0.03], [0, 0.1, -1], 0.03, 0.12, 5), m.trim);
         mesh(fo, lathe([[0.1, -0.2], [0.105, -0.2], [0.105, -0.18], [0.1, -0.18]], 8), this.gl(0.2), [0, 0, 0], [1, 1, 1]);
-      } else if (k === 'mage') {
+      } else if ((k === 'mage' || k === 'celestial')) {
         // gauntlet plates with a lit ring, and aether fire licking from the back of the hand
         mesh(fo, G.taper(0.098, 0.082, foreLen * 0.6, 6), m.blk2, [0, -foreLen * 0.28, 0], 1, [0, 0, 0], true);
         mesh(fo, lathe([[0.083, -0.19], [0.09, -0.19], [0.09, -0.175], [0.083, -0.175]], 8), this.gl(0.25), [0, -0.03, 0], [1, 1, 1]);
@@ -833,26 +1121,52 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     fl.scale.x = -1;
     this.buildFist(fl);
     this.buildFist(this.fist);
-    if (k === 'mage') {
-      this.fire(this.fist, [-0.02, 0.07, -0.02], 0.3, 3, 2.1, [-0.3, 0, 0]);
-      this.fire(fl, [-0.02, 0.07, -0.02], 0.3, 3, 4.2, [-0.3, 0, 0]);
+    if ((k === 'mage' || k === 'celestial')) {
+      this.castingFist = fl;
+      const hand = grp(this.leftHand);
+      hand.name = 'casting-open-hand';
+      hand.visible = false;
+      this.castingHand = hand;
+      // Flat palm and spread fingers, extending along the wrist, in the same glove material as the closed fist.
+      mesh(hand, G.box(), m.glove, [0, 0, -0.055], k === 'celestial' ? [0.09, 0.04, 0.11] : [0.12, 0.045, 0.14]);
+      for (let i = 0; i < 4; i++) {
+        const len = (k === 'celestial' ? [0.065, 0.08, 0.085, 0.07] : [0.09, 0.12, 0.13, 0.105])[i];
+        const spacing = k === 'celestial' ? .024 : .034;
+        mesh(hand, G.sphere(7), m.glove, [(i - 1.5) * spacing, 0, (k === 'celestial' ? -.10 : -.13) - len * .43], [0.014, 0.019, len * .62]);
+      }
+      mesh(hand, G.sphere(7), m.glove, k === 'celestial' ? [-.055, 0, -.06] : [-.078, 0, -.08], k === 'celestial' ? [.03, .018, .018] : [.045, .021, .02], [0, -.55, 0]);
+      if (k === 'celestial') {
+        const right = hand.clone(true);
+        right.name = 'casting-open-hand-right';
+        right.scale.x = -1;
+        this.rig.weaponSocket.add(right);
+        this.rightCastingHand = right;
+      } else {
+        this.fire(this.fist, [-0.02, 0.07, -0.02], 0.3, 3, 2.1, [-0.3, 0, 0]);
+        this.fire(fl, [-0.02, 0.07, -0.02], 0.3, 3, 4.2, [-0.3, 0, 0]);
+      }
     }
+  }
+
+  /** The right open palm lives under the weapon socket; cancel its sword
+   * spring so the empty hand can follow its own natural wrist orientation. */
+  public setCastingHandRotation(rotation: THREE.Quaternion): void {
+    this.rightCastingHand?.quaternion.copy(rotation);
+  }
+
+  public setCastingHandOpen(open: boolean): void {
+    if (this.castingHand) this.castingHand.visible = open;
+    if (this.castingFist) this.castingFist.visible = !open;
+    if (this.rightCastingHand) { this.rightCastingHand.visible = open; this.fist.visible = !open; }
   }
 
   private buildFist(fist: THREE.Group): void {
     const k = this.kind;
     const m = this.mat;
-    const glove = k === 'assassin' ? m.skin : k === 'cavalier' ? m.steel : m.glove;
-    mesh(fist, G.mast(0.054, 0.052, 0.112, 7), k === 'assassin' ? m.skinDark : glove, [0, 0, -0.056], 1, [Math.PI / 2, 0, 0], true);
+    const glove = k === 'cavalier' ? m.steel : m.glove;
+    mesh(fist, G.mast(0.054, 0.052, 0.112, 7), glove, [0, 0, -0.056], 1, [Math.PI / 2, 0, 0], true);
     for (let i = 0; i < 4; i++) mesh(fist, G.sphere(5), k === 'cavalier' ? m.steel2 : glove, [-0.052, 0.0, -0.04 + i * 0.026], [0.024, 0.026, 0.021]);
     mesh(fist, G.sphere(5), glove, [0, 0.054, 0.02], [0.026, 0.026, 0.05]);
-    if (k === 'assassin') {
-      // claws: dark talons off the knuckles
-      const cl: THREE.BufferGeometry[] = [];
-      for (let i = 0; i < 4; i++) cl.push(coneAt([-0.062, 0.0, -0.04 + i * 0.026], [-1, -0.1, 0.55], 0.0095, 0.085, 4));
-      cl.push(coneAt([0, 0.062, 0.03], [0.0, 0.7, 0.8], 0.01, 0.07, 4));
-      mesh(fist, mergeGeos(cl), m.blk2, [0, 0, 0], 1, [0, 0, 0], true);
-    }
     if (k === 'cavalier') mesh(fist, G.box(), m.trim, [-0.06, 0.0, 0.0], [0.016, 0.07, 0.1]);
     if (k === 'samurai') mesh(fist, G.box(), m.lac2, [-0.06, 0.0, 0.0], [0.016, 0.066, 0.1]);
   }
@@ -866,7 +1180,7 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     const pel = this.pelvis;
     const pants = k === 'cavalier' ? m.steel : k === 'assassin' ? m.robe : m.blk;
     mesh(pel, lathe([[0.001, -0.12], [0.19, -0.1], [0.225, 0.04], [0.215, 0.17], [0.001, 0.18]], 8), pants, [0, 0, 0], [1.12, 1, 0.92], [0, 0, 0], true);
-    const belt = k === 'cavalier' ? m.steel2 : k === 'assassin' ? m.wrap : k === 'samurai' ? m.lilac : m.leatherDark;
+    const belt = k === 'cavalier' ? m.steel2 : k === 'assassin' ? m.leatherDark : k === 'samurai' ? m.lilac : m.leatherDark;
     mesh(pel, lathe([[0.236, 0.03], [0.25, 0.04], [0.25, 0.13], [0.236, 0.14]], 10), belt, [0, 0, 0], [1.12, 1, 0.94], [0, 0, 0], true);
     // the round gem on the belt buckle
     const gem = mesh(pel, G.oct(), this.gl(0.4), [0, 0.085, 0.255], [0.05, 0.05, 0.025], [0, 0, 0]);
@@ -889,7 +1203,22 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
       this.cuffTies.push(c);
       return c;
     };
-    if (k === 'mage') {
+    if (k === 'celestial') {
+      // Long tailored tabards, with a dark inset and fine gold edges instead of the mage's ragged robes.
+      for (const side of [-1, 1]) {
+        const panel = grp(pel, [side * .14, .10, .22]);
+        const outline: [number, number][] = [[-.11, 0], [.11, 0], [.10, -.45], [0, -.68], [-.10, -.45]];
+        mesh(panel, plate(outline, .012), m.cloth, [0, 0, 0], 1, [0, 0, 0], true);
+        mesh(panel, plate([[-.055, -.03], [.055, -.03], [.05, -.39], [0, -.52], [-.05, -.39]], .008), m.celestialBlue, [0, 0, .012]);
+        this.bar(panel, [0, -.26, .025], [.009, .42, .008], [0, 0, 0], .2);
+        (side < 0 ? this.sash : this.ropeTail).add(panel, [0, 0, 0], 55, 3.2, .7, .8);
+      }
+      const mantle = grp(pel, [0, .09, -.23]);
+      mantle.name = 'celestial-back-cloth';
+      mesh(mantle, plate([[-.23,0],[.23,0],[.19,-.66],[0,-.86],[-.19,-.66]], .01), m.clothDark, [0, 0, 0], 1, [0, 0, 0], true);
+      this.ropeTail2.add(mantle, [0, 0, 0], 46, 3, .8, .8);
+      this.cloakParts.push(mantle);
+    } else if (k === 'mage') {
       // ragged coat tails, indigo on the outside, violet inside (the wizard's coat)
       const indigo = m.clothDark;
       const vio = m.lilac;
@@ -982,7 +1311,7 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     const one = (leg: THREE.Group, shin: THREE.Group, foot: THREE.Group, side: 1 | -1): void => {
       mesh(leg, G.sphere(8), pants, [0, 0, 0], [0.165 * bag + 0.01, 0.15, 0.165 * bag + 0.01]);
       mesh(leg, G.taper(0.15 * bag, 0.122 * bag, RN.L1, 7), pants, [0, 0, 0], 1, [0, 0, 0], true);
-      mesh(shin, G.sphere(7), knee, [0, 0, 0.015], [(k === 'mage' || k === 'assassin' ? 0.118 : 0.138) * bag + 0.01, k === 'mage' || k === 'assassin' ? 0.12 : 0.138, (k === 'mage' || k === 'assassin' ? 0.122 : 0.14) * bag + 0.01], [0, 0, 0], true);
+      mesh(shin, G.sphere(7), knee, [0, 0, 0.015], [((k === 'mage' || k === 'celestial') || k === 'assassin' ? 0.118 : 0.138) * bag + 0.01, (k === 'mage' || k === 'celestial') || k === 'assassin' ? 0.12 : 0.138, ((k === 'mage' || k === 'celestial') || k === 'assassin' ? 0.122 : 0.14) * bag + 0.01], [0, 0, 0], true);
       mesh(shin, G.taper(0.12 * bag, 0.088, 0.26, 7), pants, [0, 0, 0], 1, [0, 0, 0], true);
       // boot: shaft, a cuff band and a lit ring
       mesh(shin, G.taper(0.095, 0.09, 0.2, 7), boot, [0, -0.215, 0], 1, [0, 0, 0], true);
@@ -998,6 +1327,10 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
         mesh(shin, G.taper(0.122, 0.092, 0.3, 6), m.steel2, [0, -0.02, 0.012], 1, [0, 0, 0], true);
         mesh(shin, coneAt([0, 0.0, 0.1], [0, 0.15, 1], 0.04, 0.15, 5), m.trim);
         mesh(foot, coneAt([0, -0.045, 0.26], [0, 0.0, 1], 0.045, 0.13, 4), m.steel2);
+      } else if (k === 'celestial') {
+        mesh(shin, plate([[-.09,0],[.09,0],[.07,-.24],[0,-.30],[-.07,-.24]], .016), m.steel2, [0, -.03, .105], 1, [0, 0, 0], true);
+        this.bar(shin, [0, -.16, .125], [.009, .21, .008], [0, 0, 0], .2);
+        mesh(shin, new THREE.OctahedronGeometry(.035), m.trim, [0, -.04, .13]);
       } else if (k === 'samurai') {
         // suneate: lacquered shin guards with a ridge, and a lit band under the knee
         mesh(shin, G.taper(0.122, 0.09, 0.3, 6), m.lac2, [0, -0.02, 0.012], 1, [0, 0, 0], true);
@@ -1031,13 +1364,18 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     this.flame.core.color.copy(c);
     this.flame.hot.color.copy(c).lerp(WHITE, 0.45);
     for (const s of this.glowSprites) (s.material as THREE.SpriteMaterial).color.copy(c);
-    if (this.kind === 'mage') M.recolor(this.mat.lilac, tint(g, -0.1, 0, 0));
+    if ((this.kind === 'mage' || this.kind === 'celestial')) M.recolor(this.mat.lilac, tint(g, -0.1, 0, 0));
     else if (this.kind === 'cavalier') M.recolor(this.mat.lilac, tint(g, -0.12, -0.05, 0));
     else if (this.kind === 'samurai') {
       M.recolor(this.mat.lilac, tint(g, -0.1, -0.04, 0));
       M.recolor(this.mat.lacRed, tint(g, -0.3, -0.1, 0));
     }
     this.paintEyes();
+    // Keep a class-matched cape in sync when coat colours change outside the creator.
+    if (this.capeMaterial && this.look.capeColor === 0) {
+      const cloth = this.kind === 'assassin' ? this.mat.robe : this.kind === 'mage' || this.kind === 'celestial' ? this.mat.clothDark : this.mat.cloth;
+      M.recolor(this.capeMaterial, cloth.color.getHex());
+    }
   }
 
   /** the katana's saya at the left hip (the iaido ultimate draws from it): black lacquer, lit bands, a metal mouth */
@@ -1066,6 +1404,12 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     this.scabbardSwing.add(inner, [0, 0, 0], 120, 7.5, 0.22, 0.12);
   }
 
+  override setBodyArmorEquipped(on: boolean): void {
+    super.setBodyArmorEquipped(on);
+    // The old fitted underbody remains available beneath an equipment overlay.
+    this.torsoMesh.visible = on;
+  }
+
   override setHeadgearEquipped(on: boolean): void {
     this.hatOn = on;
     this.refreshHelm();
@@ -1079,6 +1423,17 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     this.look = sanitizeLook(look);
     this.paintArmor();
     this.paintEyes();
+    const trim = TRIM_TONES[this.look.trim].color;
+    this.M.recolor(this.mat.trim, trim ?? this.baseCol.trim);
+    this.M.recolor(this.mat.gold, trim ?? this.baseCol.gold);
+    const skin = SKIN_TONES[this.look.skin].color;
+    this.M.recolor(this.mat.face, skin ?? this.baseCol.face);
+    this.M.recolor(this.mat.faceLight, skin === null ? this.baseCol.faceLight : tint(skin, .1, .05, 0));
+    if (this.capeMaterial) {
+      const original = this.kind === 'assassin' ? this.mat.robe : this.kind === 'mage' || this.kind === 'celestial' ? this.mat.clothDark : this.mat.cloth;
+      this.M.recolor(this.capeMaterial, CAPE_TONES[this.look.capeColor].color ?? original.color.getHex());
+    }
+    if (this.capeGroup) this.capeGroup.scale.y = [1, .72, .46][this.look.capeStyle];
     this.refreshHelm();
     for (const o of this.cloakParts) o.visible = this.look.cloak;
   }

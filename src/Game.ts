@@ -1,4 +1,5 @@
 import { TimeScale } from './core/TimeScale';
+import { TitleAttract } from './world/TitleAttract';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -26,6 +27,7 @@ import { BOSS_LINES } from './data/bossLines';
 import { foeVoice } from './data/foeBarks';
 import { CharacterStats } from './systems/CharacterStats';
 import { CombatManager } from './systems/CombatManager';
+import { BoxerWalkingChatter } from './systems/BoxerWalkingChatter';
 import { CompanionManager } from './systems/CompanionManager';
 import { DuelInitiationSystem } from './systems/DuelInitiationSystem';
 import { EnemyAIController, EnemySpawnConfig } from './systems/EnemyAIController';
@@ -41,6 +43,8 @@ import { UIManager } from './systems/UIManager';
 import type { GameSettings } from './systems/UIManager';
 import { BlobShadows } from './world/BlobShadows';
 import { UnsealCinematic } from './systems/UnsealCinematic';
+import { ArrivalCinematic } from './systems/ArrivalCinematic';
+import { AftermathCinematic } from './systems/AftermathCinematic';
 import { LegendCinematic } from './systems/LegendCinematic';
 import { EvolutionCinematic } from './systems/EvolutionCinematic';
 import { EVOLUTION_STAGE_NAMES } from './data/companionEvolutions';
@@ -58,7 +62,7 @@ import { ULT, ultFor } from './world/ronin/ultBeats';
 import type { RoninAction } from './world/ronin/RoninAnimator';
 import { npcPortrait } from './world/NpcActor';
 import { buildNpcDialogue } from './data/npcs';
-import type { DlgAct } from './data/npcs';
+import type { DlgAct, DlgScript } from './data/npcs';
 
 export class Game {
   private renderer: THREE.WebGLRenderer;
@@ -108,6 +112,9 @@ export class Game {
   private companions: CompanionManager;
   /** a new game opens the primer once the hero has landed (not during the drop) */
   private primerAfterArrival = false;
+  private arrivalFilm!: ArrivalCinematic;
+  private aftermathFilm!: AftermathCinematic;
+  private pendingRoar: 'sovereign' | 'monster' | null = null;
   private cameraCtrl: ThirdPersonCameraController;
   private detectionSystem: EnemyDetectionSystem;
   private duelSystem: DuelInitiationSystem;
@@ -118,8 +125,11 @@ export class Game {
   private quests: QuestObjective[] = [];
   private nearestInteractable: InteractableObject | null = null;
   private gameStarted: boolean = false;
+  private readonly titleAttract = new TitleAttract();
+  private titleViewActive = false;
   /** the pause / settings panel is open: the world (and everything in it) holds still */
   private paused = false;
+  private readonly boxerWalkingChatter = new BoxerWalkingChatter();
   private metNpcs = new Set<string>();
   /** how many times the hero has spoken to each townsperson (greetings rotate), who has already thanked him for the monster */
   private npcVisits = new Map<string, number>();
@@ -174,7 +184,7 @@ export class Game {
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(this.renderPixelRatio());
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -204,7 +214,7 @@ export class Game {
 
     // Post-Processing Pipeline: RenderPass -> Subtle Selective UnrealBloomPass -> ACES Filmic OutputPass!
     this.composer = new EffectComposer(this.renderer);
-    this.composer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.composer.setPixelRatio(this.renderPixelRatio());
     const renderPass = new RenderPass(this.scene, this.camera);
     this.composer.addPass(renderPass);
     this.stage = new HeroStage(renderPass, this.scene, this.scene.environment as THREE.Texture | null);
@@ -224,8 +234,8 @@ export class Game {
     } catch {
       /* storage unavailable */
     }
-    ImpactFx.setSize(window.innerWidth * Math.min(window.devicePixelRatio, 2), window.innerHeight * Math.min(window.devicePixelRatio, 2));
-    CineGrade.setSize(window.innerWidth * Math.min(window.devicePixelRatio, 2), window.innerHeight * Math.min(window.devicePixelRatio, 2));
+    ImpactFx.setSize(window.innerWidth * this.renderPixelRatio(), window.innerHeight * this.renderPixelRatio());
+    CineGrade.setSize(window.innerWidth * this.renderPixelRatio(), window.innerHeight * this.renderPixelRatio());
 
     this.world = new WorldEnvironment(this.scene);
     this.world.isLairOpen = (i) => this.isLairOpen(i);
@@ -242,7 +252,8 @@ export class Game {
       this.vfx.spawnOverdriveBurst(pos, 0x38bdf8);
       this.sound.playSlamBoom();
       this.cameraCtrl.triggerShake(0.55, 0.42);
-      if (this.primerAfterArrival) {
+      this.arrivalFilm?.landed();
+      if (!this.arrivalFilm?.active && this.primerAfterArrival) {
         this.primerAfterArrival = false;
         window.setTimeout(() => this.openTutorial(), 900);
       }
@@ -254,6 +265,21 @@ export class Game {
         this.cameraCtrl.triggerShake(0.1, 0.16);
       }
     };
+    this.arrivalFilm = new ArrivalCinematic(this.player, this.cameraCtrl, this.voices, this.sound, this.scene,
+      () => {
+        const monster = MONSTER_BY_ISLAND[this.currentIslandIndex];
+        if (!monster) return null;
+        const [x, z] = monster.den.at;
+        return { position: new THREE.Vector3(x, this.world.getTerrainHeight(x, z), z), voice: monster.id };
+      },
+      () => {
+      if (this.primerAfterArrival) {
+        this.primerAfterArrival = false;
+        this.openTutorial();
+      } else if (!this.ui.isModalOpen() && !this.ui.isDialogueOpen()) this.player.setControlsEnabled(true);
+      this.ui.showToast('Find the Marshal', 4200, 'chat');
+    }, () => this.world.cueIntroCrowd(), () => this.world.prepareIntroCrowd(), () => this.world.restoreIntroCrowd());
+    this.aftermathFilm = new AftermathCinematic(this.cameraCtrl, this.sound, this.player);
     this.unseal = new UnsealCinematic(this.cameraCtrl, this.sound);
     this.legendFilm = new LegendCinematic(this.scene, this.cameraCtrl, this.sound, this.vfx);
     this.evolutionFilm = new EvolutionCinematic(this.scene, this.cameraCtrl, this.sound, this.vfx);
@@ -283,7 +309,7 @@ export class Game {
     this.player.rig.equipWeaponModel(this.weapons.equippedWeapon);
     this.player.setEquippedCategory(this.weapons.equippedWeapon.category);
 
-    // The hero's own body is the design: hats and armour change his stats, not his looks (no overlay meshes)
+    // Equipment provides its bonuses without covering the hero's chosen appearance.
     this.player.rig.gearOverlay = false;
     this.equipment.onEquipmentChanged((hat, armor) => {
       this.player.rig.equipHeadgearDefinition(hat);
@@ -313,14 +339,14 @@ export class Game {
         this.voices?.setHeroRate(VOICE_RATE[st.look.voice] ?? 1);
         this.stage.setGlow(st.glow);
         const sub = this.weapons.equippedWeapon.subType;
-        this.stage.setWeaponReach(sub === 'Spear' || sub === 'Halberd' ? 1.3 : sub === 'Staff' || sub === 'Twinblade' ? 1.14 : 1);
+        this.stage.setWeaponReach(sub === 'Light' ? 1.35 : sub === 'Spear' || sub === 'Halberd' ? 1.3 : sub === 'Staff' || sub === 'Twinblade' ? 1.14 : 1);
       },
       onStagePose: (kind) => {
         const w = this.weapons.equippedWeapon;
         const rig = this.player.rig;
         if (kind === 'strike') rig.playActionAnimation(strikeAction(w.subType, w.category), 0.75);
         else if (kind === 'ult') {
-          const u = ULT[ultFor(w.subType, w.category)];
+          const u = ULT[ultFor(w.subType, w.category, rig.heroClass)];
           rig.playActionAnimation(u.action as Exclude<RoninAction, 'none'>, Math.min(u.dur * 0.5, 3.4));
         } else if (kind === 'guard') rig.playActionAnimation('guard', 1.2);
         else rig.playActionAnimation('victory', 2);
@@ -331,6 +357,7 @@ export class Game {
       },
       onStartNewGame: (profile) => {
         this.stage.exit(this.camera);
+        this.pointBladeGuardAtWorld();
         this.stats.name = profile.name;
         const cls: HeroClassId = profile.heroClass ?? 'samurai';
         const coatHex = parseInt(profile.coatColor.replace('#', ''), 16);
@@ -338,6 +365,7 @@ export class Game {
         this.stats.coatColor = coatHex;
         this.stats.hairColor = glowHex;
         this.stats.heroClass = cls;
+        this.stats.resetTalents();
         applyClassMods(this.stats.base, cls);
         this.stats.look = sanitizeLook(profile.look);
         this.player.rig.setHeroClass(cls, coatHex, glowHex, this.stats.look);
@@ -347,10 +375,11 @@ export class Game {
         this.voices?.setHeroRate(VOICE_RATE[this.stats.look.voice] ?? 1);
 
         this.gameStarted = true;
-        this.player.setControlsEnabled(true); // input is ignored until the skyfall lands
+        this.player.setControlsEnabled(false);
         this.sound.startAmbientWind();
+        this.voices.prepareArrival(cls);
         this.arriveAtVillage(13);
-        this.ui.showToast('Find the Marshal', 4200, 'chat');
+        this.arrivalFilm.start();
         // the primer comes up over the first seconds of the adventure (unless the player asked never to see it again)
         let off = false;
         try {
@@ -361,14 +390,25 @@ export class Game {
         if (!off) this.primerAfterArrival = true;
       },
       onContinueSavedGame: () => {
+        try {
+          if (!SaveSystem.hasSave()) return false;
+          this.loadGameFromStorage();
+        } catch (error) {
+          console.error('Unable to load saved game', error);
+          return false;
+        }
         this.stage.exit(this.camera);
-        this.loadGameFromStorage();
+        // The stage restores its pre-creator position; keep the loaded world position instead.
+        this.player.rig.root.position.copy(this.player.position);
+        this.pointBladeGuardAtWorld();
         this.gameStarted = true;
         this.player.setControlsEnabled(true);
         this.sound.startAmbientWind();
         this.ui.showToast('Loaded', 1800, 'save');
+        return true;
       },
       onSaveRequested: () => this.saveGameToStorage(),
+      onTalentChanged: () => this.saveGameToStorage(true),
       onCombatActionSelected: (action) => {
         this.combatManager.submitPlayerAction(action);
       },
@@ -393,6 +433,17 @@ export class Game {
           }
         }
 
+        if (this.pendingRoar) {
+          const victory = this.pendingRoar;
+          this.pendingRoar = null;
+          const monster = MONSTER_BY_ISLAND[this.currentIslandIndex];
+          if (monster && (victory === 'monster' || !this.isLairOpen(this.currentIslandIndex))) {
+            const [x, z] = monster.den.at;
+            this.aftermathFilm.start(new THREE.Vector3(x, this.world.getTerrainHeight(x, z), z), monster.id, victory === 'monster', () => {
+              if (!this.ui.isModalOpen() && !this.ui.isDialogueOpen()) this.player.setControlsEnabled(true);
+            });
+          }
+        }
         this.saveGameToStorage(true);
       },
       onDefeatRespawn: () => {
@@ -412,6 +463,7 @@ export class Game {
         this.stateManager.transitionTo(GameState.Exploration);
       },
       onModalVisibilityChange: (open) => {
+        if (open) this.ui.clearTouchInput();
         if (this.stateManager.isExplorationAllowed()) {
           this.player.setControlsEnabled(!open);
         }
@@ -421,6 +473,11 @@ export class Game {
         },
         onPetCompanion: () => {
           this.petCompanion();
+        },
+        onSelectSecondCompanion: (idx) => {
+          if (this.companions.setSecondCompanion(idx, this.player.position)) {
+            this.ui.showToast(idx < 0 ? 'Second companion dismissed' : `${this.companions.second?.activeCompanion?.nickname} joins you`, 1800, 'paw');
+          }
         },
         onSelectActiveCompanion: (idx) => {
           if (this.player.isMounted) {
@@ -530,6 +587,7 @@ export class Game {
     });
 
     // the hero's clips are fetched in the background (decoded when first spoken)
+    this.voices.warmArrival();
     window.setTimeout(() => this.voices.warm(), 2500);
     this.combatManager = new CombatManager(
       this.stateManager,
@@ -557,7 +615,7 @@ export class Game {
             }
           }
           this.recordBattleQuestProgress(summary.enemyArchetype, Boolean(summary.capturedBeastName), !!summary.enemyIsMonster);
-          if (summary.enemyArchetype === 'Boss' && !summary.capturedBeastName) this.onSovereignFelled();
+          if (summary.enemyArchetype === 'Boss' && !summary.enemyIsMonster && !summary.capturedBeastName) this.onSovereignFelled();
           if (summary.enemyIsMonster) {
             // the monster is the last fight of the island: felling it opens the way on (once)
             const first = this.unlockedIslandIndex <= this.currentIslandIndex;
@@ -818,7 +876,10 @@ export class Game {
     const isl = ISLANDS_DB[this.currentIslandIndex] || ISLANDS_DB[0];
     const mult = isl.statMultiplier;
     const monster = MONSTER_BY_ISLAND[isl.index];
+    // Side requests belong to their island and remain in the save when travelling away and back.
+    const sideQuests = this.quests.filter(q => /^isl_\d+_side_/.test(q.id));
     this.quests = [
+      ...sideQuests,
       ...(monster ? [this.monsterQuest(isl, monster)] : []),
       {
         id: `isl_${isl.index}_q_tame_beast`,
@@ -890,7 +951,7 @@ export class Game {
       const mon = MONSTER_BY_ISLAND[Number(m[1])];
       if (!isl) continue;
       if (m[2] === 'foundry_boss') q.description = this.sovereignQuestText(isl);
-      else if (mon) q.description = `Break the seal on the lair behind the village and fell ${mon.name}.`;
+      else if (mon) q.description = `Break the seal on the distant lair and fell ${mon.name}.`;
     }
   }
 
@@ -1077,6 +1138,7 @@ export class Game {
         scaledDef.phase2Quote = bl ? bl.p2 : b.phase2Quote;
         const prof = BOSSES[Math.min(BOSSES.length - 1, isl.index)];
         scaledDef.bossIsland = isl.index;
+        this.voices.warmBoss(isl.index);
         scaledDef.signatureSkillId = prof.signature;
         scaledDef.extraSkillIds = Array.from(new Set([...(baseDef.extraSkillIds ?? []), ...prof.skills, prof.signature]));
         scaledDef.visual = {
@@ -1217,6 +1279,7 @@ export class Game {
 
   /** the monster is down: the citizens are saved, cheer, and the quest is ticked */
   private onMonsterFelled(): void {
+    this.pendingRoar = 'monster';
     this.monstersSlain.add(this.currentIslandIndex);
     this.lairsOpened.add(this.currentIslandIndex);
     this.world.setNpcThreat(null);
@@ -1228,6 +1291,7 @@ export class Game {
 
   /** the Sovereign is down: his key is in the pack (the victory screen shows it) */
   private onSovereignFelled(): void {
+    if (!this.isLairOpen(this.currentIslandIndex) && this.liveMonster()) this.pendingRoar = 'sovereign';
     const k = LAIR_KEY_BY_ISLAND[this.currentIslandIndex];
     if (k) this.ui.pushLootFeed(k.name, 'Lair Key', 'Legendary');
     this.saveGameToStorage(true);
@@ -1239,7 +1303,7 @@ export class Game {
     return {
       id: `isl_${isl.index}_q_monster`,
       title: `Drive off ${mon.name}`,
-      description: `Break the seal on the lair behind the village and fell ${mon.name}.`,
+      description: `Break the seal on the distant lair and fell ${mon.name}.`,
       targetType: 'defeat_monster',
       targetKey: 'monster',
       current: done ? 1 : 0,
@@ -1311,6 +1375,20 @@ export class Game {
   private bindGlobalShortcuts(): void {
     window.addEventListener('keydown', (e) => {
       if (!this.gameStarted) return;
+      if (this.arrivalFilm.active) {
+        if (e.code === 'Escape') { e.preventDefault(); this.arrivalFilm.skip(); }
+        return;
+      }
+
+      if (this.aftermathFilm.active) {
+        if (e.code === 'Escape') { e.preventDefault(); this.aftermathFilm.skip(); }
+        return;
+      }
+
+      if (this.ui.isMapOpen()) {
+        if (e.code === 'Escape') { e.preventDefault(); this.ui.closeMap(); }
+        return;
+      }
 
       if (e.code === 'Escape') {
         // Esc toggles the pause / settings panel; with another panel open it closes that one first
@@ -1333,6 +1411,10 @@ export class Game {
         e.preventDefault();
         if (this.ui.isModalOpen()) this.ui.closeMenuModal();
         else this.ui.openMenuModal('weapons');
+      } else if (e.code === 'KeyK') {
+        e.preventDefault();
+        if (this.ui.isModalOpen()) this.ui.closeMenuModal();
+        else this.ui.openMenuModal('skills');
       } else if (e.code === 'KeyG') {
         e.preventDefault();
         if (this.ui.isModalOpen()) this.ui.closeMenuModal();
@@ -1416,7 +1498,7 @@ export class Game {
     const slain = this.monstersSlain.has(idx);
     const thanked = this.npcThanked.has(key);
     if (slain && !thanked) this.npcThanked.add(key);
-    const script = buildNpcDialogue(n.role, n.person, {
+    let script = buildNpcDialogue(n.role, n.person, {
       visit,
       night: this.dayNight.isNight,
       cls: this.stats.heroClass,
@@ -1442,7 +1524,19 @@ export class Game {
           }
         : undefined,
     });
-    const portrait = npcPortrait(`${idx}:${n.role}`, n.person.look, n.meta, idx);
+    const sideQuest = this.sideQuestFor(obj.id);
+    if (sideQuest) {
+      const existing = this.quests.find(q => q.id === sideQuest.id);
+      const say = existing
+        ? existing.completed ? 'You did it! The whole town is grateful.' : `Thank you for helping. Progress: ${existing.current} of ${existing.required}.`
+        : `${sideQuest.description} Will you help? Reward: ${sideQuest.rewardGold} coins and ${sideQuest.rewardXp} experience.`;
+      const opts = existing ? [{ label: 'Goodbye', icon: 'close', act: 'end' as const }] : [
+        { label: 'Accept', icon: 'scroll', act: 'accept_side_quest' as const, goto: 'accepted' },
+        { label: 'Not now', icon: 'close', act: 'end' as const },
+      ];
+      script = { start: 'root', nodes: { root: { say, opts }, accepted: { say: 'Thank you! I have added the request to your journal.', opts: [{ label: 'Goodbye', icon: 'close', act: 'end' }] } } } satisfies DlgScript;
+    }
+    const portrait = npcPortrait(`${idx}:${obj.id}`, n.person.look, n.meta, idx);
     this.ui.openDialogue(
       {
         name: n.person.name,
@@ -1454,13 +1548,33 @@ export class Game {
       },
       script,
       {
-        onAct: (act) => this.onDialogueAct(act),
+        onAct: (act) => {
+          if (act === 'accept_side_quest' && sideQuest && !this.quests.some(q => q.id === sideQuest.id)) {
+            this.quests.push(sideQuest);
+            const saved = this.saveGameToStorage(true);
+            this.ui.showToast(saved ? 'Side quest accepted' : 'Quest accepted, but saving failed', saved ? 1800 : 3500, 'scroll');
+          } else this.onDialogueAct(act);
+        },
         onNode: (node) => {
           if (node.emote === 'wave') n.actor.wave();
           else if (node.emote === 'talk') n.actor.speak();
         },
       }
     );
+  }
+
+  private sideQuestFor(id: string): QuestObjective | null {
+    const island = ISLANDS_DB[this.currentIslandIndex] ?? ISLANDS_DB[0];
+    const scout = id === 'npc_quest_scout';
+    if (!scout && id !== 'npc_quest_quartermaster') return null;
+    return {
+      id: `isl_${island.index}_side_${scout ? 'scout' : 'supplies'}`,
+      title: scout ? 'Safer Roads' : 'Lost Supplies',
+      description: scout ? 'Defeat two hostile duelists threatening the town roads.' : 'Open two chests to recover supplies for the town.',
+      targetType: scout ? 'defeat_archetype' : 'open_chests',
+      targetKey: scout ? 'human' : 'chest', current: 0, required: 2, completed: false,
+      rewardGold: Math.round(130 * island.statMultiplier), rewardXp: Math.round(100 * island.statMultiplier),
+    };
   }
 
   private onDialogueAct(act: DlgAct): void {
@@ -1489,7 +1603,7 @@ export class Game {
 
   private triggerInteraction(): void {
     const obj = this.nearestInteractable;
-    if (!obj || this.unseal.active || this.legendFilm.active || this.evolutionFilm.active) return;
+    if (!obj || this.aftermathFilm.active || this.unseal.active || this.legendFilm.active || this.evolutionFilm.active) return;
 
     // Smoothly turn the 3D Player Character to face the interacted object!
     const dx = obj.position.x - this.player.position.x;
@@ -1507,6 +1621,7 @@ export class Game {
       Masterwork: 0xf59e0b,
       Legendary: 0xff5533,
       Mythic: 0xe879f9,
+      Ascendant: 0x81e4d7,
     };
 
     if (obj.npc) {
@@ -1656,6 +1771,7 @@ export class Game {
       } else {
         this.ui.showChestShowcaseBanner(obj.name, rarity, rewardsSummary);
       }
+      this.saveGameToStorage(true);
     }
   }
 
@@ -1714,9 +1830,10 @@ export class Game {
     const gold = Math.round(h.gold * (0.85 + this.currentIslandIndex * 0.03));
     this.inventory.addGold(gold);
     this.inventory.addItem('aether_shard', h.shards);
+    this.inventory.addItem('astral_core', 1);
     // a Mythic of the hero's own weapon family (the island's own when the class can wield it)
     const hoardW = hoardWeaponFor(this.weapons.cls, idx, LAIR_HOARD.map((x) => x.weaponId));
-    const wRes = this.weapons.addWeapon(hoardW, 0, 'Mythic');
+    const wRes = this.weapons.addWeapon(hoardW, 0, idx === 9 ? 'Ascendant' : 'Mythic');
     if (!wRes.added && !wRes.upgradedRarity) this.inventory.addGold(wRes.duplicateGold);
     // the weapon comes with its island's rune already burning in it
     const wi = this.weapons.weapons.findIndex((w) => w.id === hoardW);
@@ -1731,6 +1848,7 @@ export class Game {
     this.knownRunes.add(h.runeId);
     this.ui.showLairHoard(h.name, col, [
       { kind: 'weapon', id: hoardW },
+      { kind: 'item', id: 'astral_core', qty: 1 },
       { kind: 'armor', id: h.headId },
       { kind: 'armor', id: h.bodyId },
       { kind: 'rune', id: h.runeId },
@@ -1742,7 +1860,7 @@ export class Game {
       // the last thing in the hoard is not an item: the film plays, then the way on is offered
       if (!this.awardLegend(LEGEND_BY_ISLAND_HOARD[idx], { spot: obj.position, then: () => this.offerAscent(idx) })) this.offerAscent(idx);
     });
-    this.ui.pushLootFeed(ENCHANTMENTS_DB[h.runeId]?.name ?? 'Rune', 'Lair Rune [U]', 'Mythic');
+    this.ui.pushLootFeed(ENCHANTMENTS_DB[h.runeId]?.name ?? 'Rune', 'Lair Rune [U]', ENCHANTMENTS_DB[h.runeId]?.rarity ?? 'Mythic');
     const legend = LEGEND_BY_ISLAND_HOARD[idx];
     if (legend && !this.companions.owns(legend)) this.reserveLegend(legend);
     this.saveGameToStorage(true);
@@ -1819,6 +1937,11 @@ export class Game {
     this.dayNight.stageDark = on;
     if (on) {
       this.stageHidden = [];
+      const secondRig = this.companions.second?.activeRig?.root;
+      if (secondRig?.visible) {
+        secondRig.visible = false;
+        this.stageHidden.push(secondRig);
+      }
       for (const e of this.enemies) {
         if (e.rootObject.visible) {
           e.rootObject.visible = false;
@@ -1913,6 +2036,7 @@ export class Game {
       done: (rig, pos, yaw) => {
         const idx = this.companions.roster.findIndex((c) => c.speciesId === id);
         this.companions.activateWithRig(idx, rig, pos, yaw);
+        this.companions.setActiveVisible(true);
         this.ui.pushLootFeed(def.name, def.rarity, def.rarity);
         this.saveGameToStorage(true);
         o.then?.();
@@ -2162,6 +2286,7 @@ export class Game {
   private incrementQuest(type: QuestObjective['targetType'], key: string): void {
     for (const q of this.quests) {
       if (q.completed) continue;
+      if (/^isl_\d+_side_/.test(q.id) && !q.id.startsWith(`isl_${this.currentIslandIndex}_side_`)) continue;
       if (q.targetType === type && (q.targetKey === 'any' || q.targetKey === key)) {
         q.current = Math.min(q.required, q.current + 1);
         if (q.current >= q.required) {
@@ -2195,7 +2320,7 @@ export class Game {
     }, delayMs);
   }
 
-  private saveGameToStorage(silent = false): void {
+  private saveGameToStorage(silent = false): boolean {
     for (const e of this.enemies) {
       if (e.state === 'defeated') this.globalDefeatedEnemyIds.add(e.instanceId);
     }
@@ -2227,9 +2352,14 @@ export class Game {
       timeOfDay: this.dayNight.hour,
     });
 
-    if (!silent && ok) {
-      this.ui.showToast('Saved', 1500, 'save');
+    if (!silent) {
+      if (ok) this.ui.showToast('Saved', 1500, 'save');
+      else {
+        this.sound.playUi('deny');
+        this.ui.showToast('Save failed. Check browser storage.', 3500, 'save');
+      }
     }
+    return ok;
   }
 
   private loadGameFromStorage(): void {
@@ -2260,6 +2390,7 @@ export class Game {
 
     const legacy = !(data.stats as { heroClass?: string }).heroClass;
     this.stats.deserialize(data.stats);
+    ExperienceManager.normalizeProgress(this.stats);
     if (legacy) {
       // a save from before classes: the wanderer was a swordsman, he becomes a Samurai in the nearest of the new colours
       this.stats.coatColor = nearestSwatch('samurai', this.stats.coatColor);
@@ -2347,7 +2478,7 @@ export class Game {
   }
 
   private updateNearestInteractable(): void {
-    if (!this.stateManager.isExplorationAllowed() || this.ui.isModalOpen() || this.unseal.active || this.legendFilm.active || this.evolutionFilm.active) {
+    if (!this.stateManager.isExplorationAllowed() || this.ui.isModalOpen() || this.arrivalFilm.active || this.aftermathFilm.active || this.unseal.active || this.legendFilm.active || this.evolutionFilm.active) {
       this.nearestInteractable = null;
       this.ui.setInteractionPrompt(null);
       return;
@@ -2378,11 +2509,17 @@ export class Game {
     this.ui.setInteractionPrompt(best ? this.promptFor(best) : null);
   }
 
+  /** Avoid rendering millions of extra pixels on high-DPI touch screens; desktop keeps its existing quality. */
+  private renderPixelRatio(): number {
+    const touchScreen = window.matchMedia('(pointer: coarse)').matches;
+    return Math.min(window.devicePixelRatio || 1, touchScreen ? 1.5 : 2);
+  }
+
   private onResize(): void {
     this.camera.fov = window.innerWidth < window.innerHeight ? 66 : 58;
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
-    const pr = Math.min(window.devicePixelRatio, 2);
+    const pr = this.renderPixelRatio();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.setPixelRatio(pr);
     this.composer.setPixelRatio(pr);
@@ -2394,6 +2531,7 @@ export class Game {
 
   private openTutorial(): void {
     if (!this.gameStarted || this.tutorial.isOpen || !this.stateManager.isExplorationAllowed() || this.ui.isDialogueOpen()) return;
+    this.ui.clearTouchInput();
     this.player.setControlsEnabled(false);
     this.tutorial.open();
   }
@@ -2417,7 +2555,7 @@ export class Game {
       else m.setMood('battle');
       return;
     }
-    if (st === GameState.Victory || st === GameState.Defeat || this.unseal.active || this.legendFilm.active || this.evolutionFilm.active) {
+    if (st === GameState.Victory || st === GameState.Defeat || this.aftermathFilm.active || this.unseal.active || this.legendFilm.active || this.evolutionFilm.active) {
       m.setMood('silent');
       return;
     }
@@ -2427,7 +2565,8 @@ export class Game {
   private animate = (): void => {
     requestAnimationFrame(this.animate);
     // hit-stop / finisher slow-mo scales every simulation system together (rig poses, VFX, camera); UI stays real-time
-    const frameDt = Math.min(0.05, this.clock.getDelta());
+    const realFrameDt = this.clock.getDelta();
+    const frameDt = Math.min(0.05, realFrameDt);
     // the pause panel freezes the whole simulation: the world, its people, its sounds and its clocks
     const rawDt = this.paused ? 0 : frameDt;
     const dt = rawDt * TimeScale.value;
@@ -2451,7 +2590,10 @@ export class Game {
     this.updateMusic();
     ImpactFx.update(rawDt);
 
-    this.world.update(dt, this.gameStarted ? this.player.position : undefined);
+    // The title flythrough is a real view of the village too: use its visual
+    // hero as the focus so nearby townsfolk and atmosphere stay alive.
+    const worldFocus = this.gameStarted ? this.player.position : this.ui.isHomeScreenOpen() ? this.player.rig.root.position : undefined;
+    this.world.update(dt, worldFocus);
     this.vfx.update(dt);
 
     if (this.gameStarted) {
@@ -2459,8 +2601,17 @@ export class Game {
         this.stateManager.state === GameState.DuelInitiation ||
         this.stateManager.state === GameState.Combat;
 
+      const beforeX = this.player.position.x, beforeZ = this.player.position.z;
       this.player.update(dt, this.cameraCtrl.yaw, inCombatPose);
-      if (this.unseal.active) {
+      if (this.arrivalFilm.active) {
+        this.arrivalFilm.update(dt);
+        // The road patrols breathe and move in the distance without running detection during the opening.
+        for (const enemy of this.enemies) {
+          if (enemy.instanceId.endsWith('_enemy_road_1') || enemy.instanceId.endsWith('_enemy_road_2')) enemy.updatePose(dt, 0, false);
+        }
+      } else if (this.aftermathFilm.active) {
+        this.aftermathFilm.update(dt);
+      } else if (this.unseal.active) {
         this.unseal.update(dt, this.unsealSkip);
         this.unsealSkip = false;
       } else if (this.legendFilm.active) {
@@ -2469,9 +2620,17 @@ export class Game {
       } else if (this.evolutionFilm.active) {
         this.evolutionFilm.update(dt, this.evolutionSkip);
         this.evolutionSkip = false;
-      } else {
+      } else if (!this.ui.isDialogueOpen()) {
+        // Conversations suspend enemy detection, so a player reading an NPC line
+        // cannot be pulled into a duel before they have answered.
         this.duelSystem.update(dt, this.enemies);
       }
+      const walkingBoxer = this.stats.heroClass === 'boxer' && this.voices.enabled &&
+        this.stateManager.state === GameState.Exploration && !this.player.isMounted && this.player.isGrounded &&
+        !this.paused && !this.tutorial.isOpen && !this.ui.isModalOpen() && !this.ui.isDialogueOpen() &&
+        !this.arrivalFilm.active && !this.aftermathFilm.active && !this.unseal.active && !this.legendFilm.active && !this.evolutionFilm.active &&
+        Math.hypot(this.player.position.x - beforeX, this.player.position.z - beforeZ) > dt * 0.15;
+      this.boxerWalkingChatter.update(dt, walkingBoxer, () => this.voices.hero('boxer_walk'));
       this.reapDefeated();
       // the townsfolk watch the monster that stalks them
       const stalker = this.liveMonster();
@@ -2511,7 +2670,9 @@ export class Game {
 
       // Update 3D Animal Companion following, riding mount, OR standing beside player in duels!
       // (the evolution film owns the beast's rig while it plays)
-      if (!this.evolutionFilm.active) {
+      if (this.combatManager.tamingReveal) {
+        this.companions.activeRig?.updateAnimation(dt, 0, true);
+      } else if (!this.evolutionFilm.active) {
         this.companions.updateWorldFollow(
           dt,
           this.player.position,
@@ -2526,12 +2687,14 @@ export class Game {
       }
 
       this.cameraCtrl.update(dt, this.player.position, this.player.facingYaw);
+      const heroVisualPos = inCombatPose ? this.player.rig.root.position : this.player.position;
       this.heroRimLight.position.set(
-        this.player.position.x - Math.sin(this.cameraCtrl.yaw) * 1.4,
-        this.player.position.y + 2.35,
-        this.player.position.z - Math.cos(this.cameraCtrl.yaw) * 1.4
+        heroVisualPos.x - Math.sin(this.cameraCtrl.yaw) * 1.4,
+        heroVisualPos.y + 2.35,
+        heroVisualPos.z - Math.cos(this.cameraCtrl.yaw) * 1.4
       );
       this.updateNearestInteractable();
+      this.ui.setTouchSneakState(this.player.isCrouching);
 
       if (
         this.stateManager.state === GameState.Exploration ||
@@ -2541,7 +2704,7 @@ export class Game {
         const region = this.world.getRegionAt(this.player.position.x, this.player.position.z);
         this.ui.updateExplorationHUD(
           region,
-          this.quests,
+          this.quests.filter(q => !/^isl_\d+_side_/.test(q.id) || q.id.startsWith(`isl_${this.currentIslandIndex}_side_`)),
           this.player.position,
           this.cameraCtrl.yaw,
           this.player.facingYaw,
@@ -2554,17 +2717,38 @@ export class Game {
           this.objective()
         );
       }
+    } else if (this.ui.isHomeScreenOpen()) {
+      if (this.stage.active) this.stage.exit(this.camera);
+      this.titleViewActive = true;
+      this.camera.clearViewOffset();
+      this.camera.fov = window.innerWidth < window.innerHeight ? 66 : 58;
+      this.camera.updateProjectionMatrix();
+      // Keep the title pan moving in real time even on a low-frame-rate device;
+      // cap long tab-suspension gaps so returning to the menu cannot jump wildly.
+      this.titleAttract.update(Math.min(1, realFrameDt), this.camera, this.player.rig, this.world, this.weapons.equippedWeapon.category);
+      this.heroRimLight.position.copy(this.player.rig.root.position);
+      this.heroRimLight.position.y += 2.4;
+      this.heroRimLight.position.z += 1;
     } else {
-      // the start screen: the hero stands on the character stage (its own studio) and the player orbits it
-      if (!this.stage.active) this.stage.enter(this.player.rig, this.camera);
-      this.player.rig.updateLocomotion(dt, 0, false, true, this.weapons.equippedWeapon.category, false);
+      // Restore the real player transform before the studio saves it for the eventual game start.
+      if (this.titleViewActive) {
+        this.player.rig.root.position.copy(this.player.position);
+        this.player.rig.root.rotation.set(0, this.player.facingYaw, 0);
+        this.titleViewActive = false;
+      }
+      if (!this.stage.active) {
+        this.stage.enter(this.player.rig, this.camera);
+        // The studio is not at the village fountain: don't collide preview weapons with world geometry.
+        setBladeWorld(null, null);
+      }
+      this.player.rig.updateLocomotion(dt, 0, false, false, this.weapons.equippedWeapon.category, false);
       this.stage.update(dt, this.camera);
     }
 
     // soft pools of shade under every character (the sun's shadow map supplies the long shadows)
     this.blobs.begin();
     if (this.gameStarted) {
-      this.blobs.add(this.player.position, this.player.isMounted ? 0.95 : 0.62);
+      if (this.player.rig.root.visible) this.blobs.add(this.player.rig.root.position, this.player.isMounted ? 0.95 : 0.62);
       const cr = this.companions.activeRig;
       if (cr) this.blobs.add(this.companions.worldPosition, this.player.isMounted ? 0 : 0.78);
       for (const e of this.enemies) {
@@ -2572,6 +2756,7 @@ export class Game {
         this.blobs.add(e.position, e.isMonster ? 2.3 : e.isWildBeast ? 0.95 : 0.6);
       }
     }
+    if (!this.gameStarted && this.titleViewActive) this.blobs.add(this.player.rig.root.position, 0.62);
     for (const n of this.world.npcs) this.blobs.add(n.root.position, 0.55);
     this.blobs.end();
 
@@ -2582,8 +2767,8 @@ export class Game {
 /** the pose a Strike button on the start stage plays for the weapon in hand */
 function strikeAction(subType: string, category: string): Exclude<RoninAction, 'none'> {
   if (/Bow|Rifle|Sniper/i.test(subType)) return 'snipe';
-  if (category === 'firearm' && !/Staff/i.test(subType)) return 'rapid';
-  if (/Staff/i.test(subType)) return 'cast';
+  if (category === 'firearm' && !/Staff|Light/i.test(subType)) return 'rapid';
+  if (/Staff|Light/i.test(subType)) return 'cast';
   if (/Gauntlet/i.test(subType)) return 'thrust';
   if (/Spear|Halberd|Polearm/i.test(subType)) return 'thrust';
   if (/Dual|Wraith|Twin/i.test(subType)) return 'slash_h';

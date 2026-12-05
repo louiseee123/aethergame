@@ -5,6 +5,7 @@ import type { HouseSpec, Role } from './Architecture';
 import { rng, solidMat } from './Batch';
 import { barrelGeometries } from './ModelKit';
 import { broadleaf, conifer } from './Props';
+import { FountainFlow } from './FountainFlow';
 import type { Kit } from './kits';
 
 export interface VillageEnv {
@@ -17,6 +18,7 @@ export interface VillageEnv {
   smoke(p: THREE.Vector3): void;
   gear(radius: number, x: number, y: number, z: number, ry: number, color: number): void;
   crystal(o: THREE.Object3D): void;
+  animate(fn: (dt: number) => void): void;
 }
 
 const P = Math.PI;
@@ -75,6 +77,12 @@ export function buildVillage(env: VillageEnv, kit: Kit, islandSeed: number): voi
     [-15, -14, 5.2, 4.8, 3.4],
     [-17, 21, 6.0, 5.0, 3.6],
     [17, 23, 5.6, 5.0, 3.5],
+    [-30, 8, 5.4, 4.8, 3.4],
+    [-30, 20, 5.6, 4.8, 3.5],
+    [29, 10, 5.8, 5.0, 3.5],
+    [29, 23, 5.4, 4.8, 3.4],
+    [-31, -7, 5.4, 4.6, 3.4],
+    [30, -8, 5.6, 4.8, 3.5],
   ];
   homes.forEach(([x, z, w, d, h], i) => house(x, z, w, d, h, 'home', 10 + i));
 
@@ -89,10 +97,68 @@ export function buildVillage(env: VillageEnv, kit: Kit, islandSeed: number): voi
     const r = 3.8 + rnd() * 7;
     c.b.box(0.5 + rnd() * 0.5, 0.04, 0.5 + rnd() * 0.5, rnd() < 0.5 ? kit.plaza2 : kit.base, Math.cos(a) * r, 0.1, Math.sin(a) * r, { ry: rnd() * 3 });
   }
+  // Laid stone courses give the common plaza a readable, crafted surface.
+  // The kit supplies the colors, so the pattern belongs to each island's architecture.
+  for (const [radius, count] of [[4.5, 24], [7.1, 36], [10.0, 48]] as [number, number][]) {
+    for (let i = 0; i < count; i++) {
+      const a = (i + 0.5 * (count % 3)) * P * 2 / count;
+      const x = Math.cos(a) * radius, z = Math.sin(a) * radius;
+      c.b.box(radius * P * 2 / count * 0.91, 0.025, 0.52, i % 4 === 0 ? kit.plaza2 : kit.plaza,
+        x, 0.085, z, { ry: -a + P / 2 });
+    }
+  }
   // the road north
   c.at(0, 0, -20, 0);
   c.b.box(7.4, 0.06, 40, kit.plaza2, 0, 0.03, 0);
   for (let i = 0; i < 36; i++) c.b.box(0.5 + rnd() * 0.5, 0.05, 0.5 + rnd() * 0.5, rnd() < 0.5 ? kit.plaza : kit.base, (rnd() - 0.5) * 6.6, 0.07, (rnd() - 0.5) * 38, { ry: rnd() * 3 });
+
+  // Side lanes connect the outer homes without crowding the central square.
+  for (const side of [-1, 1]) {
+    c.at(side * 20.8, 0, 16.5, 0);
+    c.b.box(11.4, 0.06, 2.0, kit.plaza2, 0, 0.03, 0);
+    c.at(side < 0 ? -26 : 24.7, 0, 6.5, 0);
+    c.b.box(1.8, 0.06, 19, kit.plaza2, 0, 0.03, 0);
+  }
+
+  // One continuous perimeter: only the northern road gate is open.
+  const wallRun = (x: number, z: number, length: number, alongZ: boolean): void => {
+    const count = Math.ceil(length / 5);
+    const step = length / count;
+    for (let i = 0; i < count; i++) {
+      const offset = -length / 2 + (i + 0.5) * step;
+      const px = x + (alongZ ? 0 : offset), pz = z + (alongZ ? offset : 0);
+      const y = env.h(px, pz);
+      c.at(px, y, pz, alongZ ? P / 2 : 0);
+      c.b.box(step + 0.12, 1.55, 1.5, kit.base, 0, 0.62, 0);
+      c.b.box(step + 0.08, 2.8, 1.0, kit.wall, 0, 2.65, 0);
+      c.b.box(step + 0.18, 0.23, 1.35, kit.trim, 0, 4.15, 0);
+      for (let j = 0; j < 3; j++) {
+        const sx = (j - 1) * step / 3;
+        c.b.box(step / 5, 0.65, 1.15, kit.base, sx, 4.56, 0);
+      }
+      c.b.box(0.28, 3.2, 1.35, kit.trim, -step / 2, 2.4, 0);
+      c.b.box(0.18, 0.18, 1.6, kit.accent2, -step / 2, 1.6, 0);
+    }
+    footprint(x, z, length, 1.5, 5, alongZ ? P / 2 : 0);
+  };
+  const horizontal = (a: number, b: number, z: number): void => wallRun((a + b) / 2, z, b - a, false);
+  const vertical = (x: number, a: number, b: number): void => wallRun(x, (a + b) / 2, b - a, true);
+  horizontal(-38, -6, -20); horizontal(6, 38, -20);
+  for (const x of [-38, 38]) vertical(x, -20, 34);
+  horizontal(-38, 38, 34);
+  // Gate towers frame the open road, with lit beacons and timber bracing.
+  for (const x of [-8, 8]) {
+    const y = env.h(x, -20);
+    c.at(x, y, -20, 0);
+    c.b.box(3.6, 5.9, 3.6, kit.base, 0, 2.85, 0);
+    c.b.box(4.0, 0.35, 4.0, kit.trim, 0, 5.9, 0);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) c.b.box(0.65, 0.9, 0.65, kit.wall, sx * 1.6, 6.48, sz * 1.6);
+    c.b.box(0.22, 4, 0.18, kit.trim, 0, 3.2, -1.84, { rz: 0.55 });
+    c.b.cyl(0.38, 0.3, 0.36, 8, kit.trim, 0, 6.35, 0);
+    c.fire.sph(0.4, kit.glow, 0, 6.75, 0, { sy: 1.5 }, 7, 6);
+    env.light(x, y + 6.7, -20, kit.glow, 1.0, 14, 'fire');
+    footprint(x, -20, 3.6, 3.6, 7, 0);
+  }
 
   // ---- fountain ---------------------------------------------------------------------------------------------
   fountain(env, c, kit);
@@ -125,6 +191,12 @@ export function buildVillage(env: VillageEnv, kit: Kit, islandSeed: number): voi
   // stable yard
   for (const [hx, hz] of [[6.4, 14.0], [7.0, 15.2]] as [number, number][]) hay(c, kit, hx, hz, rnd());
   trough(c, kit, 14.8, 12.9);
+  // Watch supplies and defensive stores set just inside the northern wall.
+  for (const [x, z] of [[-27, -16], [27, -16]] as [number, number][]) {
+    crates(c, kit, x, z, rnd());
+    weaponRack(c, kit, x + (x < 0 ? 2 : -2), z + 1, 0);
+    banner(c, kit, x, z + 2.7, 0);
+  }
   // entrance banners
   banner(c, kit, -5.4, -1.2, 0.2);
   banner(c, kit, 5.4, -1.2, -0.2);
@@ -138,6 +210,11 @@ export function buildVillage(env: VillageEnv, kit: Kit, islandSeed: number): voi
   for (const [tx, tz] of [[-24, 16], [24, 20], [-25, -1], [-9, 24], [8, 27], [-20, -17]] as [number, number][]) {
     tree(c, kit, tx, tz, rnd);
     env.collide(tx - 0.55, tx + 0.55, tz - 0.55, tz + 0.55, env.h(tx, tz) + 4, false);
+  }
+
+  for (const [x, z] of [[-25, 13], [25, 13], [-25, 21], [25, 21]] as [number, number][]) {
+    c.at(0, env.h(x, z), 0, 0);
+    lanternPost(c, x, z, 2.8);
   }
 
   // ---- bake ------------------------------------------------------------------------------------------------------
@@ -243,15 +320,24 @@ function fountain(env: VillageEnv, c: Ctx, kit: Kit): void {
   const y = env.h(0, 5);
   c.at(0, y, 5, 0);
   const b = c.b;
+  b.cyl(3.25, 3.35, 0.18, 20, kit.trim, 0, 0.09, 0);
   b.cyl(2.9, 3.1, 0.75, 20, kit.base, 0, 0.375, 0);
+  b.tor(2.72, 0.16, kit.trim, 0, 0.77, 0, { rx: P / 2 }, 32);
+  b.tor(2.35, 0.035, 0xbbeeff, 0, 0.745, 0, { rx: P / 2 }, 32);
+  b.tor(1.72, 0.025, 0xa7e6ff, 0, 0.75, 0, { rx: P / 2 }, 32);
   b.cyl(2.5, 2.5, 0.12, 20, 0x3aa6e0, 0, 0.69, 0);
   c.fire.cyl(2.35, 2.35, 0.03, 20, 0x4ccbff, 0, 0.72, 0);
   b.cyl(0.6, 0.85, 1.4, 10, kit.wall2, 0, 1.2, 0);
   b.cyl(1.15, 0.5, 0.35, 12, kit.wall, 0, 2.0, 0);
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * P * 2;
-    b.sph(0.22, 0x8fd8ff, Math.cos(a) * 1.5, 0.95 + (i % 2) * 0.1, Math.sin(a) * 1.5, { sy: 0.5 }, 6, 4);
+  // Carved coping stones and six brass spouts frame the flowing water.
+  for (let i = 0; i < 12; i++) {
+    const a = i * P / 6;
+    b.box(0.38, 0.16, 0.28, kit.wall2, Math.cos(a) * 2.83, 0.8, Math.sin(a) * 2.83, { ry: -a });
+    if (i % 2 === 0) {
+      b.sph(0.12, kit.trim, Math.cos(a) * 0.84, 2.16, Math.sin(a) * 0.84, {}, 8, 6);
+    }
   }
+  b.tor(1.05, 0.09, kit.trim, 0, 2.18, 0, { rx: P / 2 }, 20);
   const m = new THREE.Mesh(
     new THREE.OctahedronGeometry(0.75, 0),
     new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.8, roughness: 0.15 })
@@ -259,6 +345,10 @@ function fountain(env: VillageEnv, c: Ctx, kit: Kit): void {
   m.position.set(0, y + 3.1, 5);
   env.group.add(m);
   env.crystal(m);
+  const flow = new FountainFlow();
+  flow.group.position.set(0, y, 5);
+  env.group.add(flow.group);
+  env.animate((dt) => flow.update(dt));
   env.collide(-2.7, 2.7, 2.3, 7.7, 1.5, false);
 }
 
@@ -271,7 +361,23 @@ function stall(c: Ctx, kit: Kit, x: number, z: number, ry: number): void {
   awning(c, 0, 2.55, -0.1, 3.5, 2.2, 6);
   const cols = [0xef4444, 0xfacc15, 0x84cc16, 0xf97316];
   for (let i = 0; i < 9; i++) b.sph(0.15, cols[i % 4], -1.2 + (i % 5) * 0.55, 1.12, 0.05 + Math.floor(i / 5) * 0.4, {}, 6, 5);
+  // Slatted counter, produce trays, jars and hanging wares give the stall a lived-in silhouette.
+  for (let i = 0; i < 7; i++) b.box(0.035, 0.68, 0.035, kit.trim, -1.25 + i * 0.42, 0.48, 0.68);
+  for (const tx of [-0.85, 0, 0.85]) {
+    b.box(0.7, 0.12, 0.55, kit.base, tx, 1.06, 0.18);
+    for (const dz of [-0.28, 0.28]) b.box(0.72, 0.14, 0.04, kit.trim, tx, 1.14, 0.18 + dz);
+  }
+  for (const tx of [-1.1, 0, 1.1]) {
+    b.cyl(0.13, 0.17, 0.28, 8, kit.wall2, tx, 1.28, -0.36);
+    b.cyl(0.07, 0.1, 0.09, 8, kit.accent2, tx, 1.46, -0.36);
+  }
+  for (const sx of [-1, 1]) {
+    b.box(0.08, 0.08, 2, kit.trim, sx * 1.5, 2.35, 0);
+    b.cyl(0.035, 0.035, 0.5, 5, kit.accent2, sx * 1.25, 2.05, -0.85);
+    b.sph(0.15, kit.accent, sx * 1.25, 1.76, -0.85, { sy: 1.3 }, 6, 5);
+  }
   b.box(0.7, 0.5, 0.7, kit.wall, 1.7, 0.25, 0.5);
+  for (const h of [0.12, 0.38]) b.box(0.74, 0.04, 0.74, kit.trim, 1.7, h, 0.5);
 }
 
 function well(c: Ctx, kit: Kit, x: number, z: number): void {

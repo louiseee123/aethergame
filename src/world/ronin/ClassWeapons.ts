@@ -46,7 +46,7 @@ function ring(r: number, tube: number, z: number, mat: THREE.Material, seg = 12)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// sickle wing-blade (the assassin's blades; also the floating wings of the assassin's body)
+// Curved paired blades: narrow hooked steel, not floating body wings.
 // The blade lies in the XZ plane: length +Z, the tip hooks toward +X, the cutting edge is the concave (+X) side.
 // ---------------------------------------------------------------------------------------------------------------------
 export interface CrescentOpts {
@@ -119,16 +119,15 @@ export function buildWraithBlade(weapon: WeaponDefinition, muzzle: THREE.Object3
   guard.castShadow = true;
   const pom = put(g, new THREE.Mesh(new THREE.OctahedronGeometry(0.036, 0), basic(glow)), 0, 0, -0.22);
   spin(pom, 'z', 2);
-  // the blade lies in the YZ plane like every sword of the animator (edge on the -Y side)
-  const L = len * 1.12;
-  const blade = crescentBlade({ len: L, bend: L * 0.5, width: 0.1 + len * 0.07, body: v.accentColor, edge: 0xff3d9a, glow });
-  const wrap = new THREE.Group();
-  wrap.rotation.z = -Math.PI / 2;
-  wrap.position.z = 0.12;
-  wrap.add(blade);
-  g.add(wrap);
-  // tip of the cut, where blade trails + the glow flash start (x = sideways -> after the roll it is -Y)
-  muzzle.position.set(0, -L * 0.5 * 0.94, 0.12 + L * 0.97);
+  // A short, double-edged dagger with an actual point and ridge. Each hand
+  // gets one independent copy; item stats and saved weapon IDs are unchanged.
+  const L = THREE.MathUtils.clamp(len * .57, .34, .55);
+  const outline: P2[] = [[0,0],[-.055,.045],[-.052,L*.63],[0,L],[.052,L*.63],[.055,.045]];
+  const steel = new THREE.Mesh(flat(outline, .016, .002), std(v.primaryColor, .3, .78, glow, .08));
+  steel.position.z = .12; steel.castShadow = true; steel.name = 'dagger-blade'; g.add(steel);
+  const ridge = new THREE.Mesh(flat([[0,.045],[-.006,.08],[0,L*.93],[.006,.08]],.019), basic(glow,.8));
+  ridge.position.z=.12; g.add(ridge);
+  muzzle.position.set(0, 0, .12 + L);
   g.add(muzzle);
   g.userData.haloAnchor = new THREE.Vector3(0, 0, 0);
   return g;
@@ -313,6 +312,51 @@ export function buildStaff(weapon: WeaponDefinition, muzzle: THREE.Object3D, glo
   g.add(muzzle);
   g.userData.haloAnchor = new THREE.Vector3(0, 0, 0.1);
   return g;
+}
+
+// Soft, rounded boxing gloves for the Bisaya Boxer, not the Mage's spiked plates.
+export function boxingGlove(weapon: WeaponDefinition, glowHex?: number): THREE.Group {
+  const group = new THREE.Group(); group.name = 'boxer-glove';
+  const leather = std(0xb91f35, .42, .02, glowHex ?? 0, glowHex ? .12 : 0);
+  const leatherDark = std(0x741a2b, .6, .01);
+  const cuff = std(0xf1eee6, .72, .01);
+  const seam = std(0xe8d8c0, .8, .01);
+  const gold = std(0xe6b941, .55, .05);
+  // A rounded, closed glove profile: wider over the knuckles, narrowing into
+  // the wrist. The lathe is laid on the fist's +Z axis.
+  const profile: [number, number][] = [[.002,-.15],[.085,-.15],[.105,-.10],[.122,-.04],[.139,.025],[.14,.095],[.115,.145],[.06,.175],[.002,.18]];
+  const geo = new THREE.LatheGeometry(profile.map(([r,z]) => new THREE.Vector2(r,z)), 32);
+  geo.rotateX(Math.PI / 2);
+  // Rotate X maps +Y to +Z; this keeps the actual knuckles at +Z.
+  const glove = put(group,new THREE.Mesh(geo,leather),-.025,.015,0);
+  glove.scale.y = .88; glove.castShadow = true; glove.name='boxer-glove-body';
+  const thumb = put(group,new THREE.Mesh(new THREE.SphereGeometry(1,24,16),leather),.075,-.035,-.015);
+  thumb.scale.set(.05,.06,.085); thumb.rotation.y=-.30; thumb.castShadow=true; thumb.name='boxer-glove-thumb';
+  const band = put(group,rod(.10,.103,-.19,-.105,cuff,24),-.025,.015); band.name='boxer-glove-cuff';
+  put(group,rod(.103,.103,-.19,-.18,leatherDark,24),-.025,.015);
+  // A shallow cuff patch and stitching, kept close to the surface.
+  const patch = put(group,new THREE.Mesh(new THREE.BoxGeometry(.08,.012,.06),gold),-.025,.118,-.145);
+  patch.name='boxer-glove-patch';
+  // Curved piping sits on the leather surface rather than floating above it.
+  const seamCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-.135,.090,.083),new THREE.Vector3(-.100,.121,.09),
+    new THREE.Vector3(-.025,.140,.095),new THREE.Vector3(.050,.121,.09),new THREE.Vector3(.085,.090,.083),
+  ]);
+  const piping = put(group,new THREE.Mesh(new THREE.TubeGeometry(seamCurve,24,.0025,6,false),seam));
+  piping.name='boxer-glove-stitching';
+  // An understated stitched badge follows the top of the glove.
+  const badge = put(group,new THREE.Mesh(new THREE.SphereGeometry(1,20,12),cuff),-.025,.132,.005);
+  badge.scale.set(.032,.004,.025); badge.name='boxer-glove-badge';
+  const badgeMark = put(group,new THREE.Mesh(new THREE.SphereGeometry(1,16,10),gold),-.025,.136,.005);
+  badgeMark.scale.set(.012,.002,.01);
+  void weapon;
+  return group;
+}
+
+export function buildBoxingGlove(weapon: WeaponDefinition, muzzle: THREE.Object3D, glowHex?: number): THREE.Group {
+  const group = new THREE.Group(); group.add(boxingGlove(weapon, glowHex));
+  muzzle.position.set(-.025,.015,.17); group.add(muzzle);
+  return group;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

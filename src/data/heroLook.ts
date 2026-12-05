@@ -9,6 +9,11 @@ export interface HeroLook {
   eyes: number;
   /** helm style 0..2 (class-specific, see HELM_NAMES; 0 = the signature helm) */
   helm: number;
+  /** independently selected metal accents, visible skin, cloak dye and length */
+  trim: number;
+  skin: number;
+  capeColor: number;
+  capeStyle: number;
   /** the cloak / coat tails behind the hero */
   cloak: boolean;
   /** build: 0 short, 1 average, 2 tall */
@@ -17,7 +22,7 @@ export interface HeroLook {
   voice: number;
 }
 
-export const DEFAULT_LOOK: Readonly<HeroLook> = { armor: 0, eyes: 0, helm: 0, cloak: true, height: 1, voice: 1 };
+export const DEFAULT_LOOK: Readonly<HeroLook> = { armor: 0, eyes: 0, helm: 0, trim: 0, skin: 0, capeColor: 0, capeStyle: 0, cloak: true, height: 1, voice: 1 };
 
 export const ARMOR_TONES: { id: string; name: string; color: number }[] = [
   { id: 'obsidian', name: 'Obsidian', color: 0x14111c },
@@ -28,6 +33,21 @@ export const ARMOR_TONES: { id: string; name: string; color: number }[] = [
   { id: 'pine', name: 'Pine', color: 0x143b2d },
   { id: 'gilt', name: 'Gilt', color: 0x8d6b20 },
 ];
+
+/** Index zero preserves each class's original materials. */
+export const TRIM_TONES = [
+  { name: 'Class', color: null }, { name: 'Gold', color: 0xc69b50 }, { name: 'Silver', color: 0xbcc8d6 },
+  { name: 'Copper', color: 0xb76a43 }, { name: 'Amethyst', color: 0x9a77cf }, { name: 'Verdigris', color: 0x5aaf9b },
+];
+export const SKIN_TONES = [
+  { name: 'Class', color: null }, { name: 'Porcelain', color: 0xe8bba0 }, { name: 'Warm', color: 0xc88868 },
+  { name: 'Olive', color: 0xa87954 }, { name: 'Brown', color: 0x81513d }, { name: 'Deep', color: 0x52352e },
+];
+export const CAPE_TONES = [
+  { name: 'Match class', color: null }, { name: 'Ink', color: 0x191a27 }, { name: 'Crimson', color: 0x69283a },
+  { name: 'Ocean', color: 0x304d6d }, { name: 'Forest', color: 0x344c3b }, { name: 'Ivory', color: 0xc4bda9 }, { name: 'Violet', color: 0x534267 },
+];
+export const CAPE_STYLES = ['Long', 'Short', 'Mantle'] as const;
 
 /** color null = the hero's aether glow */
 export const EYE_TONES: { id: string; name: string; color: number | null }[] = [
@@ -45,10 +65,12 @@ export const HEIGHT_SCALE = [0.94, 1, 1.07];
 export const VOICE_RATE = [0.9, 1, 1.12];
 
 export const HELM_NAMES: Record<HeroClassId, [string, string, string]> = {
+  boxer: ['Short', 'Cropped', 'Swept'],
   samurai: ['Crescent', 'Horned', 'Bare'],
   marksman: ['Hat', 'Hood', 'Plume'],
   cavalier: ['Flame', 'Horned', 'Ridge'],
   mage: ['Peak', 'Short', 'Halo'],
+  celestial: ['Crown', 'Laurel', 'Diadem'],
   assassin: ['Wraith', 'Hooded', 'Horned'],
 };
 
@@ -64,6 +86,10 @@ export function sanitizeLook(l?: Partial<HeroLook> | null): HeroLook {
     armor: int(o.armor, 0, ARMOR_TONES.length - 1, 0),
     eyes: int(o.eyes, 0, EYE_TONES.length - 1, 0),
     helm: int(o.helm, 0, 2, 0),
+    trim: int(o.trim, 0, TRIM_TONES.length - 1, 0),
+    skin: int(o.skin, 0, SKIN_TONES.length - 1, 0),
+    capeColor: int(o.capeColor, 0, CAPE_TONES.length - 1, 0),
+    capeStyle: int(o.capeStyle, 0, CAPE_STYLES.length - 1, 0),
     cloak: typeof o.cloak === 'boolean' ? o.cloak : true,
     height: int(o.height, 0, 2, 1),
     voice: int(o.voice, 0, 2, 1),
@@ -71,7 +97,7 @@ export function sanitizeLook(l?: Partial<HeroLook> | null): HeroLook {
 }
 
 export function sameLook(a: HeroLook, b: HeroLook): boolean {
-  return a.armor === b.armor && a.eyes === b.eyes && a.helm === b.helm && a.cloak === b.cloak && a.height === b.height && a.voice === b.voice;
+  return a.armor === b.armor && a.eyes === b.eyes && a.helm === b.helm && a.trim === b.trim && a.skin === b.skin && a.capeColor === b.capeColor && a.capeStyle === b.capeStyle && a.cloak === b.cloak && a.height === b.height && a.voice === b.voice;
 }
 
 /** a random look (the dice button); `rnd` returns 0..1 */
@@ -81,6 +107,10 @@ export function randomLook(rnd: () => number = Math.random): HeroLook {
     armor: pick(ARMOR_TONES.length),
     eyes: pick(EYE_TONES.length),
     helm: pick(3),
+    trim: pick(TRIM_TONES.length),
+    skin: pick(SKIN_TONES.length),
+    capeColor: pick(CAPE_TONES.length),
+    capeStyle: pick(CAPE_STYLES.length),
     cloak: rnd() > 0.22,
     height: pick(3),
     voice: pick(3),

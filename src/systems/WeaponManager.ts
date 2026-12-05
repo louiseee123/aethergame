@@ -1,5 +1,6 @@
 import { EnchantmentId, HeroClassId, LootRarity, SkillDefinition, WeaponDefinition } from '../core/types';
 import { canWield, classDef, classWeaponFor } from '../data/classes';
+import { CELESTIAL_STAFF_MIGRATION } from '../data/classWeapons';
 import { ENCHANTMENTS_DB } from '../data/enchantments';
 import { SKILLS_DB } from '../data/skills';
 import { cloneWeapon, getEffectiveWeaponDamage, RARITY_ORDER } from '../data/weapons';
@@ -136,7 +137,7 @@ export class WeaponManager {
     const weapon = this.ownedWeapons[index];
     if (!weapon) return { canAscend: false };
     const rank = RARITY_ORDER.indexOf(weapon.rarity);
-    if (rank === -1 || rank >= RARITY_ORDER.length - 1) return { canAscend: false };
+    if (rank === -1 || rank >= RARITY_ORDER.length - 1 || (weapon.rarity === 'Mythic' && weapon.upgradeLevel < 5)) return { canAscend: false };
     return { canAscend: true, nextRarity: RARITY_ORDER[rank + 1] };
   }
 
@@ -144,7 +145,7 @@ export class WeaponManager {
     const weapon = this.ownedWeapons[index];
     if (!weapon) return { success: false };
     const rank = RARITY_ORDER.indexOf(weapon.rarity);
-    if (rank === -1 || rank >= RARITY_ORDER.length - 1) return { success: false };
+    if (!this.canAscendRarity(index).canAscend) return { success: false };
     weapon.rarity = RARITY_ORDER[rank + 1];
     if (index === this.equippedIndex) {
       this.onWeaponChangeCallbacks.forEach((cb) => cb(weapon));
@@ -160,6 +161,15 @@ export class WeaponManager {
       this.onWeaponChangeCallbacks.forEach((cb) => cb(weapon));
     }
     return { success: true, weapon };
+  }
+
+  /** Resonance is a separate, bounded endgame track; tempering must be complete first. */
+  public resonateWeapon(index: number): boolean {
+    const weapon = this.ownedWeapons[index];
+    if (!weapon || weapon.upgradeLevel < 5 || (weapon.resonanceLevel ?? 0) >= 5) return false;
+    weapon.resonanceLevel = (weapon.resonanceLevel ?? 0) + 1;
+    if (index === this.equippedIndex) this.onWeaponChangeCallbacks.forEach(cb => cb(weapon));
+    return true;
   }
 
   public imbueEnchantment(index: number, enchantId: EnchantmentId): boolean {
@@ -201,6 +211,7 @@ export class WeaponManager {
         id: w.id,
         upgradeLevel: w.upgradeLevel,
         rarity: w.rarity,
+        resonanceLevel: w.resonanceLevel ?? 0,
         enchantmentId: w.enchantmentId,
       })),
     };
@@ -208,8 +219,10 @@ export class WeaponManager {
 
   public deserialize(data: ReturnType<WeaponManager['serialize']>): void {
     if (!data || !data.owned || data.owned.length === 0) return;
-    this.ownedWeapons = data.owned.map((entry: { id: string; upgradeLevel: number; rarity?: LootRarity; enchantmentId?: EnchantmentId }) => {
-      const w = cloneWeapon(entry.id, entry.upgradeLevel, entry.rarity);
+    this.ownedWeapons = data.owned.map((entry: { id: string; upgradeLevel: number; rarity?: LootRarity; resonanceLevel?: number; enchantmentId?: EnchantmentId }) => {
+      const id = this.heroClass === 'celestial' ? (CELESTIAL_STAFF_MIGRATION[entry.id] ?? entry.id) : entry.id;
+      const w = cloneWeapon(id, entry.upgradeLevel, entry.rarity);
+      w.resonanceLevel = Number.isFinite(entry.resonanceLevel) ? Math.max(0, Math.min(5, Math.floor(entry.resonanceLevel!))) : 0;
       w.enchantmentId = entry.enchantmentId;
       return w;
     });

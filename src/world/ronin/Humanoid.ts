@@ -26,6 +26,12 @@ export interface HumanoidSkin {
 
   setFlash(on: boolean): void;
   setGripStyle(style: 'sword' | 'gun'): void;
+  /** Optional open casting hand for a hero's noncombat idle. */
+  setCastingHandOpen?(open: boolean): void;
+  setCastingHandRotation?(rotation: THREE.Quaternion): void;
+  animateWings?(time: number, speed: number, combat: number, action: string, actionU: number, dt: number): void;
+  animateArmor?(time: number, speed: number, combat: boolean, action: string): void;
+  animateCloth?(dt: number, speed: number, turn: number): void;
   setScabbardVisible(v: boolean): void;
   /** a weapon model of the body's own (creatures); null = the generic weapon models */
   ownWeapon?(weapon: unknown, muzzle: import('three').Object3D): import('three').Group | null;

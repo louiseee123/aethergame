@@ -747,6 +747,171 @@ const flurry: UltScript = {
   },
 };
 
+// The real equipped spear leaves the hand, crosses the arena, and is caught
+// behind the enemy before the Cavalier's rapid, forward thrusts.
+const horizon: UltScript = {
+  eye: [.04, .13, .22, .29],
+  keys: c => [
+    ...open(c, .07, .15, .22),
+    { u: .26, cut: true, p: () => c.M_(-Math.max(4, c.dist * .75), 2.1, 0), l: () => c.M_(0, 1.1, 0), fov: 48 },
+    { u: .48, p: () => c.M_(-Math.max(4, c.dist * .75), 2.1, 0), l: () => c.M_(0, 1.1, 0), fov: 48 },
+    { u: .51, cut: true, p: () => c.E_(-3.3, 1.8, 1.5), l: () => c.E_(0, 1, .8), fov: 45 },
+    { u: .60, p: () => c.E_(-3, 1.6, 1.5), l: () => c.E_(0, 1, .8), fov: 42 },
+    { u: .63, cut: true, p: () => c.E_(2.8, 1.4, 1.2), l: () => c.E_(0, 1, .4), fov: 43 },
+    { u: .87, p: () => c.E_(3.2, 1.6, 1.4), l: () => c.F_(0, 0, 0), fov: 46, sh: .008 },
+    { u: .91, cut: true, p: () => c.M_(-Math.max(4, c.dist * .75), 2.1, 0), l: () => c.M_(0, 1.1, 0), fov: 50 },
+    { u: 1, p: () => c.M_(-Math.max(4, c.dist * .75), 2.1, 0), l: () => c.M_(0, 1.1, 0), fov: 50 },
+  ],
+  cues: c => [
+    ...eyeCues(c, .06, .14),
+    { u: .08, fn: () => { c.sound.voices?.cavalier('throw'); CineOverlay.say('Watch where the spear leads.', 2200); } },
+    { u: .34, fn: () => { c.sound.playSwordSlash(true); c.sound.playDodgeWhoosh(); } },
+    { u: .43, fn: () => { c.vfx.spawnShadowBlink(c.H, c.color); c.sound.playDodgeWhoosh(); } },
+    { u: .51, fn: () => { c.vfx.spawnShadowBlink(c.hero.root.position, c.color); c.sound.voices?.cavalier('reveal'); CineOverlay.say('The horizon is mine!', 1900); } },
+    { u: .65, fn: () => { c.sound.voices?.cavalier('flurry'); CineOverlay.say('No escape! Break through!', 2400); } },
+    { u: .90, fn: () => { c.vfx.spawnShadowBlink(c.hero.root.position, c.color); c.sound.playDodgeWhoosh(); } },
+  ],
+  hit: (c, i, n) => {
+    const last = i === n - 1;
+    c.sound.playSwordSlash(last); c.sound.playHit(last);
+    const tip = c.hero.muzzlePoint.getWorldPosition(new THREE.Vector3());
+    c.vfx.spawnSpearThrust(tip, c.foeNow.clone(), c.color);
+    c.vfx.spawnImpactSparks(c.E, last);
+    c.react(last ? 'flinch' : 'shake', last ? .8 : .35);
+    c.shake(last ? .4 : .15, last ? .3 : .12);
+    if (last) { c.frame(3, 'slash', 0); c.flash(c.color, 180, .4); c.sound.playFinisher(); }
+  },
+  tick: (c, u) => {
+    const yaw = Math.atan2(c.f.x, c.f.z);
+    if (c.st.horizonVisible === undefined) c.st.horizonVisible = c.hero.root.visible;
+    const model = c.hero.weaponModel;
+    const parent = c.hero.root.parent;
+    // Clone shares the equipped weapon's geometry/materials: removing it must
+    // never dispose those resources, which still belong to the hero.
+    if (!c.st.horizonSpear && u < .57 && model && parent) {
+      model.updateWorldMatrix(true, false);
+      parent.updateWorldMatrix(true, false);
+      const spear = model.clone(true);
+      spear.visible = false;
+      parent.add(spear);
+      const matrix = new THREE.Matrix4().copy(parent.matrixWorld).invert().multiply(model.matrixWorld);
+      matrix.decompose(spear.position, spear.quaternion, spear.scale);
+      c.st.horizonSpear = spear;
+      c.st.horizonStart = spear.position.clone();
+    }
+    const spear = c.st.horizonSpear as THREE.Object3D | undefined;
+    if (spear && model && parent && u < .34) {
+      model.updateWorldMatrix(true, false); parent.updateWorldMatrix(true, false);
+      const matrix = new THREE.Matrix4().copy(parent.matrixWorld).invert().multiply(model.matrixWorld);
+      matrix.decompose(spear.position, spear.quaternion, spear.scale);
+      (c.st.horizonStart as THREE.Vector3).copy(spear.position);
+    }
+    const hidden = (u >= .43 && u < .51) || (u >= .90 && u < .95);
+    c.hero.root.visible = !!c.st.horizonVisible && !hidden;
+    if (u >= .48 && u < .93) c.placeHeroSafe(c.E.clone().addScaledVector(c.f, c.foeR + 1.35), yaw + Math.PI);
+    else { c.hero.root.position.copy(c.H); c.setHeroYaw(yaw); }
+    if (spear && parent) {
+      spear.visible = u >= .34 && u < .57;
+      if (spear.visible) {
+        // The spear flies beyond the enemy to the newly appeared hero's hand.
+        const start = c.st.horizonStart as THREE.Vector3;
+        c.hero.root.updateWorldMatrix(true, true);
+        let catchWorld = c.E.clone().addScaledVector(c.f, c.foeR + 1.35).add(new THREE.Vector3(0, 1.05, 0));
+        if (model) {
+          catchWorld = model.getWorldPosition(new THREE.Vector3());
+          if (u < .48) {
+            const localGrip = c.hero.root.worldToLocal(catchWorld.clone()).multiply(c.hero.root.scale);
+            localGrip.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw + Math.PI);
+            catchWorld = c.E.clone().addScaledVector(c.f, c.foeR + 1.35).add(localGrip);
+          }
+        }
+        parent.updateWorldMatrix(true, false);
+        const end = parent.worldToLocal(catchWorld);
+        spear.position.lerpVectors(start, end, seg(u, .34, .57));
+      }
+    }
+  },
+  end: c => {
+    const spear = c.st.horizonSpear as THREE.Object3D | undefined;
+    spear?.removeFromParent();
+    if (typeof c.st.horizonVisible === 'boolean') c.hero.root.visible = c.st.horizonVisible;
+    c.hero.setWeaponVisible(true);
+    c.sound.voices?.stop();
+  },
+};
+
+// Veil of Twin Fangs: vanish, leave the enemy searching an empty arena,
+// reappear at their back and deliver two close-range dagger thrusts.
+const daggers: UltScript = {
+  eye: [.04, .14, .28, .34],
+  keys: c => [
+    ...open(c, .08, .16, .26),
+    // Pull out in time to actually see the Assassin vanish.
+    { u: .29, cut: true, p: () => c.M_(-c.dist * .8, 1.8, -1.2), l: () => c.M_(0, 1.1, 0), fov: 48 },
+    { u: .32, p: () => c.M_(-c.dist * .7, 1.7, -1.0), l: () => c.M_(0, 1.1, 0), fov: 45, e: 'io' },
+    // Face the searching enemy: nothing stands in the space where the hero was.
+    { u: .34, cut: true, p: () => c.E_(-1.6, 1.35, -2.7), l: () => c.F_(0, .05, 0), fov: 38 },
+    { u: .57, p: () => c.E_(1.5, 1.4, -2.7), l: () => c.F_(0, .05, 0), fov: 36, e: 'io' },
+    // Side-on reveal shows both the foe's back and the assassin's two hands.
+    { u: .64, cut: true, p: () => c.E_(2.9, 1.35, 1.4), l: () => c.E_(0, 1.0, .65), fov: 43 },
+    { u: .74, p: () => c.E_(2.5, 1.2, 1.4), l: () => c.E_(0, .95, .65), fov: 37, e: 'io' },
+    { u: .78, cut: true, p: () => c.E_(-2.1, 1.1, 1.4), l: () => c.E_(0, 1.0, .35), fov: 38, sh: .01 },
+    { u: .87, p: () => c.E_(-2.5, 1.5, 1.5), l: () => c.F_(0, 0, 0), fov: 42, e: 'out', sh: .015 },
+    { u: .91, cut: true, p: () => c.M_(-c.dist * .8, 1.8, -1.2), l: () => c.M_(0, 1.1, 0), fov: 50 },
+    { u: 1, p: () => c.M_(-c.dist * .8, 1.8, -1.2), l: () => c.M_(0, 1.1, 0), fov: 50 },
+  ],
+  cues: c => [
+    ...eyeCues(c, .06, .15),
+    { u: .025, fn: () => { c.sound.voices?.assassin('veil'); CineOverlay.say('The shadows do not hide me. They carry me.', 3500); } },
+    { u: .30, fn: () => { c.vfx.spawnShadowBlink(c.H, c.color); c.sound.playDodgeWhoosh(); } },
+    { u: .32, fn: () => { c.foe.human?.playActionAnimation('search', 3.8); } },
+    { u: .34, fn: () => { c.sound.voices?.assassin('strike'); CineOverlay.say('Two blades. One heartbeat.', 3000); } },
+    { u: .66, fn: () => { c.vfx.spawnShadowBlink(c.hero.root.position, c.color); c.sound.playDodgeWhoosh(); } },
+    { u: .68, fn: () => { c.sound.voices?.assassin('finale'); CineOverlay.say('Now, let the dark close in.', 3000); } },
+    { u: .735, fn: () => { c.trail(1.6); c.sound.playSwordSlash(false); } },
+    { u: .90, fn: () => { c.vfx.spawnShadowBlink(c.hero.root.position, c.color); c.sound.playDodgeWhoosh(); } },
+    { u: .95, fn: () => { c.vfx.spawnShadowBlink(c.H, c.color); } },
+  ],
+  hit: (c, i, n) => {
+    const last = i === n - 1;
+    c.sound.playSwordSlash(last); c.sound.playHit(last);
+    c.vfx.spawnImpactSparks(c.E, last);
+    c.line(c.foeNow, last ? -.6 : .6, last ? 3.5 : 2.5, .12, .3);
+    c.stop(last ? 140 : 65); c.shake(last ? .55 : .25, last ? .4 : .16);
+    if (last) { c.frame(3, 'slash', .7, 'x'); c.flash(c.color, 220, .5); c.react('flinch', .8); c.sound.playFinisher(); }
+    else c.react('shake', .5);
+  },
+  tick: (c, u) => {
+    if (c.st.daggerVisible === undefined) c.st.daggerVisible = c.hero.root.visible;
+    const baseYaw = Math.atan2(c.f.x, c.f.z);
+    const hidden = (u >= .30 && u < .66) || (u >= .90 && u < .95);
+    c.hero.root.visible = !!c.st.daggerVisible && !hidden;
+    // Teleport only while hidden, and turn to face the foe's back (+f is
+    // behind the enemy, who normally faces the hero at -f).
+    if (u >= .62 && u < .93) {
+      const behind = c.E.clone().addScaledVector(c.f, c.foeR + .65);
+      c.placeHeroSafe(behind, baseYaw + Math.PI);
+    } else {
+      c.hero.root.position.copy(c.H);
+      c.setHeroYaw(baseYaw);
+    }
+    if (u >= .32 && u < .64) {
+      const look = Math.sin(seg(u, .32, .64) * Math.PI * 3) * Math.sin(seg(u, .32, .64) * Math.PI);
+      c.foe.root.rotation.y = baseYaw + Math.PI + look * .48;
+    } else if (u >= .64 && !c.st.daggerSearchDone) {
+      c.foe.root.rotation.y = baseYaw + Math.PI;
+      if (c.foe.human?.currentAction === 'search') c.foe.human.stopActionAnimation();
+      c.st.daggerSearchDone = true;
+    }
+  },
+  end: c => {
+    if (typeof c.st.daggerVisible === 'boolean') c.hero.root.visible = c.st.daggerVisible;
+    c.foe.root.rotation.y = Math.atan2(c.f.x, c.f.z) + Math.PI;
+    if (c.foe.human?.currentAction === 'search') c.foe.human.stopActionAnimation();
+    c.sound.voices?.stop();
+  },
+};
+
 // =====================================================================================================================
 // 10. HEAVEN'S VERDICT  (Longsword) : the blade raised to the sky, a column of light answers the cleave
 // =====================================================================================================================
@@ -801,4 +966,147 @@ const judge: UltScript = {
   },
 };
 
-export const SCRIPTS: Record<UltId, UltScript> = { iaido, quickdraw, snipe, barrage, blast, slam, reap, whirl, flurry, judge };
+/** A live point between the caster's actual hands, shared by the charge and beam. */
+function justiceAnchor(c: UltCtx): THREE.Object3D {
+  let anchor = c.st.justiceAnchor as THREE.Object3D | undefined;
+  if (!anchor) { anchor = new THREE.Object3D(); c.st.justiceAnchor = anchor; }
+  const right = c.hero.handWorld(new THREE.Vector3(), 'right');
+  const left = c.hero.handWorld(new THREE.Vector3(), 'left');
+  anchor.position.copy(right).add(left).multiplyScalar(.5).addScaledVector(c.f, .10);
+  return anchor;
+}
+
+// Justice Blast: gather light between two palms and drive one sustained beam
+// through the target, with an original voiced call rather than a stock bark.
+const radiance: UltScript = {
+  eye: [.04, .16, .48, .62],
+  keys: c => [
+    ...open(c, .05, .14, .21),
+    { u: .25, cut: true, p: () => c.H_(-3.1, 1.45, 3.9), l: () => c.CHEST_(0, -.08, .2), fov: 48 },
+    { u: .42, p: () => c.H_(-2.8, 1.35, 3.4), l: () => c.CHEST_(0, -.08, .2), fov: 46, e: 'io' },
+    { u: .52, p: () => c.H_(-2.5, 1.35, 3.2), l: () => c.CHEST_(0, -.08, .2), fov: 44, e: 'in' },
+    { u: .58, cut: true, p: () => c.M_(-Math.max(6, c.dist * 1.2), 2.0, -.3), l: () => c.M_(0, 1.05, 0), fov: 48, sh: .025 },
+    { u: .70, p: () => c.M_(-Math.max(5.5, c.dist * 1.1), 1.8, .4), l: () => c.F_(0, 0, 0), fov: 45, e: 'lin', sh: .03 },
+    { u: .76, cut: true, p: () => c.E_(1.8, 1.4, -2.6), l: () => c.F_(0, 0, 0), fov: 38, sh: .045 },
+    { u: .86, p: () => c.E_(-1.8, 1.7, -2.5), l: () => c.F_(0, 0, 0), fov: 44, e: 'out' },
+    { u: .90, cut: true, p: () => c.H_(2.7, 1.5, 3.5), l: () => c.CHEST_(0, 0, 0), fov: 46 },
+    { u: 1, p: () => c.M_(-c.dist * .85, 1.8, -1.2), l: () => c.M_(0, 1.1, 0), fov: 50, e: 'io' },
+  ],
+  cues: c => [
+    ...eyeCues(c, .06, .15),
+    { u: .02, fn: () => { c.sound.voices?.justice('charge'); CineOverlay.say('Let the heavens bear witness. I gather the light for those who cannot stand alone.', 5500); } },
+    { u: .23, fn: () => { c.sound.playUltIgnite(); c.fx.converge(justiceAnchor(c), c.color, 3.8, 30, 1.6); c.fx.chargeGlow(justiceAnchor(c), c.color, 5.1, 1.5); } },
+    { u: .42, fn: () => { c.sound.voices?.justice('fire'); CineOverlay.say('Face the dawn! Justice Blast!', 3300); c.sound.playUltTick(1.6); } },
+    { u: .59, fn: () => {
+      const start = justiceAnchor(c).position.clone();
+      // Continue past the target and beyond the cinema frame, retaining the exact aim angle.
+      const direction = c.foeNow.clone().sub(start).normalize();
+      const end = start.clone().addScaledVector(direction, Math.max(45, c.dist + c.foeR + 30));
+      c.fx.justiceBeam(start, end, .38 * Math.min(c.k, 1.6), c.color, 3.8);
+      c.fx.glint(start, 0xffffff, 1.8, .7); c.flash(0xfff5d4, 230, .6);
+      c.sound.playUltIgnite(); c.shake(.45, .5);
+    } },
+    { u: .73, fn: () => { c.sound.voices?.justice('end'); CineOverlay.say('No shadow can endure this radiance.', 3000); } },
+  ],
+  hit: (c, i, n) => {
+    const last = i === n - 1;
+    c.vfx.spawnImpactPop(c.E, c.color, true); c.vfx.spawnImpactSparks(c.E, last);
+    c.sound.playHit(last); c.shake(last ? .9 : .18, last ? .55 : .14); c.stop(last ? 150 : 12);
+    if (last) {
+      c.flash(0xfff3cc, 330, .75); c.fx.burst(c.E, c.color, Math.min(c.k, 2));
+      c.frame(3, 'gun', 0); c.react('blown', .8); c.sound.playFinisher();
+    } else c.react('shake', .65);
+  },
+  tick: c => { justiceAnchor(c); },
+  end: c => { c.sound.voices?.stop(); },
+};
+
+/** A short-lived gag prop, attached to the glove rather than replacing the equipped weapon. */
+function boxerGun(c: UltCtx): THREE.Object3D {
+  const existing = c.st.boxerGun as THREE.Object3D | undefined;
+  if (existing) return existing;
+  const gun = new THREE.Group();
+  gun.name = 'boxer-ultimate-pistol';
+  const metal = new THREE.MeshStandardMaterial({ color: 0x30343b, roughness: .38, metalness: .72 });
+  const grip = new THREE.MeshStandardMaterial({ color: 0x704329, roughness: .7 });
+  const part = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material): void => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    mesh.position.set(x,y,z); mesh.castShadow = true; gun.add(mesh);
+  };
+  // The grip starts inside the glove; the slide and barrel extend beyond the fist.
+  part(.10,.19,.10,0,-.06,.18,grip);
+  part(.13,.13,.25,0,.055,.29,metal);
+  part(.09,.08,.08,0,.045,.43,metal);
+  const muzzle = new THREE.Object3D(); muzzle.name = 'boxer-pistol-muzzle'; muzzle.position.set(0,.05,.47); gun.add(muzzle);
+  c.hero.weaponSocket.add(gun);
+  c.st.boxerGun = gun;
+  return gun;
+}
+
+const boxerRoll: UltScript = {
+  eye: [.03,.10,.16,.22],
+  keys: c => [
+    ...open(c,.05,.12,.19),
+    { u:.21, cut:true, p:()=>c.M_(-Math.max(4,c.dist*.9),1.5,0), l:()=>c.M_(0,1.0,0), fov:48 },
+    { u:.50, p:()=>c.M_(-Math.max(3.5,c.dist*.8),1.35,0), l:()=>c.M_(0,1.0,0), fov:45, e:'lin' },
+    { u:.53, cut:true, p:()=>c.H_(-2.6,1.5,1.1), l:()=>c.H_(0,1.1,.3), fov:39 },
+    { u:.62, p:()=>c.H_(-2.4,1.45,1.3), l:()=>c.M_(0,1.1,0), fov:42 },
+    { u:.64, cut:true, p:()=>c.M_(-Math.max(3.5,c.dist*.7),1.5,0), l:()=>c.F_(0,0,0), fov:46, sh:.025 },
+    // The camera is in front of him for the fourth-wall punchline.
+    { u:.68, cut:true, p:()=>c.H_(1.9,1.65,1.05), l:()=>c.H_(0,1.55,0), fov:30 },
+    { u:.91, p:()=>c.H_(1.65,1.65,.95), l:()=>c.H_(0,1.55,0), fov:28, e:'lin' },
+    { u:1, p:()=>c.M_(-Math.max(4,c.dist*.8),1.7,-.8), l:()=>c.M_(0,1.1,0), fov:48, e:'io' },
+  ],
+  cues: c => [
+    ...eyeCues(c,.04,.12),
+    { u:.10, fn:()=>{ c.sound.voices?.boxerUltimate('roll'); CineOverlay.say('Awa lang ka, boanga ka!', 4300); } },
+    ...[.23,.30,.37,.44].map(u=>({u,fn:()=>c.sound.playDodgeWhoosh()})),
+    { u:.55, fn:()=>{ boxerGun(c); c.sound.playEquip(); } },
+    { u:.69, fn:()=>{ c.sound.voices?.boxerUltimate('punchline'); CineOverlay.say('Hahaha, ede tipaklong!', 4300); } },
+  ],
+  hit: c => {
+    const gun = boxerGun(c);
+    gun.updateWorldMatrix(true,true);
+    const muzzle = gun.getObjectByName('boxer-pistol-muzzle')!.getWorldPosition(new THREE.Vector3());
+    c.vfx.spawnMuzzleFlashAndTracer(muzzle, c.foeNow.clone(), true);
+    c.vfx.spawnImpactSparks(c.E, true); c.vfx.spawnImpactPop(c.E, c.color, true);
+    c.sound.playGunshot(true); c.sound.playHit(true);
+    c.fx.bloom(muzzle, 0xffd27a, .8, .2); c.flash(0xffe2a0, 220, .5);
+    c.frame(3, 'gun', 0); c.react('blown', .6); c.shake(.55,.35); c.stop(90);
+  },
+  tick: (c,u) => {
+    const yaw = Math.atan2(c.f.x,c.f.z);
+    const advance = smooth(seg(u,.16,.50));
+    const back = smooth(seg(u,.90,.99));
+    const swayEnvelope = smooth(seg(u,.16,.20)) * (1 - smooth(seg(u,.47,.51)));
+    const sway = Math.sin(seg(u,.16,.50) * Math.PI * 8) * .42 * swayEnvelope;
+    const distance = Math.max(0,c.dist - c.foeR - 1.15);
+    const pos = c.H.clone().addScaledVector(c.f,distance * advance * (1-back)).addScaledVector(c.l,sway);
+    c.placeHeroSafe(pos,yaw);
+    if (u >= .16 && u < .50 && (c.st.boxerGhostAt === undefined || u - (c.st.boxerGhostAt as number) >= .016)) {
+      c.st.boxerGhostAt = u;
+      const cancel = c.vfx.spawnPoseAfterimage(c.hero.root, 0xffd36b);
+      if (cancel) ((c.st.boxerGhosts ??= []) as (() => void)[]).push(cancel);
+    }
+    if (u >= .54) boxerGun(c);
+    if (u >= .68 && u < .91) {
+      c.hero.headGroup.updateWorldMatrix(true,false);
+      c.hero.headGroup.lookAt(c.cam.position);
+    }
+  },
+  end: c => {
+    for (const cancel of (c.st.boxerGhosts as (() => void)[] | undefined) ?? []) cancel();
+    delete c.st.boxerGhosts;
+    const gun = c.st.boxerGun as THREE.Object3D | undefined;
+    if (gun) {
+      gun.removeFromParent();
+      const materials = new Set<THREE.Material>();
+      gun.traverse(part => { if (part instanceof THREE.Mesh) { part.geometry.dispose(); for (const m of Array.isArray(part.material) ? part.material : [part.material]) materials.add(m); } });
+      for (const material of materials) material.dispose();
+      delete c.st.boxerGun;
+    }
+    c.sound.voices?.stop();
+  },
+};
+
+export const SCRIPTS: Record<UltId, UltScript> = { iaido, quickdraw, snipe, barrage, blast, slam, reap, whirl, flurry, judge, radiance, daggers, horizon, boxer_roll: boxerRoll };

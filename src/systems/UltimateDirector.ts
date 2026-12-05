@@ -52,6 +52,11 @@ export interface UltPlayOpts {
 export class UltimateDirector {
   private readonly fx: UltimateFx;
   private running = false;
+  private collide: ((pos: THREE.Vector3, radius: number) => void) | null = null;
+
+  public setCollisionResolver(fn: (pos: THREE.Vector3, radius: number) => void): void {
+    this.collide = fn;
+  }
 
   constructor(
     private readonly camera: THREE.PerspectiveCamera,
@@ -70,17 +75,33 @@ export class UltimateDirector {
   public progress = 0;
 
   /** which ultimate this weapon performs (UI / log) */
-  public static nameFor(w: WeaponDefinition): { name: string; tag: string } {
-    const d = ULT[ultFor(w.subType, w.category)];
+  public static nameFor(w: WeaponDefinition, heroClass?: string): { name: string; tag: string } {
+    const d = ULT[ultFor(w.subType, w.category, heroClass)];
     return { name: d.name, tag: d.tag };
   }
 
   public play(o: UltPlayOpts, combo?: ComboSpec): Promise<void> {
     const hero = o.player.human;
     if (!hero) return Promise.resolve();
-    const id = ultFor(o.weapon.subType, o.weapon.category);
+    const id = ultFor(o.weapon.subType, o.weapon.category, hero.heroClass);
     const def = combo ? combo.def : ULT[id];
     const script: UltScript = combo ? combo.script : SCRIPTS[id];
+    if (!combo && id === 'boxer_roll') {
+      this.sound.voices?.stop();
+      this.sound.voices?.prepareBoxerUltimate();
+    }
+    if (!combo && id === 'horizon') {
+      this.sound.voices?.stop();
+      this.sound.voices?.prepareCavalier();
+    }
+    if (!combo && id === 'daggers') {
+      this.sound.voices?.stop();
+      this.sound.voices?.prepareAssassin();
+    }
+    if (!combo && id === 'radiance') {
+      this.sound.voices?.stop();
+      this.sound.voices?.prepareJustice();
+    }
     const beast = combo ? o.beast ?? null : null;
     this.running = true;
 
@@ -244,7 +265,10 @@ export class UltimateDirector {
       flash: (col = 0xffffff, ms = 260, st = 1) => CineOverlay.flash(col, ms, st),
       frame: (power, kind, angle, cross = null) =>
         ImpactFx.trigger({ kind, power, at: c.foeNow.clone(), angle, cross, tint: c.color }),
-      trail: (dur) => this.vfx.startBladeTrail(hero.muzzlePoint, hero.trailBase ?? hero.weaponSocket, c.color, dur),
+      trail: (dur) => {
+        this.vfx.startBladeTrail(hero.muzzlePoint, hero.trailBase ?? hero.weaponSocket, c.color, dur);
+        if (hero.offhandMuzzlePoint && hero.offhandTrailBase) this.vfx.startBladeTrail(hero.offhandMuzzlePoint, hero.offhandTrailBase, c.color, dur);
+      },
       moveHero: (to, w) => {
         hero.root.position.lerpVectors(H, to, clamp01(w));
         hero.root.position.y = H.y + (to.y - H.y) * clamp01(w);
@@ -274,6 +298,13 @@ export class UltimateDirector {
       },
       placeHero: (pos, yw) => {
         hero.root.position.copy(pos);
+        hero.root.rotation.y = yw;
+      },
+      placeHeroSafe: (pos, yw) => {
+        hero.root.position.copy(pos);
+        const y = hero.root.position.y;
+        this.collide?.(hero.root.position, .5);
+        hero.root.position.y = y;
         hero.root.rotation.y = yw;
       },
       gait: (v) => o.gait?.(v),

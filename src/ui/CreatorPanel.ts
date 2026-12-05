@@ -2,7 +2,7 @@
 // the hero you will play stands on a lit dais and can be turned, zoomed and made to pose. Everything is a picture or a swatch; the
 // live 3D hero (through `preview`) answers every tap. The card also picks up the hero's glow colour.
 import { CLASS_ORDER, GLOW_SWATCHES, HERO_CLASSES, classDef } from '../data/classes';
-import { ARMOR_TONES, DEFAULT_LOOK, EYE_TONES, HELM_NAMES, HERO_NAMES, glowSafe, randomLook, sanitizeLook } from '../data/heroLook';
+import { ARMOR_TONES, CAPE_STYLES, CAPE_TONES, DEFAULT_LOOK, EYE_TONES, HELM_NAMES, HERO_NAMES, SKIN_TONES, TRIM_TONES, glowSafe, randomLook, sanitizeLook } from '../data/heroLook';
 import type { HeroLook } from '../data/heroLook';
 import { cloneWeapon } from '../data/weapons';
 import type { HeroClassId } from '../core/types';
@@ -37,6 +37,7 @@ export interface CreatorHooks {
   preview(s: CreatorState): void;
   begin(s: CreatorState): void;
   cont(): void;
+  back(): void;
   pose(kind: StagePose): void;
   voice(rate: number): void;
   stage?: StageControl;
@@ -74,6 +75,12 @@ const defaults = (cls: HeroClassId): CreatorState => {
   const d = classDef(cls);
   return { cls, name: HERO_NAMES[0], coat: d.swatches[0], glow: d.glow, look: { ...DEFAULT_LOOK }, weapon: d.equip };
 };
+
+/** Wrap around the available classes in either direction. */
+export function adjacentClass(current: HeroClassId, direction: -1 | 1): HeroClassId {
+  const index = Math.max(0, CLASS_ORDER.indexOf(current));
+  return CLASS_ORDER[(index + direction + CLASS_ORDER.length) % CLASS_ORDER.length];
+}
 
 export class CreatorPanel {
   public state: CreatorState;
@@ -133,18 +140,26 @@ export class CreatorPanel {
     const tiles = CLASS_ORDER.map((c) => {
       const d = HERO_CLASSES[c];
       const [r, g, b] = [(d.glow >> 16) & 255, (d.glow >> 8) & 255, d.glow & 255];
-      return `<button type="button" class="cls-tile" data-cls="${c}" role="radio" title="${d.name}: ${d.tag}" style="--c:${hex(d.glow)};--g1:rgba(${r},${g},${b},.62);--g2:rgba(${r},${g},${b},.26)">${glyph('cls_' + c, 34)}<b>${d.name}</b></button>`;
+      return `<button type="button" class="cls-tile" data-cls="${c}" role="radio" title="${d.name}: ${d.tag}" style="--c:${hex(d.glow)};--g1:rgba(${r},${g},${b},.62);--g2:rgba(${r},${g},${b},.26)"><span class="cls-emblem">${glyph('cls_' + c, 34)}</span><span class="cls-copy"><small>CHOOSE YOUR CLASS</small><b>${d.name}</b><span>${d.tag}</span><em>${d.blurb}</em></span></button>`;
     }).join('');
+    const dots = CLASS_ORDER.map((c) => `<button type="button" class="cls-dot" data-class-dot="${c}" aria-label="Select ${HERO_CLASSES[c].name}" title="${HERO_CLASSES[c].name}"></button>`).join('');
     const ic = (id: string, g: string, title: string): string => `<button type="button" class="sb-btn" id="${id}" title="${title}">${glyph(g, 20)}</button>`;
     return `
       <div class="brass-card cr-card">
-        <h1 class="game-title">Chronicles of Iron &amp; Aether</h1>
+        <div class="cr-heading"><button id="btn-creator-back" class="cr-back" type="button" aria-label="Back to home">${glyph('chev_l', 14)}<span>Home</span></button><h1 class="game-title"><svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 2 32 7v11c0 9-5 15-12 20C13 33 8 27 8 18V7z" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M20 7v22m-5-7h10m-8 3 3 5 3-5M16 13l4-5 4 5-4 3zM11 9l4 2M29 9l-4 2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg><span>Chronicles of <strong>Iron &amp; Aether</strong></span></h1></div>
         <div class="game-subtitle" id="cls-sub"></div>
         <div class="ornate-divider"></div>
         <nav class="cr-tabs" role="tablist">${tab('hero', 'cls_samurai', 'Hero', true)}${tab('color', 'palette', 'Colour')}${tab('style', 'hat', 'Style')}</nav>
         <div class="cr-panes">
           <section class="cr-pane active" data-pane="hero">
-            <div id="class-picker" role="radiogroup" aria-label="Class">${tiles}</div>
+            <div class="class-carousel" aria-label="Choose a class">
+              <div class="class-carousel-row">
+                <button type="button" class="cls-arrow" id="class-prev" aria-label="Previous class">${glyph('chev_l', 18)}</button>
+                <div id="class-picker" role="radiogroup" aria-label="Class">${tiles}</div>
+                <button type="button" class="cls-arrow" id="class-next" aria-label="Next class">${glyph('chev_r', 18)}</button>
+              </div>
+              <div class="class-carousel-footer"><div class="cls-dots" aria-label="Choose class directly">${dots}</div><span id="class-count" aria-live="polite"></span></div>
+            </div>
             <div id="cls-wield"></div>
             <div class="cr-row">
               <label>Name</label>
@@ -156,6 +171,9 @@ export class CreatorPanel {
             <div class="cr-row"><label>${glyph('flash', 13)}Glow</label><div class="cr-sws" id="hair-swatches"></div><div class="cr-hsl" data-for="glow"></div></div>
             <div class="cr-row"><label>${glyph('armor', 13)}Armour</label><div class="cr-sws" id="armor-swatches"></div></div>
             <div class="cr-row"><label>${glyph('eye', 13)}Eyes</label><div class="cr-sws" id="eye-swatches"></div></div>
+            <div class="cr-row"><label>${glyph('armor', 13)}Metal trim</label><div class="cr-sws" id="trim-swatches"></div></div>
+            <div class="cr-row"><label>${glyph('person', 13)}Skin <small>(visible faces)</small></label><div class="cr-sws" id="skin-swatches"></div></div>
+            <div class="cr-row"><label>${glyph('cloak', 13)}Cloak dye</label><div class="cr-sws" id="cape-swatches"></div></div>
           </section>
           <section class="cr-pane" data-pane="style">
             <div class="cr-row"><label>${glyph('hat', 13)}Helm</label><div class="cr-opts" id="helm-opts"></div></div>
@@ -163,6 +181,7 @@ export class CreatorPanel {
               <div class="cr-row"><label>${glyph('person', 13)}Build</label><div class="cr-opts" id="height-opts"></div></div>
               <div class="cr-row"><label>${glyph('sound', 13)}Voice</label><div class="cr-opts" id="voice-opts"></div></div>
             </div>
+            <div class="cr-row"><label>${glyph('cloak', 13)}Cloak length</label><div class="cr-opts" id="cape-style-opts"></div></div>
             <div class="cr-row cr-inline"><label>${glyph('cloak', 13)}Cloak</label><button type="button" class="cr-switch" id="cloak-switch" role="switch" aria-checked="true"><i></i></button></div>
           </section>
         </div>
@@ -219,8 +238,16 @@ export class CreatorPanel {
     this.root.querySelectorAll<HTMLButtonElement>('#class-picker .cls-tile').forEach((t) => {
       const on = t.dataset.cls === this.state.cls;
       t.classList.toggle('active', on);
+      t.hidden = !on;
+      t.tabIndex = on ? 0 : -1;
       t.setAttribute('aria-checked', on ? 'true' : 'false');
     });
+    this.root.querySelectorAll<HTMLButtonElement>('.cls-dot').forEach(dot => {
+      const on = dot.dataset.classDot === this.state.cls;
+      dot.classList.toggle('active', on);
+      if (on) dot.setAttribute('aria-current', 'true'); else dot.removeAttribute('aria-current');
+    });
+    this.q('#class-count').textContent = `${String(CLASS_ORDER.indexOf(this.state.cls) + 1).padStart(2, '0')} / ${String(CLASS_ORDER.length).padStart(2, '0')}`;
     const sub = this.q('#cls-sub');
     sub.textContent = d.tag;
     const first = this.q<HTMLInputElement>('#cust-name');
@@ -253,6 +280,11 @@ export class CreatorPanel {
     const inGlow = GLOW_SWATCHES.includes(s.glow);
     this.q('#hair-swatches').innerHTML = GLOW_SWATCHES.map((c) => sw('glow', c, hex(c), c === s.glow, 'round glow')).join('') + custom('glow', !inGlow, s.glow);
     this.q('#armor-swatches').innerHTML = ARMOR_TONES.map((a, i) => `<button type="button" class="cr-sw${i === s.look.armor ? ' on' : ''}" data-k="armor" data-i="${i}" title="${a.name}" style="background:${hex(a.color)}"></button>`).join('');
+    const choices = (key: string, values: {name:string; color:number|null}[], selected: number): string => values.map((v,i) =>
+      `<button type="button" class="cr-sw${selected===i?' on':''}${v.color===null?' match':''}" data-k="${key}" data-i="${i}" title="${v.name}" aria-label="${v.name}" style="background:${hex(v.color ?? 0x777180)}"></button>`).join('');
+    this.q('#trim-swatches').innerHTML = choices('trim', TRIM_TONES, s.look.trim);
+    this.q('#skin-swatches').innerHTML = choices('skin', SKIN_TONES, s.look.skin);
+    this.q('#cape-swatches').innerHTML = choices('capeColor', CAPE_TONES, s.look.capeColor);
     this.q('#eye-swatches').innerHTML = EYE_TONES.map((e, i) => {
       const c = e.color === null ? hex(s.glow) : hex(e.color);
       return `<button type="button" class="cr-sw round glow${i === s.look.eyes ? ' on' : ''}${e.color === null ? ' match' : ''}" data-k="eyes" data-i="${i}" title="${e.name}" style="background:${c};--sg:${c}"></button>`;
@@ -267,6 +299,7 @@ export class CreatorPanel {
     this.q('#helm-opts').innerHTML = ['style_full', 'style_alt', 'style_bare'].map((g, i) => opt('helm', i, g, names[i], i === s.look.helm)).join('');
     this.q('#height-opts').innerHTML = [['S', 18], ['M', 22], ['L', 27]].map(([l, z], i) => opt('height', i, 'person', String(l), i === s.look.height, Number(z))).join('');
     this.q('#voice-opts').innerHTML = [['Low', 18], ['Mid', 22], ['High', 27]].map(([l, z], i) => opt('voice', i, 'sound', String(l), i === s.look.voice, Number(z))).join('');
+    this.q('#cape-style-opts').innerHTML = CAPE_STYLES.map((label,i) => opt('capeStyle',i,'cloak',label,i===s.look.capeStyle,22)).join('');
     const sw = this.q('#cloak-switch');
     sw.classList.toggle('on', s.look.cloak);
     sw.setAttribute('aria-checked', s.look.cloak ? 'true' : 'false');
@@ -313,6 +346,14 @@ export class CreatorPanel {
   // ====================================================================================================================
   // events
   // ====================================================================================================================
+  private selectClass(c: HeroClassId): void {
+    if (c === this.state.cls) return;
+    const d = classDef(c);
+    this.state.cls = c; this.state.coat = d.swatches[0]; this.state.glow = d.glow;
+    this.state.weapon = d.equip; this.state.look = { ...this.state.look, helm: 0 };
+    this.open = null; this.paintAll(); this.afterChange(true);
+  }
+
   private wire(): void {
     const root = this.root;
     // tabs
@@ -323,22 +364,20 @@ export class CreatorPanel {
         root.querySelectorAll<HTMLElement>('.cr-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === this.tab));
       })
     );
-    // class
-    root.querySelectorAll<HTMLButtonElement>('#class-picker .cls-tile').forEach((t) =>
-      t.addEventListener('click', () => {
-        const c = (t.dataset.cls as HeroClassId) || 'samurai';
-        if (c === this.state.cls) return;
-        const d = classDef(c);
-        this.state.cls = c;
-        this.state.coat = d.swatches[0];
-        this.state.glow = d.glow;
-        this.state.weapon = d.equip;
-        this.state.look = { ...this.state.look, helm: 0 };
-        this.open = null;
-        this.paintAll();
-        this.afterChange(true);
-      })
-    );
+    // Carousel arrows wrap; dots remain direct selection targets. Keyboard
+    // users can also traverse the selected radio with Left/Right.
+    const stepClass = (direction: -1 | 1): void => this.selectClass(adjacentClass(this.state.cls, direction));
+    this.q('#class-prev').addEventListener('click', () => stepClass(-1));
+    this.q('#class-next').addEventListener('click', () => stepClass(1));
+    root.querySelectorAll<HTMLButtonElement>('.cls-dot').forEach(dot => dot.addEventListener('click', () => {
+      const cls = dot.dataset.classDot as HeroClassId;
+      if (CLASS_ORDER.includes(cls)) this.selectClass(cls);
+    }));
+    this.q('#class-picker').addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault(); stepClass(event.key === 'ArrowLeft' ? -1 : 1);
+      root.querySelector<HTMLButtonElement>('#class-picker .cls-tile.active')?.focus();
+    });
     // weapon in hand
     this.q('#cls-wield').addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('.wf');
@@ -397,6 +436,10 @@ export class CreatorPanel {
       if (k === 'armor') s.look.armor = n;
       else if (k === 'eyes') s.look.eyes = n;
       else if (k === 'helm') s.look.helm = n;
+      else if (k === 'trim') s.look.trim = n;
+      else if (k === 'skin') s.look.skin = n;
+      else if (k === 'capeColor') s.look.capeColor = n;
+      else if (k === 'capeStyle') s.look.capeStyle = n;
       else if (k === 'height') s.look.height = n;
       else if (k === 'voice') s.look.voice = n;
       this.paintColours();
@@ -420,6 +463,7 @@ export class CreatorPanel {
       this.afterChange(false);
     });
     // begin / continue
+    this.q('#btn-creator-back').addEventListener('click', () => this.hooks.back());
     this.q('#btn-begin-adventure').addEventListener('click', () => {
       this.state.name = this.state.name.trim() || HERO_NAMES[0];
       this.remember();

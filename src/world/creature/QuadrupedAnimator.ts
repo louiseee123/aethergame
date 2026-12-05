@@ -482,9 +482,13 @@ export class QuadrupedAnimator {
 
     // ---- idle / combat-idle base ----
     P.y = -cfg.tune.crouch * cw + breathe * 0.006 * (1 - gw);
-    P.pitch = 0.05 * cw;
-    P.neck = 0.08 * cw + breathe * 0.012;
-    P.head = 0.16 * cw + Math.sin(t * 0.7) * 0.03;
+    const idle = 1 - gw;
+    // Slow breathing and a subtle weight transfer keep a waiting companion alive without moving its paws.
+    const weight = Math.sin(t * 0.72 + 0.8) * idle;
+    P.pitch = 0.05 * cw + breathe * 0.012 * idle;
+    P.roll = weight * 0.018;
+    P.neck = 0.08 * cw + breathe * 0.025 * idle;
+    P.head = 0.16 * cw + Math.sin(t * 0.7) * 0.035 - breathe * 0.008 * idle;
     P.jaw = (0.1 + Math.abs(breathe) * 0.1) * cw;
     P.tail = 0.4 * cw;
     P.ears = 0.3 * cw;
@@ -741,6 +745,13 @@ export class QuadrupedAnimator {
     const gw = this.gaitW;
     const dw = this.deadW;
     const gust = 0.55 + 0.45 * Math.sin(t * 0.37) * Math.sin(t * 0.81 + 1);
+
+    // A quick, asymmetric-in-time blink makes idle beasts feel alive. It is
+    // driven by the simulation clock, and closes gradually when defeated.
+    const blinkPhase = frac(t / 5.4);
+    const blink = sstep(0, 0.022, blinkPhase) * (1 - sstep(0.022, 0.055, blinkPhase));
+    const eyeHeight = 1 - 0.94 * Math.max(blink * (1 - dw), dw);
+    for (const eye of m.eyes) eye.scale.y = eyeHeight;
 
     // tails: pitch lifted by the pose, swung by lateral acceleration & wag
     for (const tail of m.tails) {

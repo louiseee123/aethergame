@@ -1,4 +1,4 @@
-// The five hero classes. Picked on the start screen; each one wields only certain weapon families, wears its own body
+// The six hero classes. Picked on the start screen; each one wields only certain weapon families, wears its own body
 // (world/chunky/ClassHero.ts), starts with its own kit and gets a few base-stat leanings.
 import type { CharacterAttributes, HeroClassId, WeaponDefinition, WeaponSubType } from '../core/types';
 import { RARITY_ORDER, WEAPONS_DB } from './weapons';
@@ -30,10 +30,10 @@ export interface HeroClassDef {
   weaponGlyphs: string[];
 }
 
-export const CLASS_ORDER: HeroClassId[] = ['samurai', 'marksman', 'cavalier', 'mage', 'assassin'];
+export const CLASS_ORDER: HeroClassId[] = ['samurai', 'marksman', 'cavalier', 'mage', 'assassin', 'celestial', 'boxer'];
 
 /** aether-glow colours offered on the start screen (the second swatch row); each class's own glow is one of them */
-export const GLOW_SWATCHES = [0x8f5cff, 0xb48cff, 0x6d7cff, 0xd926a9, 0xe0245e, 0x3ec9ff];
+export const GLOW_SWATCHES = [0x8f5cff, 0xb48cff, 0x6d7cff, 0xd926a9, 0xe0245e, 0x3ec9ff, 0xffd36b];
 
 export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
   samurai: {
@@ -105,7 +105,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
     id: 'assassin',
     name: 'Assassin',
     tag: 'Twin blades · Scythes',
-    blurb: 'A wraith with a crimson edge. Wing-blades, sabers and scythes.',
+    blurb: 'A hooded shadow with a crimson edge. Twin blades and scythes.',
     subTypes: ['Dual Blades', 'Aether Scythe', 'Wraith Blades'],
     glow: 0xd926a9,
     swatches: [0x14101c, 0x2a1240, 0x3b0f2f, 0x1a1a30, 0x2a2733],
@@ -116,6 +116,22 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
     mods: { speed: 3, critChance: 5, maxHp: -15 },
     icon: 'cls_assassin',
     weaponGlyphs: ['w_blades'],
+  },
+  boxer: {
+    id: 'boxer', name: 'Bisaya Boxer', tag: 'Gauntlets',
+    blurb: 'A fast, fearless ring fighter. Let the fists do the talking.',
+    subTypes: ['Gauntlet'], glow: 0xf0c34e,
+    swatches: [0x2452a2, 0xb32332, 0xf1f1eb, 0x20242c, 0x17695c], hair: true,
+    starters: ['ring_gloves'], equip: 'ring_gloves', armory: ['ironsoul_knuckles'],
+    mods: { attack: 2, speed: 3, critChance: 2 }, icon: 'cls_boxer', weaponGlyphs: ['w_fist'],
+  },
+  celestial: {
+    id: 'celestial', name: 'Celestial', tag: 'Conjured Light',
+    blurb: 'A winged keeper who gathers heavenly light and unleashes the Justice Blast.',
+    subTypes: ['Light'], glow: 0xffd36b,
+    swatches: [0xded4b8, 0xd7e3ed, 0xb7bdd6, 0xd9c49a, 0x829db5], hair: false,
+    starters: ['dawn_attunement'], equip: 'dawn_attunement', armory: ['sun_attunement'],
+    mods: { maxHp: 10, defense: 1, accuracy: 2 }, icon: 'cls_celestial', weaponGlyphs: ['star', 'spark'],
   },
 };
 
@@ -176,12 +192,14 @@ export function classWeaponFor(cls: HeroClassId | undefined, weaponId: string): 
 export function shopWeaponsFor(cls: HeroClassId, unlocked: number): string[] {
   const own: Record<HeroClassId, [number, string][]> = {
     samurai: [],
+    boxer: [[0, 'ironsoul_knuckles'], [1, 'riftbound_gauntlets'], [3, 'phantom_fists'], [6, 'eclipse_gauntlets']],
     marksman: [[0, 'ranger_longbow'], [1, 'stormfeather_bow'], [3, 'wyrmbone_greatbow'], [6, 'eclipse_longbow']],
     cavalier: [[0, 'duskfang_spear'], [1, 'gravewatch_lance'], [3, 'wyrmspire_pike'], [6, 'eventide_lance']],
     mage: [
       [0, 'emberwood_staff'], [0, 'ironsoul_knuckles'], [1, 'moonglass_staff'], [1, 'riftbound_gauntlets'],
       [3, 'stormroot_staff'], [3, 'phantom_fists'], [6, 'aeon_crown_staff'], [6, 'eclipse_gauntlets'],
     ],
+    celestial: [[0, 'sun_attunement'], [1, 'moon_attunement'], [3, 'aurora_attunement'], [6, 'aeon_attunement']],
     assassin: [[0, 'gloomtalon_blades'], [1, 'night_crescents'], [3, 'umbral_wings'], [6, 'voidwing_pair']],
   };
   return own[cls].filter(([u]) => unlocked >= u).map(([, id]) => id);
@@ -192,6 +210,8 @@ export const CLASS_MYTHICS: Partial<Record<HeroClassId, string[]>> = {
   marksman: ['lair_starfall_recurve'],
   cavalier: ['lair_dawnbreaker_gae'],
   mage: ['lair_voidbloom_staff', 'lair_astral_fists'],
+  celestial: ['firmament_attunement'],
+  boxer: ['lair_astral_fists'],
   assassin: ['lair_scythewings'],
 };
 

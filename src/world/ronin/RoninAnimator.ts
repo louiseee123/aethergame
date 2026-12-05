@@ -11,6 +11,7 @@ import { RN } from './RoninModel';
 import type { HumanoidSkin, Persona } from './Humanoid';
 import { QuatSpring, TAU, basisQuat, clamp, damp, lerp, smin, solveTwoBone, sstep, wrapAngle } from './RoninKit';
 import { BladeGuard, type BladeExtent } from './BladeCollision';
+import { clearArm } from './ArmClearance';
 import { newUltExtras, ultPose } from './UltPoses';
 import type { UltPoseTarget } from './UltPoses';
 import type { UltId } from './ultBeats';
@@ -31,9 +32,17 @@ export type RoninAction =
   | 'jump_shot'
   | 'guard'
   | 'cast'
+  | 'spear_jab' | 'spear_flurry' | 'spear_heavy'
+  | 'boxer_jab' | 'boxer_cross' | 'boxer_hook' | 'boxer_body' | 'boxer_combo' | 'boxer_flurry' | 'boxer_guard' | 'boxer_step'
+  | 'light_palm'
+  | 'light_palm_left'
+  | 'light_volley'
+  | 'light_nova'
   | 'dodge'
   | 'overdrive'
   | 'interact'
+  | 'arrival_inspect'
+  | 'bond'
   | 'mine'
   | 'forage'
   | 'talk'
@@ -54,7 +63,12 @@ export type RoninAction =
   | 'ult_reap'
   | 'ult_whirl'
   | 'ult_flurry'
-  | 'ult_judge';
+  | 'search'
+  | 'ult_boxer_roll'
+  | 'ult_horizon'
+  | 'ult_daggers'
+  | 'ult_judge'
+  | 'ult_radiance';
 
 export interface RoninInput {
   dt: number;
@@ -278,7 +292,7 @@ const POLE_CUTS: Record<string, { yaw0: number; yaw1: number; pitch: number; dro
   // overhead chop: raised high over the head, then brought straight down in front (the side-on stance is kept)
   heavy_slash: { yaw0: -0.95, yaw1: -0.7, pitch: 0.4, drop: 0.2, r0: [-0.12, 0.32, 0.34], a0: 0.9, t0: 1.25, s0: 0.42, r1: [-0.12, 0.4, 0.3], a1: 0.9, t1: -0.16, s1: 0.3 },
 };
-const POLE_ACTIONS = new Set(['slash', 'slash_h', 'slash_up', 'heavy_slash', 'thrust', 'jump_slash', 'spin_slash', 'guard', 'windup']);
+const POLE_ACTIONS = new Set(['spear_jab', 'spear_flurry', 'spear_heavy', 'slash', 'slash_h', 'slash_up', 'heavy_slash', 'thrust', 'jump_slash', 'spin_slash', 'guard', 'windup']);
 const kick = (u: number, t0: number, d = 0.05): number => (u < t0 ? 0 : Math.exp(-(u - t0) / d) * (1 - Math.exp(-(u - t0) / 0.006)));
 const _qBody = new THREE.Quaternion();
 const SC_REST_POS = new THREE.Vector3(0.205, 0.158, 0.29);
@@ -380,6 +394,10 @@ export class RoninAnimator {
   private swordKind: 'sword' | 'gun' | 'pole' = 'sword';
   /** a staff is a ranged weapon (category firearm) carried like a pole */
   private staff = false;
+  private cavalierSpear = false;
+  private light = false;
+  private celestialWristBlend = 0;
+  private sidearm = false;
   /** where the off-hand holds the weapon, in metres along it from the right grip (-0.098: the pommel of a hilt, +: up the shaft of a polearm) */
   private gripSpan = -0.098;
   private buttGuard = true;
@@ -399,6 +417,7 @@ export class RoninAnimator {
   private blade: BladeExtent | null = null;
   /** distances along the aimed weapon that the hand itself keeps clear (in front of the grip, and behind it for poles) */
   private handProbe: number[] = [0.18, 0.42];
+  private pairedDaggers = false;
 
   // poses
   private pIdle = new Pose();
@@ -427,7 +446,8 @@ export class RoninAnimator {
   constructor(
     private readonly rig: CharacterRig,
     private readonly model: HumanoidSkin,
-    private readonly persona: Persona = 'ronin'
+    private readonly persona: Persona = 'ronin',
+    private readonly isHero = false
   ) {
     for (const g of [rig.chestGroup, rig.headGroup, model.pelvis]) g.rotation.order = 'YXZ';
     this.pelvisYSm = 0;
@@ -452,8 +472,12 @@ export class RoninAnimator {
   public setWeapon(w: WeaponDefinition, extent: BladeExtent | null = null): void {
     const len = w.visualStyle.barrelOrBladeLength;
     this.swordLen = len;
+    this.cavalierSpear = this.isHero && this.rig.heroClass === 'cavalier' && w.subType === 'Spear';
+    this.pairedDaggers = this.isHero && this.rig.heroClass === 'assassin' && (w.subType === 'Wraith Blades' || w.subType === 'Dual Blades');
     this.scythe = w.subType === 'Aether Scythe';
     this.staff = w.subType === 'Staff';
+    this.light = w.subType === 'Light';
+    this.sidearm = w.subType === 'Pistol' || w.subType === 'Revolver';
     this.fists = w.subType === 'Gauntlet';
     if (this.staff) {
       this.swordKind = 'pole';
@@ -507,10 +531,11 @@ export class RoninAnimator {
     // state blends
     const wantsCombat = inp.combat ? 1 : 0;
     this.combatBlend = damp(this.combatBlend, wantsCombat, 7, dt);
-    this.gunBlend = damp(this.gunBlend, inp.category === 'firearm' && !this.staff ? 1 : 0, 10, dt);
+    this.gunBlend = damp(this.gunBlend, inp.category === 'firearm' && !this.staff && !this.light ? 1 : 0, 10, dt);
     this.speedSm = damp(this.speedSm, inp.speed, inp.speed > this.speedSm ? 9 : 7, dt);
     if (this.speedSm < 0.004) this.speedSm = 0;
     this.gaitW = sstep(0.03, 0.28, this.speedSm);
+    model.setCastingHandOpen?.(this.isHero && (this.light || (this.rig.heroClass === 'mage' && this.staff && this.gaitW < 0.12 && !inp.mounted && inp.crouchBlend < 0.2 && inp.action === 'none')));
 
     // ground speed locks stride + cadence together so the feet plant instead of skating
     // (falls back to a fraction of the input ratio when the body is blocked by a wall)
@@ -529,6 +554,10 @@ export class RoninAnimator {
     sampleGait(s, this.gp);
     sampleStride(this.vEff, this.gp);
     const g = this.gp;
+    // Walk has overlapping foot contacts; running has an airborne interval.
+    // The controller's walk speed is high in world units, so use the selected
+    // locomotion intent as well as measured speed to keep the two silhouettes distinct.
+    if (this.isHero) g.D = lerp(Math.max(g.D, .58), g.D, sstep(.58, .92, this.speedSm));
     const crouch = inp.crouchBlend;
     // crouch-walking: shorter strides, less bounce
     g.S *= 1 - 0.3 * crouch;
@@ -568,6 +597,7 @@ export class RoninAnimator {
         pose.swordUp.lerpVectors(a.swordUp, b.swordUp, w);
         pose.carry = lerp(a.carry, b.carry, w);
         pose.twoHand = lerp(a.twoHand, b.twoHand, w);
+        pose.shaft = lerp(a.shaft, b.shaft, w);
         pose.leftOnRope = lerp(a.leftOnRope, b.leftOnRope, w);
       }
       this.applyCrouch(pose, inp);
@@ -593,6 +623,9 @@ export class RoninAnimator {
     // sword-arm weight: blade steers hand pose/frames
     this.applyPose(pose, dt, inp);
     this.secondary(dt, inp);
+    model.animateWings?.(this.t, this.speedSm, this.combatBlend, inp.action, inp.actionU, dt);
+    model.animateArmor?.(this.t, this.speedSm, inp.combat, inp.action);
+    model.animateCloth?.(dt, this.speedSm, clamp(-this.yawRate * .025 - this.vLX * .008, -.14, .14));
 
     // footfall impulse on the blade (each heel strike) - detect when the gait phase crosses a half cycle
     if (this.gaitW > 0.4 && !inp.mounted) {
@@ -698,6 +731,7 @@ export class RoninAnimator {
     E.carry = 1;
     E.twoHand = 0;
     E.leftOnRope = 1;
+    E.shaft = 0;
     E.fkR = null;
     E.fkL = null;
     // relaxed at rest: the weight rolls from one leg to the other, the chest opens with each breath, the head scans
@@ -705,8 +739,7 @@ export class RoninAnimator {
     E.pelvisRoll += drift * 0.024;
     E.chestRoll -= drift * 0.014;
     E.chestPitch += breathe * 0.006;
-    E.footL.z += drift * 0.022;
-    E.footR.z -= drift * 0.022;
+    // Both feet stay planted while the pelvis shifts over them.
     E.headYaw += Math.sin(t * 0.23) * 0.14;
     E.headPitch += Math.sin(t * 0.31 + 0.8) * 0.02;
 
@@ -745,14 +778,14 @@ export class RoninAnimator {
     C.carry = 1;
     C.twoHand = 1;
     C.leftOnRope = 0;
+    C.shaft = 0;
     C.fkR = null;
     C.fkL = null;
     // guarded and on the balls of the feet: a light bounce, the weight rocking between the feet, the blade tip circling
     C.pelvisY += bounce * 0.012;
     C.pelvisX += bounce2 * 0.013;
     C.chestRoll += bounce2 * 0.014;
-    C.footL.z += bounce2 * 0.014;
-    C.footR.z -= bounce2 * 0.014;
+    // Weight rocks over planted feet, without sliding the soles.
     C.handR.y += bounce * 0.007 + bounce2 * 0.004;
     C.handL.y += bounce * 0.006;
     C.chestPitch += bounce * 0.006;
@@ -787,9 +820,227 @@ export class RoninAnimator {
       blendPose(gMix, gE, gC, cb);
       blendPose(P, P, gMix, gun);
     }
+    if (this.isHero && cb < 0.999) {
+      // Only the hero's exploration idle is reference-driven; action poses and enemy personas remain independent.
+      const classIdle = this.pGE;
+      copyPose(classIdle, P);
+      this.classStance(classIdle, breathe, sway);
+      blendPose(P, classIdle, P, cb);
+    }
+    if (this.isHero && this.rig.heroClass !== 'samurai' && cb > 0.001) {
+      const ready = this.pGC;
+      copyPose(ready, P);
+      this.classCombatStance(ready, breathe, sway, bounce2);
+      blendPose(P, P, ready, cb);
+    }
     void inp;
   }
 
+  /** Reference-inspired, grounded versions of each class's silhouette. Shared by the stage and exploration idle. */
+  private classStance(P: Pose, breathe: number, sway: number): void {
+    P.air = P.lift = P.flip = P.spin = P.tilt = 0;
+    P.footL.lift = P.footR.lift = P.footL.pitch = P.footR.pitch = 0;
+    P.leftOnRope = P.shaft = 0;
+    P.carry = 1;
+    P.fkR = P.fkL = null;
+    P.poleR.set(-0.8, -0.4, -0.8);
+    P.poleL.set(0.8, -0.4, -0.8);
+    switch (this.rig.heroClass) {
+      case 'samurai':
+        // Relaxed, planted middle guard: offset feet, soft knees, and both hands
+        // in front of the waist. The sword leads rather than crossing the body.
+        P.pelvisX = -0.025; P.pelvisY = -0.12; P.pelvisZ = 0;
+        P.pelvisYaw = 0.16; P.pelvisRoll = -0.025; P.pelvisPitch = 0.035;
+        P.chestYaw = 0.17; P.chestPitch = 0.05 + breathe * 0.006; P.chestRoll = 0.025;
+        P.headYaw = -0.25; P.headPitch = -0.035; P.headRoll = 0;
+        P.footL.x = 0.24; P.footL.z = -0.17; P.footL.yaw = 0.38;
+        P.footR.x = -0.23; P.footR.z = 0.22; P.footR.yaw = -0.12;
+        P.handR.set(-0.13, 0.30 + breathe * 0.004, 0.39);
+        P.handL.set(0.06, 0.26, 0.31);
+        P.swordF.set(-0.22, 0.12, 0.97); P.swordUp.set(0, 1, 0);
+        P.twoHand = 1;
+        break;
+      case 'boxer':
+        // A compact southpaw guard: bare shoulders, chin tucked, gloves up.
+        P.pelvisY = -.10; P.pelvisYaw = .25; P.chestYaw = .32;
+        P.chestPitch = .08 + breathe*.006; P.headYaw = -.28; P.headPitch = -.10;
+        P.footL.x = .24; P.footL.z = -.18; P.footL.yaw = .35;
+        P.footR.x = -.23; P.footR.z = .23; P.footR.yaw = -.12;
+        P.handR.set(-.22,.56,.40); P.handL.set(.23,.54,.33);
+        P.swordF.set(0,.05,1); P.swordUp.set(0,1,0); P.twoHand = 0;
+        break;
+      case 'marksman':
+        // Long guns and bows keep their normal carry; the sidearm is aimed one-handed like the reference.
+        P.pelvisX = -0.04; P.pelvisY = -0.09; P.pelvisZ = 0;
+        P.pelvisYaw = -0.15; P.pelvisRoll = -0.06; P.pelvisPitch = 0;
+        P.chestYaw = -0.18; P.chestPitch = 0.02 + breathe * 0.006; P.chestRoll = 0.05;
+        P.headYaw = 0.17; P.headPitch = -0.08; P.headRoll = -0.03;
+        P.footL.x = 0.28; P.footL.z = 0.2; P.footL.yaw = 0.2;
+        P.footR.x = -0.3; P.footR.z = -0.16; P.footR.yaw = -0.4;
+        P.handL.set(0.43, -0.01, 0.06);
+        if (this.swordKind === 'gun' && this.sidearm) {
+          P.handR.set(-0.49, 0.30 + breathe * 0.006, 0.34);
+          P.swordF.set(-0.36, -0.22, 0.91); P.swordUp.set(0, 1, 0);
+        }
+        P.twoHand = 0;
+        break;
+      case 'cavalier':
+        // Contrapposto with one straight leg and the spear diagonally behind the shoulder.
+        P.pelvisX = -0.08; P.pelvisY = -0.045; P.pelvisZ = -0.02;
+        P.pelvisYaw = 0.12; P.pelvisRoll = -0.09; P.pelvisPitch = 0;
+        P.chestYaw = -0.08; P.chestPitch = -0.02 + breathe * 0.006; P.chestRoll = 0.08;
+        P.headYaw = -0.06; P.headPitch = -0.07; P.headRoll = 0.04;
+        P.footL.x = 0.16; P.footL.z = 0.14; P.footL.yaw = 0.16;
+        P.footR.x = -0.22; P.footR.z = -0.15; P.footR.yaw = -0.23;
+        if (this.cavalierSpear) {
+          P.pelvisYaw = -.28; P.chestYaw = -.48; P.headYaw = .43;
+          P.footL.x = .20; P.footL.z = .25; P.footL.yaw = .12;
+          P.footR.x = -.24; P.footR.z = -.25; P.footR.yaw = -.55;
+          this.poleHold(P, -.30, .29 + breathe * .006, .20, .50, .04, .40);
+        }
+        break;
+      case 'celestial': {
+        // At ease: shoulders level, weight shared between grounded feet and
+        // hands resting beside the hips, not held up in a perpetual spell.
+        P.pelvisX = -.025; P.pelvisY = -.035; P.pelvisZ = 0;
+        P.pelvisYaw = -.045; P.pelvisRoll = -.025; P.pelvisPitch = 0;
+        P.chestYaw = .045; P.chestPitch = -.015 + breathe * .008; P.chestRoll = .018;
+        P.headYaw = -.035; P.headPitch = -.035; P.headRoll = 0;
+        P.footL.x = .22; P.footL.z = .12; P.footL.yaw = .12;
+        P.footR.x = -.23; P.footR.z = -.10; P.footR.yaw = -.14;
+        P.handR.set(-.43, .075 + breathe * .006, .13);
+        P.handL.set(.43, .09 + breathe * .006, .13);
+        P.poleR.set(-.85, -.25, -.65); P.poleL.set(.85, -.25, -.65);
+        P.swordF.set(0, .12, 1); P.swordUp.set(0, 1, 0); P.twoHand = P.shaft = P.leftOnRope = 0;
+        break;
+      }
+      case 'mage':
+        // Staff upright in the right hand; the free hand reaches out in a spell-casting gesture.
+        P.pelvisX = -0.02; P.pelvisY = -0.07; P.pelvisZ = 0;
+        P.pelvisYaw = 0.08; P.pelvisRoll = -0.02; P.pelvisPitch = 0;
+        P.chestYaw = -0.08; P.chestPitch = 0.01 + breathe * 0.008; P.chestRoll = 0;
+        P.headYaw = 0.08; P.headPitch = -0.04; P.headRoll = 0;
+        P.footL.x = 0.28; P.footL.z = 0.18; P.footL.yaw = 0.12;
+        P.footR.x = -0.25; P.footR.z = -0.12; P.footR.yaw = -0.28;
+        P.handR.set(-0.48, 0.22, 0.16); P.handL.set(0.48, 0.59 + breathe * 0.004, 0.46);
+        if (this.staff) { P.swordF.set(-0.08, 0.98, -0.12); P.swordUp.set(0, 0, 1); }
+        else if (this.fists) { P.handR.set(-0.3, 0.43, 0.38); P.handL.set(0.32, 0.48, 0.36); P.swordF.set(0, .12, 1); }
+        P.twoHand = 0;
+        break;
+      case 'assassin':
+        // The reference is airborne: translate its diagonal twin-dagger lunge into a planted, sustainable idle.
+        P.pelvisX = -0.05; P.pelvisY = -0.16; P.pelvisZ = 0.03;
+        P.pelvisYaw = -0.38; P.pelvisRoll = -0.08; P.pelvisPitch = 0.12;
+        P.chestYaw = -0.42; P.chestPitch = 0.22 + breathe * 0.006; P.chestRoll = 0.12;
+        P.headYaw = 0.36; P.headPitch = -0.12; P.headRoll = -0.04;
+        P.footL.x = 0.28; P.footL.z = 0.22; P.footL.yaw = 0.2;
+        P.footR.x = -0.28; P.footR.z = -0.19; P.footR.yaw = -0.45;
+        P.handR.set(-0.35, 0.26, 0.32); P.handL.set(0.43, 0.25, 0.12);
+        if (this.swordKind !== 'pole') { P.swordF.set(0.22, -0.54, 0.81); P.swordUp.set(0, 1, 0); }
+        P.twoHand = 0;
+        break;
+    }
+    // Class silhouettes remain distinct, but breathe and transfer their weight instead of freezing in a pose.
+    const shift = Math.sin(this.t * 0.64) * 0.5 + Math.sin(this.t * 0.29 + 1.4) * 0.5;
+    P.pelvisX += shift * 0.018;
+    P.pelvisRoll += shift * 0.014;
+    P.chestRoll += sway * 0.01 - shift * 0.009;
+    P.chestYaw += sway * 0.012;
+    P.headYaw += Math.sin(this.t * 0.31 + 0.6) * 0.055;
+    P.headPitch += breathe * 0.009;
+    P.handR.y += breathe * 0.008;
+    P.handL.y += breathe * 0.007;
+    if (this.rig.heroClass !== 'samurai') {
+      // Distinct, gentle idle gestures, not repeated attack animations. Both feet stay planted.
+      const slow = Math.sin(this.t * .72), look = Math.sin(this.t * .34 + .8);
+      switch (this.rig.heroClass) {
+        case 'marksman':
+          P.headYaw += look * .11; P.chestYaw -= look * .025;
+          if (this.sidearm) { P.handR.z += slow * .015; P.swordF.x += slow * .025; }
+          break;
+        case 'cavalier':
+          P.pelvisX += slow * .014; P.chestPitch -= breathe * .009;
+          P.headYaw += look * .075; P.swordF.x += slow * .018;
+          break;
+        case 'mage':
+          P.handL.y += slow * .035; P.handL.z += Math.sin(this.t * .46) * .025;
+          P.headRoll += slow * .022; P.headYaw += look * .05;
+          break;
+        case 'assassin':
+          P.pelvisY += slow * .012; P.chestYaw += look * .035;
+          P.handL.y += slow * .025; P.handR.z += slow * .015; P.headYaw -= look * .045;
+          break;
+        case 'celestial':
+          P.handL.y += slow * .028; P.handR.y -= slow * .018;
+          P.handL.x += Math.sin(this.t * .5) * .018; P.headPitch -= slow * .018;
+          break;
+      }
+    }
+  }
+
+  /** Battle-ready silhouettes use the same IK and weapon grip rules as movement and actions. */
+  private classCombatStance(P: Pose, breathe: number, sway: number, bounce: number): void {
+    P.air = P.lift = P.flip = P.spin = P.tilt = 0;
+    P.leftOnRope = 0;
+    switch (this.rig.heroClass) {
+      case 'boxer':
+        P.pelvisY = -.13 + bounce*.008; P.pelvisYaw = .25; P.chestYaw = .32 + sway*.02;
+        P.chestPitch = .09; P.headYaw = -.28; P.headPitch = -.12;
+        P.footL.x = .24; P.footL.z = -.20; P.footL.yaw = .35;
+        P.footR.x = -.23; P.footR.z = .27; P.footR.yaw = -.12;
+        P.handR.set(-.22,.58+breathe*.008,.43); P.handL.set(.23,.56+breathe*.008,.34);
+        P.swordF.set(0,.05,1); P.swordUp.set(0,1,0); P.twoHand=0;
+        break;
+      case 'marksman':
+        P.pelvisY = -.14 + bounce * .009; P.pelvisYaw = .2;
+        P.chestYaw = .3 + sway * .018; P.headYaw = -.30; P.headPitch = -.07;
+        P.footL.x = .28; P.footL.z = -.18; P.footL.yaw = .45;
+        P.footR.x = -.24; P.footR.z = .26; P.footR.yaw = -.12;
+        if (this.sidearm) {
+          P.handR.set(-.28, .56 + breathe*.009, .58); P.handL.set(.20, .38, .30);
+          P.swordF.set(.02, .025, 1); P.swordUp.set(0,1,0); P.twoHand = 0;
+        }
+        break;
+      case 'cavalier':
+        // Retain the two-handed shaft constraint established by weaponStance.
+        P.pelvisY = -.16 + bounce*.007; P.chestPitch = .06 + breathe*.008;
+        P.headPitch = -.06; P.chestRoll += sway*.012;
+        if (this.cavalierSpear) {
+          P.pelvisYaw = -.30; P.chestYaw = -.50; P.headYaw = .46;
+          P.footL.x = .20; P.footL.z = .30; P.footL.yaw = .12;
+          P.footR.x = -.25; P.footR.z = -.30; P.footR.yaw = -.65;
+          this.poleHold(P, -.31, .31 + breathe*.006, .20, .52, .03, .40);
+        }
+        break;
+      case 'mage':
+        P.pelvisY = -.11 + bounce*.006; P.pelvisYaw = -.13; P.chestYaw = -.19;
+        P.headYaw = .17; P.headPitch = -.05; P.footL.x = .28; P.footL.z = .2; P.footR.x = -.26; P.footR.z = -.2;
+        if (this.staff) {
+          P.shaft = 0; P.twoHand = 0; P.handR.set(-.43,.30,.23);
+          P.handL.set(.4,.54+breathe*.02,.46); P.swordF.set(-.08,.97,-.18); P.swordUp.set(0,0,1);
+        } else if (this.fists) {
+          P.handR.set(-.23,.59+breathe*.01,.44); P.handL.set(.25,.58+breathe*.01,.41); P.twoHand = 0;
+        }
+        break;
+      case 'assassin':
+        P.pelvisX = -.035; P.pelvisY = -.26 + bounce*.012; P.pelvisYaw = -.28; P.pelvisPitch = .11;
+        P.chestYaw = -.36 + sway*.02; P.chestPitch = .19; P.headYaw = .33; P.headPitch = -.1;
+        P.footL.x = .34; P.footL.z = .27; P.footL.yaw = .16; P.footR.x = -.34; P.footR.z = -.26; P.footR.yaw = -.55;
+        P.handR.set(-.18,.48+breathe*.01,.47); P.handL.set(.5,.48,-.18); P.twoHand = 0; P.shaft = 0;
+        if (this.swordKind !== 'pole') { P.swordF.set(.5,-.22,.82); P.swordUp.set(0,1,0); }
+        break;
+      case 'celestial':
+        // A balanced, low guard. Both hands stay below the shoulders.
+        P.pelvisY = -.10 + bounce * .005; P.pelvisYaw = -.10; P.chestYaw = .08;
+        P.chestPitch = .025; P.headYaw = -.06; P.headPitch = -.04;
+        P.footL.x = .26; P.footL.z = .20; P.footL.yaw = .12;
+        P.footR.x = -.26; P.footR.z = -.18; P.footR.yaw = -.20;
+        P.handR.set(-.40, .23 + breathe * .008, .30); P.handL.set(.40, .29 - breathe * .008, .33);
+        P.poleR.set(-.9, -.25, -.7); P.poleL.set(.9, -.25, -.7);
+        P.swordF.set(0, .12, 1); P.swordUp.set(0, 1, 0); P.twoHand = P.shaft = P.leftOnRope = 0;
+        break;
+    }
+  }
 
   /**
    * Enemy stances. The hero's carry (blade across the waist, off-hand on the rope) is replaced by an at-ease and a
@@ -1123,24 +1374,26 @@ export class RoninAnimator {
     const g = this.gp;
     const s = this.sEq;
     const ph = this.phase;
-    const runW = sstep(0.35, 0.7, s);
+    const runW = this.isHero ? sstep(.58, .95, this.speedSm) : sstep(0.35, 0.7, s);
     const midL = ph - Math.PI * g.D; // left foot mid-stance reference
-    const cm = Math.cos(2 * (ph - Math.PI * g.D) + Math.PI * runW);
+    // Contact -> compression -> passing -> push-off. The run compresses a
+    // little earlier and has a sharper rise than the walk's even transfer.
+    const cm = -Math.sin(2 * ph + .32 * runW);
     const gun = this.gunBlend;
 
     // --- pelvis kinematics ---
-    P.pelvisY = -g.knee + g.bounce * cm;
+    P.pelvisY = -g.knee + g.bounce * cm * (1 + .22 * runW);
     P.pelvisX = g.sway * Math.cos(midL) + 0.01;
     P.pelvisZ = 0;
     P.pelvisYaw = -g.hipYaw * Math.cos(ph) + 0.03;
     P.pelvisRoll = g.roll * Math.cos(midL) - 0.012;
-    P.pelvisPitch = 0.02 + g.lean * 0.28;
+    P.pelvisPitch = 0.02 + g.lean * 0.32 + .035 * runW;
 
     // --- spine: counter-torsion, forward lean, turning lean ---
     const leanTurn = clamp(this.yawRate * 0.012 * (0.4 + s), -0.12, 0.12);
-    P.chestYaw = g.twist * Math.cos(ph) * 1.0 + 0.04;
-    P.chestPitch = g.lean + 0.012 * Math.sin(2 * ph + 1.2) * (0.3 + s);
-    P.chestRoll = 0.04 + 0.018 * Math.cos(midL) - leanTurn - clamp(this.aLX * 0.0012, -0.05, 0.05);
+    P.chestYaw = g.twist * Math.cos(ph - .14) + 0.04;
+    P.chestPitch = g.lean + .08 * runW + 0.025 * Math.sin(2 * ph + .8) * (0.3 + s);
+    P.chestRoll = 0.02 - 0.045 * Math.cos(midL - .18) - leanTurn - clamp(this.aLX * 0.0012, -0.05, 0.05);
 
     // --- head: stabilised against the chest, looks ahead ---
     P.headYaw = -P.chestYaw * 0.75;
@@ -1155,20 +1408,20 @@ export class RoninAnimator {
 
     // --- arms ---
     // free (left) arm swings opposite to the left leg, elbow progressively pumped as speed rises
-    const swingL = -g.arm * Math.cos(ph - 0.15);
-    const reach = lerp(0.57, 0.4, g.elbow);
+    const swingL = -g.arm * (1 + .28 * runW) * Math.cos(ph - 0.24);
+    const reach = lerp(0.57, 0.38, Math.max(g.elbow, .8 * runW));
     P.handL.set(
       RN.shoulderX + 0.045 - 0.03 * Math.max(0, Math.sin(swingL)) * g.elbow,
-      RN.shoulderY - reach * Math.cos(swingL) + 0.06 * g.elbow * Math.max(0, Math.sin(swingL)),
+      RN.shoulderY - reach * Math.cos(swingL) + 0.09 * runW * Math.max(0, Math.sin(swingL)),
       reach * Math.sin(swingL) + 0.02
     );
     P.poleL.set(0.5, -0.45, -1);
 
     // sword arm: carried low at the hip with the blade trailing behind the right leg; the arm's own swing is damped,
     // the hand drops a little on every footfall and the blade's inertia (spring) does the rest
-    const swingR = -g.arm * 0.34 * Math.cos(ph + Math.PI - 0.35);
+    const swingR = -g.arm * (0.48 + 0.20 * runW) * Math.cos(ph + Math.PI - 0.35);
     const drop = 0.035 * (0.4 + s * 0.5) * (0.5 + 0.5 * Math.cos(2 * (ph - Math.PI * g.D)));
-    P.handR.set(-0.4 - 0.02 * g.elbow, 0.2 - drop - 0.035 * s, 0.1 - 0.07 * s + 0.2 * Math.sin(swingR));
+    P.handR.set(-0.4 - 0.02 * g.elbow, 0.2 - drop - 0.035 * s, 0.1 - 0.07 * s + 0.38 * Math.sin(swingR));
     P.poleR.set(-0.5, -0.4, -1);
     P.swordF.set(
       -0.3 + 0.13 * (0.4 + s) * Math.sin(ph + 0.6),
@@ -1185,6 +1438,27 @@ export class RoninAnimator {
       // drawn weapon held out in front, point angled to the ground, free hand swinging naturally
       P.handR.set(-0.38, 0.14 - drop, 0.22 + 0.1 * Math.sin(swingR));
       P.swordF.set(-0.08 + 0.1 * Math.sin(ph + 0.6) * (0.4 + s), -0.6 + 0.05 * Math.cos(2 * (ph - Math.PI * g.D) + 0.5), 0.8);
+    }
+
+    if (this.isHero && this.rig.heroClass === 'celestial' && this.light) {
+      // Unarmed/light gait: relaxed arms counter-swing against the opposite
+      // leg, with a little more elbow bend at a run. No sword carry or
+      // one-sided locked wrist. Targets remain outside the breastplate.
+      const run = sstep(.55, .95, this.speedSm);
+      // An upright, measured stride with quieter torso rotation than a
+      // swordsman; feet still use the contact/flight solver and ground lock.
+      P.pelvisYaw *= .8; P.pelvisRoll *= .8;
+      P.chestYaw *= .75; P.chestRoll *= .8; P.chestPitch *= .86;
+      P.headYaw = -P.chestYaw * .7; P.headPitch = -P.chestPitch * .65;
+      P.footL.x += .015; P.footR.x -= .015;
+      const swing = Math.cos(ph - .12);
+      const amplitude = .16 + .10 * run;
+      const height = .08 + .10 * run;
+      P.handL.set(.43, height + .045 * run * Math.max(0, -swing), .10 - amplitude * swing);
+      P.handR.set(-.43, height + .045 * run * Math.max(0, swing), .10 + amplitude * swing);
+      P.poleL.set(.85, -.30, -.7); P.poleR.set(-.85, -.30, -.7);
+      P.swordF.set(0, .12, 1); P.swordUp.set(0, 1, 0);
+      P.carry = 1; P.twoHand = P.shaft = P.leftOnRope = 0;
     }
 
     if (this.swordKind === 'pole') {
@@ -1230,13 +1504,14 @@ export class RoninAnimator {
     if (p < 0) p += 1;
     const D = g.D;
     const S = g.S;
+    const run = this.isHero ? sstep(.58, .95, this.speedSm) : sstep(.35, .7, this.sEq);
     const zc = -0.03 - 0.03 * sstep(0.3, 1.0, this.sEq);
     out.x = side * (0.15 - 0.032 * sstep(0.5, 1.2, this.sEq));
     out.yaw = side * 0.1;
     if (p < D) {
       const u = p / D;
       out.z = zc + S * (1 - 2 * u);
-      out.pitch = -0.3 * (1 - sstep(0, 0.28, u)) + 0.55 * sstep(0.62, 1.0, u);
+      out.pitch = lerp(-.30, -.12, run) * (1 - sstep(0, 0.28, u)) + lerp(.48, .68, run) * sstep(0.58, 1.0, u);
       out.lift = Math.max(0, out.pitch) * 0.11;
     } else {
       const u = (p - D) / (1 - D);
@@ -1248,8 +1523,10 @@ export class RoninAnimator {
       const h01 = -2 * u3 + 3 * u2;
       const h11 = u3 - u2;
       out.z = zc + h00 * -S + h10 * m + h01 * S + h11 * m;
-      out.lift = g.lift * Math.sin(Math.PI * Math.pow(u, 0.85)) + Math.max(0, 0.55 * (1 - sstep(0, 0.25, u))) * 0.11;
-      out.pitch = lerp(0.58, -0.32, sstep(0.0, 0.85, u));
+      // Stronger recovery folds the knee during a run; the foot comes back
+      // under the hip before reaching to the next contact.
+      out.lift = (g.lift + .09 * run) * Math.sin(Math.PI * Math.pow(u, .82)) + Math.max(0, 0.55 * (1 - sstep(0, 0.25, u))) * 0.11;
+      out.pitch = lerp(lerp(.48, .72, run), lerp(-.3, -.12, run), sstep(0.0, 0.85, u));
     }
   }
 
@@ -1259,20 +1536,25 @@ export class RoninAnimator {
   private applyCrouch(P: Pose, inp: RoninInput): void {
     const c = inp.crouchBlend;
     if (c < 0.001) return;
-    P.pelvisY -= 0.25 * c;
-    P.chestPitch += 0.3 * c;
-    P.headPitch -= 0.22 * c;
-    P.pelvisPitch += 0.1 * c;
-    P.footL.x += 0.04 * c * Math.sign(P.footL.x || 1);
-    P.footR.x += 0.04 * c * Math.sign(P.footR.x || -1);
-    P.footL.z += 0.06 * c;
-    P.footR.z -= 0.04 * c;
-    // the knees come up in front of the hips: the weapon is carried a little higher and flatter so it clears them
-    P.handR.z += 0.14 * c;
-    P.handR.y += 0.05 * c;
+    // Lower the hips over two planted, staggered feet. The IK pose owns body height for these rigs.
+    P.pelvisY -= 0.24 * c;
+    P.pelvisZ -= 0.06 * c;
+    P.chestPitch += 0.22 * c;
+    P.headPitch -= 0.16 * c;
+    P.pelvisPitch += 0.07 * c;
+    P.footL.x = lerp(P.footL.x, 0.25, 0.55 * c);
+    P.footR.x = lerp(P.footR.x, -0.25, 0.55 * c);
+    P.footL.z += 0.07 * c;
+    P.footR.z -= 0.06 * c;
+    const creep = Math.sin(this.phase) * this.gaitW * c;
+    P.chestRoll += creep * 0.025;
+    P.headRoll -= creep * 0.015;
+    P.handR.z += 0.1 * c;
+    P.handR.y += 0.08 * c;
     P.handL.z += 0.08 * c;
+    P.leftOnRope *= 1 - c;
     if (this.swordKind === 'sword') {
-      P.swordF.y += 0.3 * c;
+      P.swordF.y += 0.26 * c;
       P.swordF.z += 0.1 * c;
     }
   }
@@ -1388,6 +1670,23 @@ export class RoninAnimator {
     /** the shaft's angle in the chest frame that points it at a foe straight ahead of the character */
     const ahead = (extra = 0): number => -A.chestYaw + 0.14 + extra;
     switch (type) {
+      case 'spear_jab':
+      case 'spear_heavy':
+      case 'spear_flurry': {
+        const heavy = type === 'spear_heavy';
+        const slots = type === 'spear_flurry' ? [.32, .51, .70] : [.46];
+        let jab = 0;
+        for (const hit of slots) jab = Math.max(jab, Math.sin(Math.PI * seg(u, hit - .14, hit + .12)) * (u >= hit - .14 && u <= hit + .12 ? 1 : 0));
+        const wind = ease(seg(u, 0, .18));
+        A.pelvisYaw = -.32 + .07 * jab; A.chestYaw = -.52 + .08 * jab;
+        A.headYaw = -A.chestYaw * .88; A.headPitch = -.05;
+        A.pelvisY = -.14 - .10 * jab; A.pelvisZ = -.04 * wind + .16 * jab;
+        A.chestPitch = .04 + (heavy ? .20 : .13) * jab;
+        A.footL.x = .20; A.footL.z = .28 + .20 * jab; A.footL.yaw = .12;
+        A.footR.x = -.24; A.footR.z = -.30; A.footR.yaw = -.65;
+        this.poleHold(A, -.31 + .12 * jab, .30 + .04 * jab, .12 + .28 * jab, ahead(), .03, .40);
+        break;
+      }
       case 'thrust': {
         // the rear hand draws back to the flank, then drives the shaft through the lead hand as the body lunges
         const wind = ease(seg(u, 0, 0.3));
@@ -1676,6 +1975,33 @@ export class RoninAnimator {
       this.poleAction(A, type, u, inp);
     } else if (isUlt) {
       this.ultAction(A, type.slice(4) as UltId, u);
+    } else if (type.startsWith('boxer_')) {
+      // Boxing: maintain the opposite hand at the cheek while driving each glove
+      // from the shoulder. Contact peaks match CombatChoreography's impact beats.
+      const pulse = (peak: number): number => ease(seg(u, peak - .12, peak)) * (1 - ease(seg(u, peak, peak + .11)));
+      let left = 0, right = 0;
+      if (type === 'boxer_jab') left = pulse(.43);
+      else if (type === 'boxer_cross') right = pulse(.48);
+      else if (type === 'boxer_hook') right = pulse(.5);
+      else if (type === 'boxer_body') left = pulse(.46);
+      else if (type === 'boxer_combo') { left = pulse(.36); right = pulse(.61); }
+      else if (type === 'boxer_flurry') { left = Math.max(pulse(.29), pulse(.57)); right = Math.max(pulse(.43), pulse(.71)); }
+      const hook = type === 'boxer_hook' ? right : 0;
+      const body = type === 'boxer_body' ? left : 0;
+      const step = type === 'boxer_step' ? Math.sin(Math.PI * u) : 0;
+      A.pelvisY = -.12 - .08 * body - .06 * step;
+      A.pelvisX = .12 * Math.sin(Math.PI * 2 * u) * step;
+      A.pelvisYaw = -.12 + .25 * right - .12 * left;
+      A.chestYaw = -.12 + .48 * right - .26 * left;
+      A.chestPitch = .06 + .12 * right + .16 * body;
+      A.headYaw = -A.chestYaw * .65; A.headPitch = -.04;
+      A.handL.set(.22 - .08 * left, .61 - .23 * body, .39 + .46 * left);
+      A.handR.set(-.22 + .14 * right - .13 * hook, .62 - .06 * hook, .39 + .44 * right);
+      A.poleL.set(.9, -.2, -.7); A.poleR.set(-.9, -.2, -.7);
+      A.swordF.set(0, .1, 1); A.swordUp.set(0, 1, 0);
+      A.twoHand = 0; A.carry = 1; A.leftOnRope = 0;
+      A.footL.x = .23; A.footL.z = .22 + .08 * left; A.footL.yaw = .1;
+      A.footR.x = -.24; A.footR.z = -.24 + .1 * right; A.footR.yaw = -.35 + .35 * right;
     } else if (type === 'slash' || type === 'heavy_slash') {
       const heavy = type === 'heavy_slash';
       let swing: number;
@@ -1750,6 +2076,25 @@ export class RoninAnimator {
       A.footR.x = -0.2;
       A.footR.z = 0.2;
       A.footL.z = -0.2;
+    } else if (type === 'light_palm' || type === 'light_palm_left' || type === 'light_volley' || type === 'light_nova') {
+      // The Celestial fights with open palms, not a staff: draw back, then
+      // project light, alternating hands for the volley and raising both for nova.
+      const nova = type === 'light_nova', volley = type === 'light_volley';
+      const charge = ease(seg(u, .06, .3));
+      const thrust = ease(seg(u, .29, .46));
+      const cycle = volley ? Math.sin((u - .3) * Math.PI * 8) * Math.sin(Math.PI * seg(u, .25, .82)) : 0;
+      const left = type === 'light_palm_left';
+      const r = nova ? thrust : left ? 0 : thrust + .25 * cycle;
+      const l = nova ? thrust : left ? thrust : volley ? thrust - .25 * cycle : 0;
+      A.pelvisY = -.12 - .08 * charge; A.pelvisYaw = -.2 * charge + .28 * thrust;
+      A.chestYaw = -.32 * charge + .5 * thrust; A.chestPitch = .06 * charge - .12 * thrust;
+      A.headYaw = -A.chestYaw * .65; A.headPitch = -.08;
+      A.handR.set(-.38, .32 + .19 * r + (nova ? .18 * charge : 0), .12 + .58 * r);
+      A.handL.set(.38, .38 + .15 * l + (nova ? .22 * charge : 0), .20 + .52 * l);
+      A.poleR.set(-.9, -.15, -.6); A.poleL.set(.9, -.15, -.6);
+      A.swordF.set(0, .1, 1); A.swordUp.set(0, 1, 0);
+      A.twoHand = 0; A.carry = 1; A.leftOnRope = 0;
+      A.footL.x = .3; A.footL.z = .26; A.footR.x = -.28; A.footR.z = -.25;
     } else if (type === 'cast') {
       const lift = Math.sin(u * Math.PI);
       A.pelvisY = 0.1 * lift - 0.02;
@@ -1824,6 +2169,26 @@ export class RoninAnimator {
       A.footL.z = 0.05;
       A.footR.z = -0.05;
       A.air = lev;
+    } else if (type === 'arrival_inspect') {
+      // Wake in an unfamiliar body: lift the free hand, study the weapon, then look up.
+      const inspect = ease(seg(u, 0.05, 0.28)) * (1 - ease(seg(u, 0.68, 0.95)));
+      const weapon = ease(seg(u, 0.35, 0.58)) * (1 - ease(seg(u, 0.72, 0.96)));
+      A.handL.set(0.3, 0.35 + 0.48 * inspect, 0.2 + 0.25 * inspect);
+      A.handR.set(-0.32, 0.3 + 0.4 * weapon, 0.18 + 0.2 * weapon);
+      A.headPitch = 0.3 * inspect - 0.16 * ease(seg(u, 0.7, 0.95));
+      A.headYaw = 0.25 * inspect - 0.48 * weapon;
+      A.chestYaw = -0.16 * weapon;
+      A.swordF.set(-0.15, 0.35 + 0.5 * weapon, 0.9 - 0.5 * weapon);
+      A.swordUp.set(0, 1, 0);
+      A.carry = 1; A.twoHand = 0; A.leftOnRope = 0;
+    } else if (type === 'bond') {
+      // A slow, non-threatening hand offered to the new companion.
+      const reach = ease(seg(u, 0.08, 0.35)) * (1 - ease(seg(u, 0.76, 1)));
+      A.pelvisY = -0.17 * reach;
+      A.chestPitch = 0.22 * reach;
+      A.headPitch = 0.16 * reach;
+      A.handL.set(0.28, 0.4 + 0.08 * reach, 0.18 + 0.5 * reach);
+      A.leftOnRope = 0;
     } else if (type === 'interact') {
       const kneel = u < 0.6 ? Math.sin((u / 0.6) * (Math.PI / 2)) : Math.cos(((u - 0.6) / 0.4) * (Math.PI / 2));
       A.pelvisY = -0.34 * kneel;
@@ -1891,6 +2256,15 @@ export class RoninAnimator {
       A.swordUp.set(0, 0, 1);
       A.carry = 1;
       A.leftOnRope = 0;
+    } else if (type === 'search') {
+      // Confused foe: keep a defensive stance while scanning left, right, then back.
+      const look = Math.sin(u * Math.PI * 3) * Math.sin(u * Math.PI);
+      A.headYaw = look * .8;
+      A.headPitch = -.10 + .07 * Math.sin(u * Math.PI * 2);
+      A.chestYaw = look * .22;
+      A.handR.set(-.34, .38, .22); A.handL.set(.37, .42, .2);
+      A.poleR.set(-.8, -.1, -.5); A.poleL.set(.8, -.1, -.5);
+      A.twoHand = 0;
     } else if (type === 'slash_h') {
       // horizontal sweep: blade cocked out to the right at shoulder height, whipped across the front
       const wind = ease(seg(u, 0, 0.26));
@@ -2198,6 +2572,12 @@ export class RoninAnimator {
       A.footL.z = lerp(A.footL.z, -0.22, w);
       A.footR.z = lerp(A.footR.z, 0.32, w);
     }
+    if (this.pairedDaggers && !isUlt && ['slash','slash_h','slash_up','heavy_slash','thrust','jump_slash','spin_slash'].includes(type)) {
+      // The off hand counter-cuts rather than gripping a single hilt.
+      const cut = ease(seg(u,.18,.5)), recover = ease(seg(u,.55,.92));
+      A.handL.set(lerp(.47,.12,cut) + .20*recover, lerp(.32,.55,cut) - .12*recover, lerp(-.06,.56,cut) - .24*recover);
+      A.poleL.set(.85,-.15,-.65); A.twoHand = 0;
+    }
     if (this.swordKind === 'pole' && !isUlt) this.poleFinish(A, type);
     blendPose(P, P, A, aw);
     P.fkR = A.fkR;
@@ -2242,7 +2622,7 @@ export class RoninAnimator {
     let py = P.pelvisY;
     const airborne = Math.max(P.air, 0);
     if (airborne < 0.5) py = smin(py, maxY, 0.035);
-    py = clamp(py, inp.mounted ? -1.0 : -0.34, 0.5);
+    py = clamp(py, inp.mounted ? -1.0 : -0.34 - 0.16 * inp.crouchBlend, 0.5);
     if (this.pelvisYSm === 0 && this.t < 0.1) this.pelvisYSm = py;
     // light smoothing removes residual kinks where the reach limit takes over
     this.pelvisYSm = damp(this.pelvisYSm, py, 60, dt);
@@ -2349,7 +2729,7 @@ export class RoninAnimator {
     _gP.multiplyMatrices(_gB, pel.matrix);
     _gC.multiplyMatrices(_gB, chest.matrix);
     _gCi.copy(_gC).invert();
-    guard.begin(rig.root, (this.blade?.tip ?? 1) + 0.9);
+    guard.begin(rig.root, (this.blade?.tip ?? 1) + 0.9, !rig.previewRig);
     // torso: two side-by-side capsules (the chest is wider than it is deep)
     for (const sx of [-1, 1]) {
       guard.addCapsule(_g1.set(sx * 0.085, 0.06, 0).applyMatrix4(_gC), _g2.set(sx * 0.085, 0.47, 0).applyMatrix4(_gC), 0.19);
@@ -2446,6 +2826,7 @@ export class RoninAnimator {
       qUR.setFromEuler(_e);
       qLR.setFromAxisAngle(X_AXIS, P.fkR.fore);
     }
+    if (this.isHero) clearArm(sR, RN.armL1, RN.armL2R, P.poleR, qUR, qLR);
     rig.rightArm.quaternion.copy(qUR);
     rig.rightForearm.quaternion.copy(qLR);
 
@@ -2533,6 +2914,11 @@ export class RoninAnimator {
     // apply: socket orientation relative to forearm so hand+blade follow the spring
     _q1.copy(qChest).multiply(qForeChest).invert();
     rig.weaponSocket.quaternion.copy(_q1).multiply(this.sword.q);
+    if (this.isHero && rig.heroClass === 'boxer' && this.fists) {
+      // Boxing gloves are worn over the hand, not gripped like a sword:
+      // +Z points down the forearm's -Y axis and stays there during strikes.
+      rig.weaponSocket.quaternion.setFromAxisAngle(X_AXIS, Math.PI / 2);
+    }
 
     // ---- left arm ----
     const handL = _hl.copy(P.handL);
@@ -2567,13 +2953,41 @@ export class RoninAnimator {
       _qU.setFromEuler(_e);
       _qL.setFromAxisAngle(X_AXIS, P.fkL.fore);
     }
+    if (this.isHero) clearArm(sL, RN.armL1, RN.armL2L, P.poleL, _qU, _qL, grip > .5);
     rig.leftArm.quaternion.copy(_qU);
     rig.leftForearm.quaternion.copy(_qL);
     // left fist: relaxed bent wrist, or rotated onto the hilt axis for the two-handed grip
     const qForeL = _q3.copy(_qU).multiply(_qL); // chest frame
     _q1.copy(qChest).multiply(qForeL).invert().multiply(this.sword.q); // grip orientation in forearm frame
     this.model.leftHand.quaternion.copy(WRIST_FORWARD).slerp(_q1, sstep(0.05, 0.9, grip));
-    void inp;
+    if (this.isHero && rig.heroClass === 'boxer' && this.fists) {
+      this.model.leftHand.quaternion.setFromAxisAngle(X_AXIS, Math.PI / 2);
+    }
+    if (this.isHero && rig.heroClass === 'celestial' && this.light) {
+      const casting = inp.action.startsWith('light_') || inp.action.startsWith('ult_') || inp.action === 'cast';
+      const desiredWrist = casting && inp.actionU >= 0
+        ? sstep(0, .16, inp.actionU) * (1 - sstep(.86, 1, inp.actionU)) : 0;
+      this.celestialWristBlend = damp(this.celestialWristBlend, desiredWrist, 14, dt);
+      const wristBlend = this.celestialWristBlend;
+      // The fingers extend along local -Z. In neutral follow the forearm;
+      // during a cast rotate the palms toward the target, then ease back.
+      // The right palm lives under the independently springing spell socket.
+      _q1.copy(rig.weaponSocket.quaternion).invert().multiply(CELESTIAL_RELAXED_WRIST);
+      this.model.leftHand.quaternion.copy(CELESTIAL_RELAXED_WRIST);
+      if (wristBlend > .001) {
+        basisQuat(_v3.set(0, -1, 0), _v4.set(0, 0, 1), _q4);
+        _q2.copy(qForeL).invert().multiply(_q4);
+        this.model.leftHand.quaternion.slerp(_q2, wristBlend);
+        _q2.copy(qForeChest).multiply(rig.weaponSocket.quaternion).invert().multiply(_q4);
+        _q1.slerp(_q2, wristBlend);
+      }
+      this.model.setCastingHandRotation?.(_q1);
+    }
+    if (this.isHero && (rig.heroClass === 'mage' || rig.heroClass === 'celestial') && this.staff && this.gaitW < 0.12 && (this.combatBlend < 0.3 || rig.heroClass === 'mage') && !inp.mounted && inp.crouchBlend < 0.2 && inp.action === 'none') {
+      // Palm faces outward, fingers up. Compute in chest space so it stays attached while the arm breathes.
+      basisQuat(_v3.set(0.12, -0.96, 0.26), _v4.set(0, 0, 1), _q4);
+      this.model.leftHand.quaternion.copy(qForeL).invert().multiply(_q4);
+    }
   }
 
   // =========================================================================================
@@ -2635,6 +3049,7 @@ export class RoninAnimator {
 }
 
 const WRIST_FORWARD = new THREE.Quaternion().setFromAxisAngle(X_AXIS, 0.55);
+const CELESTIAL_RELAXED_WRIST = new THREE.Quaternion().setFromAxisAngle(X_AXIS, -Math.PI / 2 + .12);
 const _vNegCache = new Map<number, THREE.Vector3>();
 function _vNeg(m: number): THREE.Vector3 {
   let v = _vNegCache.get(-m);

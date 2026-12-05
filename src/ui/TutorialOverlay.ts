@@ -46,7 +46,8 @@ const STEPS: Step[] = [
       ROW(`${K('E')}`, 'talk, open, pick up') +
       ROW(`${K('I')} · ${K('U')} · ${K('B')} · ${K('P')} · ${K('G')}`, 'pack and weapons · runes · beasts · realms · wardrobe') +
       ROW(`${K('R')} · ${K('M')} · ${K('H')}`, 'swap weapon · ride your beast · pet it') +
-      `<p>Townsfolk give quests, trade and hints. The buttons along the bottom of the screen do the same as the keys.</p>`,
+      `<p>Townsfolk give quests, trade and hints. The buttons along the bottom of the screen do the same as the keys.</p>` +
+      `<p class="tut-touch">On mobile, tap the action that appears nearby. Swipe the bottom bar for more menus; tap More for ride, swap and pet.</p>`,
   },
   {
     icon: 'eye',
@@ -54,7 +55,8 @@ const STEPS: Step[] = [
     body:
       `<p>Foes see what is in front of them. Night, fog and rain shorten their sight.</p>` +
       ROW(`${K('C')} then ${K('F')}`, 'sneak up behind a foe that has not noticed you and strike first') +
-      `<p>An <b>Ambush</b> opens the duel with free damage, leaves the foe <b>Exposed</b> and fills a third of your Overdrive.</p>`,
+      `<p>An <b>Ambush</b> opens the duel with free damage, leaves the foe <b>Exposed</b> and fills a third of your Overdrive.</p>` +
+      `<p class="tut-touch">Tap Sneak, approach unnoticed, then tap Ambush when it appears.</p>`,
   },
   {
     icon: 'sword',
@@ -63,7 +65,8 @@ const STEPS: Step[] = [
       `<p>A duel is fought in turns. On your turn pick a card (or press its number):</p>` +
       ROW(`${K('1')} Attack · ${K('2')} Skill · ${K('3')} Companion`, 'strike, a cooldown move, or a command for your beast') +
       ROW(`${K('4')} Item · ${K('5')} Capture · ${K('6')} Escape`, 'heal, throw an Aether-Orb at a wild beast, or run') +
-      `<p>Every blow wears down the foe's guard. <b>Break it</b> and the foe is stunned and takes 1.5× damage.</p>`,
+      `<p>Every blow wears down the foe's guard. <b>Break it</b> and the foe is stunned and takes 1.5× damage.</p>` +
+      `<p class="tut-touch">Tap a battle card to act. Use Back to return to the main actions.</p>`,
   },
   {
     icon: 'shield',
@@ -80,7 +83,7 @@ const STEPS: Step[] = [
       `<p>Weaken a wild beast, then throw an <b>Aether-Orb</b> (Capture). A tamed beast fights beside you and can be ridden.</p>` +
       ROW(`${K('H')}`, 'pet the beast that is out: its Bond grows') +
       `<p>At <b>Level 6</b>, with Bond 50 and 2 Aether Shards, a beast <b>evolves</b> into a stronger form, and again at Level 12.</p>` +
-      `<p class="tut-foot">Sound and Music have their own buttons in the dock. ${K('Esc')} closes any menu. Good luck.</p>`,
+      `<p class="tut-foot">Sound and music are in Pause. Tap the minimap to see the whole island. ${K('Esc')} closes any menu. Good luck.</p>`,
   },
 ];
 

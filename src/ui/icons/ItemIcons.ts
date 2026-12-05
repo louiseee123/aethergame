@@ -239,7 +239,7 @@ export function itemIcon(id: string): IconSpec {
   const key = `item:${id}`;
   let hit = cache.get(key);
   if (hit) return hit;
-  const glyph = ITEM_GLYPHS[id];
+  const glyph = ITEM_GLYPHS[id === 'astral_core' ? 'aether_shard' : id];
   const url = bake((ctx) => (glyph ? glyph(ctx, { c1: 0xffffff, c2: 0xffffff }) : fallbackGlyph(ctx, 'item', { c1: 0x9bb0c8, c2: 0xffffff })));
   hit = { url };
   cache.set(key, hit);

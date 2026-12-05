@@ -394,10 +394,31 @@ export const bush = (seed: number, c: { a: number; b: number; dots?: number }): 
   });
 
 export const grassTuft = (seed: number, c: { a: number; b: number }, tall = 0.8): Tpl =>
-  make(seed, 0.6, 0, (s, _g, rnd) => {
+  make(seed, tall * 1.2, 0, (s, _g, rnd) => {
+    // Folded, tapered blades bend away from the center rather than reading as tiny cones.
     for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * P * 2 + rnd();
-      s.cone(0.055, tall * (0.6 + rnd() * 0.6), 4, i % 2 ? c.a : c.b, Math.cos(a) * 0.1, tall * 0.3, Math.sin(a) * 0.1, { rz: Math.cos(a) * 0.3, rx: -Math.sin(a) * 0.3 });
+      const a = (i / 7) * P * 2 + rnd() * 0.35;
+      const h = tall * (0.62 + rnd() * 0.5), lean = h * (0.18 + rnd() * 0.18);
+      const width = h * 0.085, dx = Math.cos(a), dz = Math.sin(a);
+      const x = dx * 0.055, z = dz * 0.055;
+      const left = [x - dz * width, 0, z + dx * width];
+      const right = [x + dz * width, 0, z - dx * width];
+      const midL = [x + dx * lean * 0.42 - dz * width * 0.55, h * 0.58, z + dz * lean * 0.42 + dx * width * 0.55];
+      const midR = [x + dx * lean * 0.42 + dz * width * 0.55, h * 0.58, z + dz * lean * 0.42 - dx * width * 0.55];
+      const tip = [x + dx * lean, h, z + dz * lean];
+      const triangles = [left, right, midL, right, midR, midL, midL, midR, tip];
+      const positions: number[] = [];
+      for (let j = 0; j < triangles.length; j += 3) {
+        positions.push(...triangles[j], ...triangles[j + 1], ...triangles[j + 2]);
+        positions.push(...triangles[j + 2], ...triangles[j + 1], ...triangles[j]);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.computeVertexNormals();
+      _ca.setHex(i % 2 ? c.a : c.b).multiplyScalar(0.67);
+      _cb.setHex(i % 2 ? c.a : c.b).multiplyScalar(1.15);
+      s.geoPaint(geo, 0, 0, 0, {}, (_x, y, _z, _nx, _ny, _nz, out) => out.copy(_ca).lerp(_cb, Math.min(1, Math.max(0, y / h))));
+      geo.dispose();
     }
   });
 
@@ -408,7 +429,22 @@ export const flowers = (seed: number, cols: number[]): Tpl =>
       const z = (rnd() - 0.5) * 0.9;
       const h = 0.3 + rnd() * 0.25;
       s.cyl(0.012, 0.014, h, 4, 0x4d8a3f, x, h / 2, z);
-      g.sph(0.07, cols[i % cols.length], x, h + 0.03, z, {}, 5, 4);
+      // Five faceted petals catch the light as a flower, not a glowing ball.
+      const positions: number[] = [];
+      for (let p = 0; p < 5; p++) {
+        const a = p * P * 2 / 5 + i * 0.25, dx = Math.cos(a), dz = Math.sin(a);
+        const center = [0, 0, 0], left = [dx * .075 - dz * .038, .013, dz * .075 + dx * .038];
+        const tip = [dx * .13, .025, dz * .13], right = [dx * .075 + dz * .038, .013, dz * .075 - dx * .038];
+        for (const [a0, b0, c0] of [[center, left, tip], [center, tip, right]]) {
+          positions.push(...a0, ...b0, ...c0, ...c0, ...b0, ...a0);
+        }
+      }
+      const petals = new THREE.BufferGeometry();
+      petals.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      petals.computeVertexNormals();
+      g.geo(petals, cols[i % cols.length], x, h + 0.025, z);
+      petals.dispose();
+      s.sph(0.035, 0xe9bd56, x, h + 0.04, z, { sy: 0.55 }, 6, 4);
     }
   });
 

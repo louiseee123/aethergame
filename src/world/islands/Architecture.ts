@@ -68,6 +68,12 @@ export function frontDoor(c: Ctx, z: number, o: { dw?: number; dh?: number; arch
   c.push(o.x ?? 0, 0, z, 0);
   b.box(dw + 0.34, dh + 0.2, 0.18, o.frame ?? k.trim, 0, dh / 2 + 0.1, 0);
   b.box(dw, dh, 0.14, col, 0, dh / 2, 0.06);
+  // Inset panels and projecting lintel catch light instead of a flat painted door.
+  for (const side of [-1, 1]) for (const yy of [0.58, 1.55]) {
+    b.box(dw * 0.34, 0.62, 0.045, k.wall2, side * dw * 0.24, yy, 0.15);
+    b.box(dw * 0.27, 0.53, 0.05, col, side * dw * 0.24, yy, 0.18);
+  }
+  b.box(dw + 0.55, 0.16, 0.32, k.trim, 0, dh + 0.22, 0.08);
   if (o.arch) b.cyl(dw / 2, dw / 2, 0.14, 12, col, 0, dh, 0.06, { rx: P / 2 });
   if (o.double) b.box(0.05, dh, 0.06, k.trim, 0, dh / 2, 0.15);
   b.box(0.1, 0.1, 0.1, k.accent2, dw * 0.33, dh * 0.5, 0.16);
@@ -80,10 +86,11 @@ export function windowAt(c: Ctx, x: number, y: number, z: number, ry: number, ww
   const b = c.b;
   c.push(x, y, z, ry);
   b.box(ww + 0.22, wh + 0.22, 0.12, k.trim, 0, 0, 0);
-  c.win.box(ww, wh, 0.1, k.glow, 0, 0, 0.04);
+  b.box(ww + 0.3, wh + 0.3, 0.22, k.base, 0, 0, -0.02);
+  c.win.box(ww, wh, 0.1, k.glow, 0, 0, 0.1);
   if (o.arch) c.win.cyl(ww / 2, ww / 2, 0.1, 10, k.glow, 0, wh / 2, 0.04, { rx: P / 2 });
-  b.box(0.06, wh, 0.05, k.trim, 0, 0, 0.1);
-  b.box(ww, 0.06, 0.05, k.trim, 0, 0, 0.1);
+  b.box(0.06, wh, 0.05, k.trim, 0, 0, 0.18);
+  b.box(ww, 0.06, 0.05, k.trim, 0, 0, 0.18);
   b.box(ww + 0.4, 0.1, 0.3, k.trim, 0, -wh / 2 - 0.16, 0.12);
   if (o.shut) for (const s of [-1, 1]) b.box(ww * 0.46, wh + 0.05, 0.06, k.accent, s * (ww / 2 + ww * 0.27), 0, 0.06);
   if (o.flower) {

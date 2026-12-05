@@ -82,9 +82,9 @@ export class FighterHero extends ChunkySkin {
   readonly breathBase = { x: T_SX, y: 1, z: T_SZ };
   readonly eyeGlow = new THREE.Group();
   readonly scabbardGroup = new THREE.Group();
-  private readonly p: Pal;
+  protected readonly p: Pal;
   private readonly headRef: THREE.Group;
-  private readonly hairSpikes: THREE.Mesh[] = [];
+  protected readonly hairSpikes: THREE.Mesh[] = [];
   private eyeParts: { iris: THREE.MeshBasicMaterial; halos: THREE.SpriteMaterial[]; streaks: THREE.Sprite[]; halo: THREE.Sprite[]; slits: THREE.MeshBasicMaterial } | null = null;
 
   /** the Samurai's shadow theme (aether glow colour); null = the original brown martial artist */
@@ -270,7 +270,8 @@ export class FighterHero extends ChunkySkin {
     }
     this.dressing.push(mesh(chest, G.box(), p.vestLight, [0, 0.5, -(rv(0.5) * T_SZ) - 0.004], [0.46, 0.13, 0.02]));
     // the black band at the vest's hem
-    mesh(chest, lathe([[0.262, -0.05], [0.268, -0.05], [0.268, 0.058], [0.262, 0.058]], 12), p.black, [0, 0, 0], [T_SX, 1, T_SZ]);
+    const hem = mesh(chest, lathe([[0.262, -0.05], [0.268, -0.05], [0.268, 0.058], [0.262, 0.058]], 12), p.black, [0, 0, 0], [T_SX, 1, T_SZ]);
+    hem.name = 'fighter-vest-hem';
   }
 
   // ------------------------------------------------------------------------------------------------------------------
@@ -302,6 +303,7 @@ export class FighterHero extends ChunkySkin {
     cap.position.set(0, 0.052, -0.026);
     cap.rotation.x = -0.52;
     cap.castShadow = true;
+    cap.name = 'fighter-hair-cap';
     head.add(cap);
     const spikes: THREE.BufferGeometry[] = [];
     const lights: THREE.BufferGeometry[] = [];

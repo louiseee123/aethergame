@@ -33,6 +33,7 @@ export interface UltPoseTarget {
   tilt: number;
   carry: number;
   twoHand: number;
+  shaft: number;
   leftOnRope: number;
   footL: Foot;
   footR: Foot;
@@ -228,6 +229,30 @@ export function ultPose(id: UltId, u: number, A: UltPoseTarget, t: number, X: Ul
     }
 
     // ---------------------------------------------------------------------------------------------------------------
+    case 'radiance': {
+      // Grounded two-handed gathering at the hip, then both palms drive a
+      // sustained beam forward. The torso and front foot brace against recoil.
+      const gather = ease(seg(u, .14, .30));
+      const fire = ease(seg(u, .53, .59));
+      const recover = ease(seg(u, .87, .99));
+      const hold = 1 - recover;
+      const tremor = Math.sin(t * 23) * .012 * gather * (1 - fire);
+      A.lift = 0; A.air = 0; A.twoHand = 0; A.carry = 1;
+      A.pelvisY = -.10 - .13 * gather * hold;
+      A.pelvisYaw = -.26 * gather * hold + .16 * fire * hold;
+      A.chestYaw = -.34 * gather * hold + .30 * fire * hold;
+      A.chestPitch = .08 * gather - .16 * fire * hold;
+      A.headYaw = -A.chestYaw * .7; A.headPitch = -.10;
+      A.handR.set(lerp(-.39, -.29, gather) + .10 * fire, lerp(.36, .27, gather) + .30 * fire + tremor, lerp(.26, .33, gather) + .36 * fire);
+      A.handL.set(lerp(.42, -.08, gather) + .20 * fire, lerp(.43, .31, gather) + .26 * fire - tremor, lerp(.30, .36, gather) + .35 * fire);
+      A.swordF.set(0, .06, 1); A.swordUp.set(0, 1, 0);
+      A.poleR.set(-.9, -.15, -.6); A.poleL.set(.85, -.15, -.6);
+      feet(A, [.31, .30, .18], [-.29, -.32, -.45]);
+      X.hideWeapon = u < .94;
+      break;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
     case 'blast': {
       const raise = ease(seg(u, 0.26, 0.46));
       const rel = ease(seg(u, 0.74, 0.92));
@@ -361,6 +386,71 @@ export function ultPose(id: UltId, u: number, A: UltPoseTarget, t: number, X: Ul
       feet(A, [0.2 + 0.08 * lunge, lerp(-0.06, -0.5, lunge), 0.5], [-0.2, lerp(0.08, 0.62, lunge), -0.1]);
       A.footL.lift += 0.2 * hop;
       A.footR.lift += 0.28 * hop;
+      break;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    case 'boxer_roll': {
+      // A low, figure-eight head weave, then an unmistakable draw and aim.
+      const rolling = ease(seg(u, .14, .19)) * (1 - ease(seg(u, .49, .55)));
+      const wave = Math.sin(seg(u, .16, .50) * Math.PI * 8);
+      const draw = ease(seg(u, .51, .57));
+      const aim = ease(seg(u, .56, .615));
+      const recoil = kick(u, .63, .035);
+      A.pelvisX = .13 * wave * rolling; A.pelvisY = -.16 - .15 * rolling - .05 * (1 - wave * wave) * rolling;
+      A.pelvisYaw = -.1 + .22 * wave * rolling;
+      A.chestYaw = -.12 + .38 * wave * rolling; A.chestRoll = -.27 * wave * rolling;
+      A.chestPitch = .08 + .25 * rolling - .13 * recoil;
+      A.headYaw = -A.chestYaw * .6; A.headRoll = .17 * wave * rolling; A.headPitch = -.12 * rolling;
+      A.handL.set(.25, .62, .38); A.handR.set(-.24 - .12 * draw * (1 - aim), .60 - .35 * draw * (1 - aim), .38 + .48 * aim);
+      A.poleL.set(.85, -.2, -.65); A.poleR.set(-.85, -.2, -.65);
+      A.swordF.set(0, .1, 1); A.swordUp.set(0, 1, 0);
+      feet(A, [.23, .22, .1], [-.24, -.23, -.3]);
+      break;
+    }
+
+    case 'horizon': {
+      // Wind up and release, empty-handed blink, catch, then five precise thrusts.
+      const wind = ease(seg(u, .22, .31)) * (1 - ease(seg(u, .32, .37)));
+      const release = ease(seg(u, .31, .36));
+      let jab = 0;
+      for (const hit of impacts) {
+        if (u >= hit - .026 && u <= hit + .023)
+          jab = Math.max(jab, Math.sin(Math.PI * seg(u, hit - .026, hit + .023)));
+      }
+      A.pelvisY = -.14 - .08 * jab; A.pelvisYaw = -.30;
+      A.chestYaw = -.50 + .18 * wind + .06 * jab; A.headYaw = -A.chestYaw * .9;
+      A.chestPitch = .05 + .15 * jab; A.headPitch = -.06;
+      A.handR.set(-.31 + .12 * jab, .31 + .06 * wind, .16 - .28 * wind + .38 * jab + .12 * release * (1 - seg(u,.37,.56)));
+      A.swordF.set(.48, .04 + .10 * wind, .88).normalize();
+      A.swordUp.set(0, 1, 0); A.handL.copy(A.handR).addScaledVector(A.swordF, .40);
+      A.twoHand = 1; A.shaft = 1; A.poleR.set(-.8, -.1, -.6); A.poleL.set(.7, -.5, -.3);
+      feet(A, [.20, .30 + .17 * jab, .12], [-.25, -.30, -.65]);
+      X.hideWeapon = u >= .34 && u < .57;
+      X.snap = true;
+      break;
+    }
+
+    case 'daggers': {
+      // Crouched stalk -> vanish -> poised behind the target -> close twin stab.
+      const ready = ease(seg(u, 0, .16));
+      const draw = ease(seg(u, .66, .74));
+      const thrust = ease(seg(u, .74, .78));
+      const second = ease(seg(u, .80, .84));
+      const settle = ease(seg(u, .88, 1));
+      A.twoHand = 0; A.carry = 1; A.leftOnRope = 0;
+      A.pelvisY = -.19 * ready - .08 * draw + .16 * settle;
+      A.pelvisYaw = -.18 * ready + .22 * thrust - .28 * second;
+      A.chestYaw = -.26 * ready + .30 * thrust - .45 * second;
+      A.chestPitch = .13 * ready + .22 * thrust - .08 * settle;
+      A.chestRoll = .06 * thrust - .09 * second;
+      A.headYaw = -A.chestYaw * .5; A.headPitch = -.10;
+      A.handR.set(-.38 + .14 * thrust, .35 + .17 * thrust, .03 - .22 * draw + .83 * thrust);
+      A.handL.set(.38 - .12 * second, .34 + .17 * second, .05 - .20 * draw + .81 * second);
+      A.poleR.set(-.85, -.2, -.65); A.poleL.set(.85, -.2, -.65);
+      A.swordF.set(.12 - .12 * thrust, -.18 + .20 * thrust, 1).normalize();
+      A.swordUp.set(0, 1, 0);
+      feet(A, [.29, -.20, .14], [-.28, .23, -.18]);
       break;
     }
 

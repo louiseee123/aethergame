@@ -51,18 +51,19 @@ export class DialogueBox {
   private typing = false;
   private blipCount = 0;
   private voiced = false;
+  private previousFocus: HTMLElement | null = null;
 
   constructor(container: HTMLElement) {
     this.el = document.createElement('div');
     this.el.id = 'dialogue-box';
     this.el.className = 'dlg hidden';
     this.el.innerHTML = `
-      <div class="dlg-card">
+      <div class="dlg-card" role="dialog" aria-modal="true" aria-labelledby="dlg-speaker" aria-describedby="dlg-line" tabindex="-1">
         <div class="dlg-por"><img alt="" style="visibility:hidden" /></div>
-        <div class="dlg-name"></div>
-        <div class="dlg-text"></div>
+        <div class="dlg-name" id="dlg-speaker"></div>
+        <div class="dlg-text" id="dlg-line"></div>
         <div class="dlg-opts"></div>
-        <div class="dlg-more hidden">${glyph('check', 20)}</div>
+        <div class="dlg-more hidden" aria-hidden="true">Continue ${glyph('chev_r', 15)}</div>
       </div>`;
     container.appendChild(this.el);
     this.card = this.el.querySelector('.dlg-card') as HTMLElement;
@@ -83,6 +84,8 @@ export class DialogueBox {
   }
 
   public open(spec: DialogueSpec, script: DlgScript, hooks: DialogueHooks): void {
+    if (this.isOpen()) this.close();
+    this.previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     this.spec = spec;
     this.script = script;
     this.hooks = hooks;
@@ -108,6 +111,9 @@ export class DialogueBox {
     this.node = null;
     h?.hush?.();
     h?.sfx?.('close');
+    const previous = this.previousFocus;
+    this.previousFocus = null;
+    if (previous?.isConnected) previous.focus({ preventScroll: true });
     h?.onClose();
   }
 
@@ -143,8 +149,12 @@ export class DialogueBox {
     this.typing = true;
     this.startT = performance.now();
     this.render(0);
-    this.hooks.onNode?.(node);
-    if (node.act) this.hooks.onAct(node.act, () => this.close());
+    const hooks = this.hooks;
+    hooks.onNode?.(node);
+    if (this.hooks !== hooks || this.node !== node) return;
+    if (node.act) hooks.onAct(node.act, () => this.close());
+    if (this.hooks !== hooks || this.node !== node) return;
+    this.card.focus({ preventScroll: true });
     cancelAnimationFrame(this.raf);
     this.raf = requestAnimationFrame(this.tick);
   }
@@ -208,9 +218,17 @@ export class DialogueBox {
         return;
       }
       const hooks = this.hooks;
-      // menus close the conversation first, then open on top of the world
-      this.close();
-      hooks.onAct(o.act, () => undefined);
+      if (o.goto) {
+        // Actions such as accepting a quest can also lead to a confirmation line.
+        const node = this.node;
+        const script = this.script;
+        hooks.onAct(o.act, () => this.close());
+        if (this.hooks === hooks && this.script === script && this.node === node) this.show(o.goto);
+      } else {
+        // Menu-opening actions close the conversation before opening another panel.
+        this.close();
+        hooks.onAct(o.act, () => undefined);
+      }
       return;
     }
     if (o.goto) this.show(o.goto);
@@ -241,16 +259,29 @@ export class DialogueBox {
       e.preventDefault();
       e.stopImmediatePropagation();
       this.close();
+    } else if (e.code === 'Tab') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const options = Array.from(this.optsEl.querySelectorAll<HTMLButtonElement>('.dlg-opt'));
+      if (!options.length) { this.card.focus({ preventScroll: true }); return; }
+      const current = options.indexOf(document.activeElement as HTMLButtonElement);
+      const next = current < 0 ? (e.shiftKey ? options.length - 1 : 0) : (current + (e.shiftKey ? -1 : 1) + options.length) % options.length;
+      // Let the scrollable card reveal a choice that is below the viewport.
+      options[next].focus();
     } else if (e.code === 'KeyE' || e.code === 'Space' || e.code === 'Enter') {
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (!this.typing && this.node?.opts?.length) return;
+      if (!this.typing && this.node?.opts?.length) {
+        const focused = document.activeElement as HTMLElement | null;
+        if ((e.code === 'Space' || e.code === 'Enter') && focused?.classList.contains('dlg-opt')) this.choose(Number(focused.dataset.i));
+        return;
+      }
       this.advance();
     } else if (/^Digit[1-4]$/.test(e.code)) {
       e.preventDefault();
       e.stopImmediatePropagation();
       if (!this.typing) this.choose(Number(e.code.slice(5)) - 1);
-    } else if (e.code.startsWith('Key') || e.code.startsWith('Arrow') || e.code === 'Tab') {
+    } else if (e.code.startsWith('Key') || e.code.startsWith('Arrow')) {
       // the world is paused behind the box
       e.stopImmediatePropagation();
       e.preventDefault();

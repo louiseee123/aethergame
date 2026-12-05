@@ -33,12 +33,28 @@ export interface SavePayload {
 }
 
 export class SaveSystem {
+  /** A corrupt save still deserves an overwrite warning. */
+  public static hasStoredSave(): boolean {
+    try { return localStorage.getItem(SAVE_STORAGE_KEY) !== null; } catch { return false; }
+  }
+
   public static hasSave(): boolean {
-    try {
-      return Boolean(localStorage.getItem(SAVE_STORAGE_KEY));
-    } catch {
-      return false;
-    }
+    const save = this.load();
+    if (!save || typeof save !== 'object' || !save.stats || !save.stats.base || !save.weapons || !save.inventory || !save.playerPos) return false;
+    const obj = (v: unknown): boolean => !!v && typeof v === 'object' && !Array.isArray(v);
+    const optionalArray = (v: unknown): boolean => v == null || Array.isArray(v);
+    const entries = (v: unknown): boolean => v == null || (Array.isArray(v) && v.every(obj));
+    const optionalFinite = (v: unknown): boolean => v == null || Number.isFinite(v);
+    return obj(save.stats) && obj(save.stats.base) && obj(save.weapons) && obj(save.inventory) &&
+      typeof save.stats.name === 'string' && Number.isFinite(save.stats.coatColor) && Number.isFinite(save.stats.hairColor) &&
+      [save.playerPos.x, save.playerPos.y, save.playerPos.z, save.stats.level, save.stats.xp, save.stats.xpToNext, save.stats.unspentStatPoints,
+        save.stats.base.maxHp, save.stats.base.hp, save.stats.base.attack, save.stats.base.defense, save.stats.base.speed,
+        save.stats.base.accuracy, save.stats.base.critChance, save.stats.base.critDamage].every(Number.isFinite) &&
+      optionalFinite(save.currentIslandIndex) && optionalFinite(save.unlockedIslandIndex) && optionalFinite(save.timeOfDay) &&
+      optionalArray(save.defeatedEnemyIds) && optionalArray(save.usedInteractableIds) && optionalArray(save.monstersSlain) && optionalArray(save.lairsOpened) && optionalArray(save.knownRunes) &&
+      optionalArray(save.quests) && entries(save.weapons.owned) && entries(save.inventory.entries) &&
+      (!save.equipment || (obj(save.equipment) && entries(save.equipment.hats) && entries(save.equipment.armors))) &&
+      (!save.companions || (obj(save.companions) && optionalArray(save.companions.roster)));
   }
 
   public static save(payload: SavePayload): boolean {

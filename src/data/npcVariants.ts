@@ -19,7 +19,7 @@ export interface RolePool {
   /** extra rumours after the person's own, shuffled per visit */
   gossip: string[];
   /** a remark about the hero's class, now and then */
-  cls: Record<HeroClassId, string>;
+  cls: Partial<Record<HeroClassId, string>>;
 }
 
 export const POOLS: Record<NpcRole, RolePool> = {

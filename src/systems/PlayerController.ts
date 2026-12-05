@@ -231,9 +231,20 @@ export class PlayerController {
     this.rig.root.rotation.y = yaw;
   }
 
+  /** Skipping the opening must never leave the hero suspended in the air. */
+  public finishSkyfall(): void {
+    if (!this.skyfall) return;
+    this.skyfall = false;
+    this.position.y = this.world.getTerrainHeight(this.position.x, this.position.z);
+    this.velocityY = 0;
+    this.isGrounded = true;
+    this.rig.root.position.copy(this.position);
+  }
+
   public setControlsEnabled(enabled: boolean): void {
     this.controlsEnabled = enabled;
     if (!enabled) {
+      this.touchMoveX = this.touchMoveZ = 0;
       this.locomotionMode = 'idle';
       this.lastAnimRatio = 0;
     }
@@ -288,8 +299,12 @@ export class PlayerController {
       this.lastAnimRatio = 0;
       // a film, a dialogue or a duel can take over in mid-air: the hero still comes down to the ground
       this.fall(dt);
-      this.rig.root.position.set(this.position.x, this.position.y + this.mountSaddleOffset, this.position.z);
-      this.rig.root.rotation.y = this.facingYaw;
+      // During a duel the choreography owns the rendered root. Reapplying the
+      // exploration mark here erased lunges and cinematic teleports before render.
+      if (!inCombatPose) {
+        this.rig.root.position.set(this.position.x, this.position.y + this.mountSaddleOffset, this.position.z);
+        this.rig.root.rotation.y = this.facingYaw;
+      }
       this.rig.updateLocomotion(dt, 0, crouched, inCombatPose, this.equippedCategory, this.isMounted);
       return;
     }
