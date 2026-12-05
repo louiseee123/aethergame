@@ -247,7 +247,7 @@ test('animated hero arm clearance remains bounded across movement and combat', a
         total += armPenetration(new THREE.Vector3(-.345,.56,0),rig.rightArm.quaternion,rig.rightForearm.quaternion,.31,.30);
         total += armPenetration(new THREE.Vector3(.345,.56,0),rig.leftArm.quaternion,rig.leftForearm.quaternion,.31,.34);
       }
-      assert.ok(total / 240 < .2, `${cls} ${action ?? (speed ? 'run' : combat ? 'combat' : 'idle')} clearance`);
+      assert.ok(total / 240 < .2, `${cls} ${action ?? (speed ? 'run' : combat ? 'combat' : 'idle')} clearance: ${total / 240}`);
       rig.stopActionAnimation();
     }
   }
@@ -266,4 +266,72 @@ test('assassin hood and paired blades replace the floating wing silhouette', asy
     assert.ok(hood.boundingBox.max.x < .23 && hood.boundingBox.min.x > -.23, `${style} hugs the head`);
   }
   assert.ok(parts.get('torso:leather'));
+});
+
+test('face details wrap the head shell and remain attached through movement and actions', async () => {
+  const { blenderArmor } = await vite.ssrLoadModule('/src/world/chunky/BlenderArmor.ts');
+  const rings=[[-.15,.10,.10],[-.11,.145,.145],[.04,.17,.16],[.16,.15,.15],[.24,.11,.10],[.27,.025,.025]];
+  function shellDepth(x,y) {
+    let i=0; while(i<rings.length-2 && y>rings[i+1][0]) i++;
+    const [y0,rx0,rz0]=rings[i], [y1,rx1,rz1]=rings[i+1];
+    const t=Math.max(0,Math.min(1,(y-y0)/(y1-y0))), rx=rx0+(rx1-rx0)*t, rz=rz0+(rz1-rz0)*t;
+    return rz*Math.sqrt(Math.max(0,1-(x/rx)**2));
+  }
+  for(const cls of ['samurai','marksman','cavalier','mage','assassin','celestial']) {
+    const d=classDef(cls),rig=new CharacterRig({archetype:'ronin',coatColor:d.swatches[0],trimColor:d.glow});
+    rig.setHeroClass(cls,d.swatches[0],d.glow); const weapon=cloneWeapon(d.equip);rig.equipWeaponModel(weapon);
+    const head=rig.root.getObjectByName(`blender-${cls}-head`);
+    assert.equal(head.parent,rig.headGroup);
+    const geometry=blenderArmor(cls);
+    for(const name of ['eyes',...(['marksman','assassin'].includes(cls)?['face']:[])]) {
+      const p=geometry.get(`head:${name}`).attributes.position;
+      for(let i=0;i<p.count;i++) {
+        const offset=p.getZ(i)-shellDepth(p.getX(i),p.getY(i));
+        assert.ok(offset > 0 && offset < .04, `${cls} ${name} follows the face (${offset})`);
+      }
+    }
+    rig.playActionAnimation('hit',.6);
+    for(let i=0;i<45;i++) {rig.root.position.z+=.05;rig.updateLocomotion(1/60,.55,false,false,weapon.category);}
+    assert.equal(head.parent,rig.headGroup);finiteRig(head);
+  }
+});
+
+test('walk and run have distinct contact, compression, recovery and flight frames', () => {
+  for(const cls of ['samurai','marksman','cavalier','mage','assassin','celestial']) {
+    const d=classDef(cls),rig=new CharacterRig({archetype:'ronin',coatColor:d.swatches[0],trimColor:d.glow});
+    const weapon=cloneWeapon(d.equip);rig.setHeroClass(cls,d.swatches[0],d.glow);rig.equipWeaponModel(weapon);
+    const sample = speed => {
+      for(let i=0;i<180;i++){rig.root.position.z+=speed/60;rig.updateLocomotion(1/60,speed/7.4,false,false,weapon.category);}
+      const a=rig.roninAnim, frames=[];
+      for(const ph of [0,Math.PI/4,Math.PI/2,Math.PI*3/4,Math.PI]) {
+        a.phase=ph;a.poseGait(a.pGait,{});
+        const p=a.pGait;frames.push({y:p.pelvisY, lean:p.chestPitch, l:{...p.footL},r:{...p.footR},lh:p.handL.z});
+      }
+      return {d:a.gp.D,frames};
+    };
+    const walk=sample(4.2),run=sample(7.4);
+    assert.ok(walk.d>.5 && run.d<.5, `${cls} walk overlaps contacts and run has flight`);
+    assert.ok(walk.frames[1].y<walk.frames[0].y && walk.frames[3].y>walk.frames[2].y, `${cls} walk settles then pushes`);
+    assert.ok(run.frames[1].y<run.frames[0].y && run.frames[3].y>run.frames[1].y, `${cls} run compresses and rises`);
+    assert.ok(run.frames[3].l.lift>.1 && run.frames[3].r.lift>.1,`${cls} run flight`);
+    assert.ok(run.frames[0].lean > walk.frames[0].lean+.1,`${cls} run leans forward`);
+    assert.ok(walk.frames[0].l.z>0 && walk.frames[0].lh<walk.frames[4].lh,`${cls} opposite arm leads`);
+  }
+});
+
+test('feet stay approximately planted while the hero travels during the stance sweep', async () => {
+  const THREE = await import('three');
+  for(const speed of [4.2,7.4]) {
+    const d=classDef('samurai'),rig=new CharacterRig({archetype:'ronin',coatColor:d.swatches[0],trimColor:d.glow});
+    const weapon=cloneWeapon(d.equip);rig.setHeroClass(d.id,d.swatches[0],d.glow);rig.equipWeaponModel(weapon);
+    let prev=null,drift=0,count=0;
+    for(let i=0;i<480;i++) {
+      rig.root.position.z+=speed/120;rig.updateLocomotion(1/120,speed/7.4,false,false,weapon.category);rig.root.updateMatrixWorld(true);
+      const a=rig.roninAnim,phase=(a.phase/(Math.PI*2))%1,p=rig.ronin.leftFoot.getWorldPosition(new THREE.Vector3());
+      if(i>120 && phase>.12 && phase<a.gp.D*.8) {
+        if(prev && prev.phase<phase){drift+=p.distanceTo(prev.p);count++;} prev={p,phase};
+      } else prev=null;
+    }
+    assert.ok(count>20 && drift/count<.01, `${speed}m/s planted-foot drift`);
+  }
 });

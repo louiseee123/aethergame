@@ -25,3 +25,14 @@ stealth concepts, not downloaded model assets:
 
 The hood, face and harness are authored in Blender; the articulated arms and
 continuous cape remain separate rig parts.
+
+### Locomotion frame references
+
+The original procedural gait uses the contact/down/passing/up walk drawings
+([Rusty Animator frame chart](https://rustyanimator.com/walk-cycle-animation/))
+and the contact/down/push/airborne run drawings
+([AnimSchool key poses](https://blog.animschool.edu/2024/04/10/the-key-poses-of-a-run-cycle/))
+as timing and silhouette guides. Walk uses overlapping stance phases; run uses
+shorter contacts and a flight phase, with stronger recovery, counter-rotation,
+forward lean and delayed arm swing. Stride and cadence still follow measured
+movement, and weapon-specific carries, IK and action blends remain in control.

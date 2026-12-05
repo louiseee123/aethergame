@@ -539,6 +539,10 @@ export class RoninAnimator {
     sampleGait(s, this.gp);
     sampleStride(this.vEff, this.gp);
     const g = this.gp;
+    // Walk has overlapping foot contacts; running has an airborne interval.
+    // The controller's walk speed is high in world units, so use the selected
+    // locomotion intent as well as measured speed to keep the two silhouettes distinct.
+    if (this.isHero) g.D = lerp(Math.max(g.D, .58), g.D, sstep(.58, .92, this.speedSm));
     const crouch = inp.crouchBlend;
     // crouch-walking: shorter strides, less bounce
     g.S *= 1 - 0.3 * crouch;
@@ -836,7 +840,7 @@ export class RoninAnimator {
         P.headYaw = -0.25; P.headPitch = -0.035; P.headRoll = 0;
         P.footL.x = 0.24; P.footL.z = -0.17; P.footL.yaw = 0.38;
         P.footR.x = -0.23; P.footR.z = 0.22; P.footR.yaw = -0.12;
-        P.handR.set(-0.13, 0.30 + breathe * 0.004, 0.37);
+        P.handR.set(-0.13, 0.30 + breathe * 0.004, 0.39);
         P.handL.set(0.06, 0.26, 0.31);
         P.swordF.set(-0.22, 0.12, 0.97); P.swordUp.set(0, 1, 0);
         P.twoHand = 1;
@@ -901,8 +905,8 @@ export class RoninAnimator {
         P.headYaw = 0.36; P.headPitch = -0.12; P.headRoll = -0.04;
         P.footL.x = 0.28; P.footL.z = 0.22; P.footL.yaw = 0.2;
         P.footR.x = -0.28; P.footR.z = -0.19; P.footR.yaw = -0.45;
-        P.handR.set(-0.20, 0.43, 0.38); P.handL.set(0.39, 0.38, 0.02);
-        if (this.swordKind !== 'pole') { P.swordF.set(0.62, -0.42, 0.66); P.swordUp.set(0, 1, 0); }
+        P.handR.set(-0.35, 0.26, 0.32); P.handL.set(0.43, 0.25, 0.12);
+        if (this.swordKind !== 'pole') { P.swordF.set(0.22, -0.54, 0.81); P.swordUp.set(0, 1, 0); }
         P.twoHand = 0;
         break;
     }
@@ -1322,24 +1326,26 @@ export class RoninAnimator {
     const g = this.gp;
     const s = this.sEq;
     const ph = this.phase;
-    const runW = sstep(0.35, 0.7, s);
+    const runW = this.isHero ? sstep(.58, .95, this.speedSm) : sstep(0.35, 0.7, s);
     const midL = ph - Math.PI * g.D; // left foot mid-stance reference
-    const cm = Math.cos(2 * (ph - Math.PI * g.D) + Math.PI * runW);
+    // Contact -> compression -> passing -> push-off. The run compresses a
+    // little earlier and has a sharper rise than the walk's even transfer.
+    const cm = -Math.sin(2 * ph + .32 * runW);
     const gun = this.gunBlend;
 
     // --- pelvis kinematics ---
-    P.pelvisY = -g.knee + g.bounce * cm;
+    P.pelvisY = -g.knee + g.bounce * cm * (1 + .22 * runW);
     P.pelvisX = g.sway * Math.cos(midL) + 0.01;
     P.pelvisZ = 0;
     P.pelvisYaw = -g.hipYaw * Math.cos(ph) + 0.03;
     P.pelvisRoll = g.roll * Math.cos(midL) - 0.012;
-    P.pelvisPitch = 0.02 + g.lean * 0.28;
+    P.pelvisPitch = 0.02 + g.lean * 0.32 + .035 * runW;
 
     // --- spine: counter-torsion, forward lean, turning lean ---
     const leanTurn = clamp(this.yawRate * 0.012 * (0.4 + s), -0.12, 0.12);
-    P.chestYaw = g.twist * Math.cos(ph) * 1.0 + 0.04;
-    P.chestPitch = g.lean + 0.012 * Math.sin(2 * ph + 1.2) * (0.3 + s);
-    P.chestRoll = 0.04 + 0.018 * Math.cos(midL) - leanTurn - clamp(this.aLX * 0.0012, -0.05, 0.05);
+    P.chestYaw = g.twist * Math.cos(ph - .14) + 0.04;
+    P.chestPitch = g.lean + .08 * runW + 0.025 * Math.sin(2 * ph + .8) * (0.3 + s);
+    P.chestRoll = 0.02 - 0.045 * Math.cos(midL - .18) - leanTurn - clamp(this.aLX * 0.0012, -0.05, 0.05);
 
     // --- head: stabilised against the chest, looks ahead ---
     P.headYaw = -P.chestYaw * 0.75;
@@ -1354,20 +1360,20 @@ export class RoninAnimator {
 
     // --- arms ---
     // free (left) arm swings opposite to the left leg, elbow progressively pumped as speed rises
-    const swingL = -g.arm * Math.cos(ph - 0.15);
-    const reach = lerp(0.57, 0.4, g.elbow);
+    const swingL = -g.arm * (1 + .28 * runW) * Math.cos(ph - 0.24);
+    const reach = lerp(0.57, 0.38, Math.max(g.elbow, .8 * runW));
     P.handL.set(
       RN.shoulderX + 0.045 - 0.03 * Math.max(0, Math.sin(swingL)) * g.elbow,
-      RN.shoulderY - reach * Math.cos(swingL) + 0.06 * g.elbow * Math.max(0, Math.sin(swingL)),
+      RN.shoulderY - reach * Math.cos(swingL) + 0.09 * runW * Math.max(0, Math.sin(swingL)),
       reach * Math.sin(swingL) + 0.02
     );
     P.poleL.set(0.5, -0.45, -1);
 
     // sword arm: carried low at the hip with the blade trailing behind the right leg; the arm's own swing is damped,
     // the hand drops a little on every footfall and the blade's inertia (spring) does the rest
-    const swingR = -g.arm * 0.34 * Math.cos(ph + Math.PI - 0.35);
+    const swingR = -g.arm * (0.48 + 0.20 * runW) * Math.cos(ph + Math.PI - 0.35);
     const drop = 0.035 * (0.4 + s * 0.5) * (0.5 + 0.5 * Math.cos(2 * (ph - Math.PI * g.D)));
-    P.handR.set(-0.4 - 0.02 * g.elbow, 0.2 - drop - 0.035 * s, 0.1 - 0.07 * s + 0.2 * Math.sin(swingR));
+    P.handR.set(-0.4 - 0.02 * g.elbow, 0.2 - drop - 0.035 * s, 0.1 - 0.07 * s + 0.38 * Math.sin(swingR));
     P.poleR.set(-0.5, -0.4, -1);
     P.swordF.set(
       -0.3 + 0.13 * (0.4 + s) * Math.sin(ph + 0.6),
@@ -1429,13 +1435,14 @@ export class RoninAnimator {
     if (p < 0) p += 1;
     const D = g.D;
     const S = g.S;
+    const run = this.isHero ? sstep(.58, .95, this.speedSm) : sstep(.35, .7, this.sEq);
     const zc = -0.03 - 0.03 * sstep(0.3, 1.0, this.sEq);
     out.x = side * (0.15 - 0.032 * sstep(0.5, 1.2, this.sEq));
     out.yaw = side * 0.1;
     if (p < D) {
       const u = p / D;
       out.z = zc + S * (1 - 2 * u);
-      out.pitch = -0.3 * (1 - sstep(0, 0.28, u)) + 0.55 * sstep(0.62, 1.0, u);
+      out.pitch = lerp(-.30, -.12, run) * (1 - sstep(0, 0.28, u)) + lerp(.48, .68, run) * sstep(0.58, 1.0, u);
       out.lift = Math.max(0, out.pitch) * 0.11;
     } else {
       const u = (p - D) / (1 - D);
@@ -1447,8 +1454,10 @@ export class RoninAnimator {
       const h01 = -2 * u3 + 3 * u2;
       const h11 = u3 - u2;
       out.z = zc + h00 * -S + h10 * m + h01 * S + h11 * m;
-      out.lift = g.lift * Math.sin(Math.PI * Math.pow(u, 0.85)) + Math.max(0, 0.55 * (1 - sstep(0, 0.25, u))) * 0.11;
-      out.pitch = lerp(0.58, -0.32, sstep(0.0, 0.85, u));
+      // Stronger recovery folds the knee during a run; the foot comes back
+      // under the hip before reaching to the next contact.
+      out.lift = (g.lift + .09 * run) * Math.sin(Math.PI * Math.pow(u, .82)) + Math.max(0, 0.55 * (1 - sstep(0, 0.25, u))) * 0.11;
+      out.pitch = lerp(lerp(.48, .72, run), lerp(-.3, -.12, run), sstep(0.0, 0.85, u));
     }
   }
 

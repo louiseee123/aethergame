@@ -48,13 +48,28 @@ def plate(role, mat, xy, z, depth=.028, bevel=.008):
     # Subdivide the broad faces before wrapping, so the centre follows the
     # curved body too; bending only the perimeter makes a floating flat slab.
     fitted=role == 'torso' and abs(z)>.16
-    obj=add_mesh(role,mat,v,faces,0 if fitted else bevel)
-    if fitted:
+    face_fitted=role == 'head' and z>=.14
+    obj=add_mesh(role,mat,v,faces,0 if fitted or face_fitted else bevel)
+    if fitted or face_fitted:
         bm=bmesh.new();bm.from_mesh(obj.data)
         bmesh.ops.triangulate(bm,faces=list(bm.faces))
-        bmesh.ops.subdivide_edges(bm,edges=list(bm.edges),cuts=3,use_grid_fill=True)
+        bmesh.ops.subdivide_edges(bm,edges=list(bm.edges),cuts=4 if face_fitted else 3,use_grid_fill=True)
         for vertex in bm.verts:
-            x,y,zz=vertex.co;vertex.co.z=fit_z(role,x,y,z)+(zz-z)
+            x,y,zz=vertex.co
+            if face_fitted:
+                # Fit every face layer to the actual head shell, not to a flat
+                # plane floating in front of it. Clamp the silhouette at the
+                # cheek/jaw and retain thin layered offsets for eyes and trim.
+                rings=[(-.15,.10,.10),(-.11,.145,.145),(.04,.17,.16),(.16,.15,.15),(.24,.11,.10),(.27,.025,.025)]
+                yy=max(rings[0][0],min(rings[-1][0],y))
+                for (y0,rx0,rz0),(y1,rx1,rz1) in zip(rings,rings[1:]):
+                    if yy<=y1:
+                        t=(yy-y0)/(y1-y0);rx=rx0+(rx1-rx0)*t;rz=rz0+(rz1-rz0)*t;break
+                x=max(-rx*.94,min(rx*.94,x));vertex.co.x=x
+                surface=rz*math.sqrt(max(0,1-(x/rx)**2))
+                vertex.co.z=surface+.014+(z-.16)*.32+(zz-z)*.32
+            else:
+                vertex.co.z=fit_z(role,x,y,z)+(zz-z)
         bm.to_mesh(obj.data);bm.free();obj.data.update()
     else:
         for vertex in obj.data.vertices:
@@ -147,11 +162,15 @@ def limbs(k):
     for side,prefix in [(1,'left'),(-1,'right')]:
         arm=prefix+'Arm'; fore=prefix+'Forearm'; thigh=prefix+'Leg'; shin=prefix+'Shin'; foot=prefix+'Foot'
         shell(arm,under,[(.015,.104,.10),(-.12,.095,.092),(-.30,.07,.075)],16)
+        # A flexible under-sleeve at the elbow overlaps both shells as they
+        # bend, rather than exposing their flat ends as detached cylinders.
+        shell(arm,under,[(-.235,.04,.04),(-.26,.068,.068),(-.31,.082,.082),(-.36,.066,.066),(-.385,.035,.035)],16)
         shell(fore,plate_mat,[(.025,.085,.085),(-.08,.10,.095),(-.23,.075,.074),(-.32 if side==1 else -.28,.068,.065)],16)
         plate(fore,trim,[(-.067,-.06),(.067,-.06),(.055,-.23),(0,-.26),(-.055,-.23)],.078,.02,.005)
         plate(fore,plate_mat,[(-.045,-.075),(.045,-.075),(.035,-.21),(0,-.23),(-.035,-.21)],.092,.012,.004)
         for y in [-.085,-.15,-.21]: stud(fore,trim,0,y,.105,.007)
         shell(thigh,under,[(.035,.12,.12),(-.08,.13,.125),(-.30,.105,.105),(-.49,.085,.085)],18)
+        shell(thigh,under,[(-.41,.045,.045),(-.44,.072,.072),(-.49,.089,.089),(-.54,.07,.07),(-.57,.04,.04)],16)
         plate(thigh,plate_mat,[(-.105,-.075),(.105,-.075),(.085,-.32),(0,-.39),(-.085,-.32)],.10,.04,.009)
         stroke(thigh,trim,[(-.08,-.13),(0,-.18),(.08,-.13)],.128,.009)
         shell(shin,under,[(.02,.09,.09),(-.10,.105,.10),(-.28,.075,.075),(-.39,.068,.07)],16)
