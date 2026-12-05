@@ -616,7 +616,7 @@ export class RoninAnimator {
     // sword-arm weight: blade steers hand pose/frames
     this.applyPose(pose, dt, inp);
     this.secondary(dt, inp);
-    model.animateWings?.(this.t, this.speedSm, this.combatBlend, inp.action);
+    model.animateWings?.(this.t, this.speedSm, this.combatBlend, inp.action, inp.actionU, dt);
     model.animateArmor?.(this.t, this.speedSm, inp.combat, inp.action);
     model.animateCloth?.(dt, this.speedSm, clamp(-this.yawRate * .025 - this.vLX * .008, -.14, .14));
 

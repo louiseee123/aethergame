@@ -303,6 +303,30 @@ test('new attack recordings are bundled for all celestial branches and Trinity A
   }
 });
 
+test('Celestial attack barks use the new varied voice lines and skill mappings', async () => {
+  const {readFile,access}=await import('node:fs/promises');
+  const manifest=JSON.parse(await readFile(new URL('../src/assets/voice/manifest.json',import.meta.url),'utf8'));
+  const {CombatManager}=await vite.ssrLoadModule('/src/systems/CombatManager.ts');
+  const {VoiceBank}=await vite.ssrLoadModule('/src/core/VoiceBank.ts');
+  const resolve=id=>CombatManager.prototype.celestialVoice.call({stats:{heroClass:'celestial'}},id);
+  assert.equal(resolve(undefined),'celestial_attack');
+  const skills={light_bolt:'radiance',light_barrage:'orbit',light_lance:'judgment',light_nova:'ascension',light_starfall:'starsight',light_focus:'sanctuary'};
+  for(const [skill,kind] of Object.entries(skills)) {
+    const key=resolve(skill);assert.equal(key,`celestial_${kind}`);
+    const clip=manifest.hero[key][0];assert.equal(clip.f,`celestial/dawn_${kind}.mp3`);assert.ok(clip.d>0);
+    await access(new URL(`../src/assets/voice/${clip.f}`,import.meta.url));
+  }
+  for(let i=0;i<6;i++) assert.ok(manifest.hero[resolve(`talent_celestial_${i}_1`)][0].f.startsWith('celestial/dawn_'));
+  assert.equal(manifest.hero.celestial_attack.length,3);
+  for(const clip of manifest.hero.celestial_attack) await access(new URL(`../src/assets/voice/${clip.f}`,import.meta.url));
+  // Use the real selection and mute policy, with just the audio sink mocked.
+  const bank=Object.create(VoiceBank.prototype),played=[];
+  Object.assign(bank,{enabled:true,man:manifest,lastPick:new Map(),heroFree:0,heroRate:1,play:clip=>{played.push(clip.f);return clip.d}});
+  bank.hero('celestial_attack',{force:true});bank.hero('celestial_attack',{force:true});
+  assert.notEqual(played[0],played[1],'consecutive attacks use different takes');
+  bank.enabled=false;bank.hero('celestial_attack',{force:true});assert.equal(played.length,2,'mute is respected');
+});
+
 test('focused skill tree shows every path, lock reasons and the selected art for all classes', async () => {
   const { MenuOverlay } = await vite.ssrLoadModule('/src/ui/MenuOverlay.ts');
   for (const cls of classes) {

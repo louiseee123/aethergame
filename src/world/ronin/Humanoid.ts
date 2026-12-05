@@ -28,7 +28,7 @@ export interface HumanoidSkin {
   setGripStyle(style: 'sword' | 'gun'): void;
   /** Optional open casting hand for a hero's noncombat idle. */
   setCastingHandOpen?(open: boolean): void;
-  animateWings?(time: number, speed: number, combat: number, action: string): void;
+  animateWings?(time: number, speed: number, combat: number, action: string, actionU: number, dt: number): void;
   animateArmor?(time: number, speed: number, combat: boolean, action: string): void;
   animateCloth?(dt: number, speed: number, turn: number): void;
   setScabbardVisible(v: boolean): void;

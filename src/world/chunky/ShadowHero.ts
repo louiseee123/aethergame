@@ -94,6 +94,7 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
   private readonly celestialWings: THREE.Group[] = [];
   private readonly celestialWingTips: THREE.Group[] = [];
   private readonly wingLayers: WingLayer[] = [];
+  private wingSpread = 0;
   private castingFist: THREE.Group | null = null;
   private castingHand: THREE.Group | null = null;
   private rightCastingHand: THREE.Group | null = null;
@@ -472,9 +473,11 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
       // secondaries and short coverts hide the hinge and follow its motion.
       const wing = grp(chest, [side * .18, .48, -.25]);
       wing.name = side < 0 ? 'celestial-wing-left' : 'celestial-wing-right';
+      wing.rotation.y = side * 1.02; wing.rotation.z = -side * .56;
       this.celestialWings.push(wing);
       const tip = grp(wing, [side * .76, .52, -.035]);
-      tip.name = 'celestial-wing-tip'; this.celestialWingTips.push(tip);
+      tip.name = 'celestial-wing-tip'; tip.rotation.y = side * .9; tip.rotation.z = -side * .75;
+      this.celestialWingTips.push(tip);
       const inner: THREE.BufferGeometry[][] = [[], [], []];
       const outer: THREE.BufferGeometry[][] = [[], [], []];
       const feather = (layer: number, i: number, count: number, width: number, length: number, angle: number, yOffset: number, z: number): void => {
@@ -514,22 +517,33 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     }
   }
 
-  public animateWings(time: number, speed: number, combat: number, action: string): void {
-    // A quiet breathing flutter plus occasional fuller beats, not constant
-    // propeller-like flapping. Walking adds an irregular, slower double beat.
+  public animateWings(time: number, speed: number, _combat: number, action: string, actionU: number, dt: number): void {
+    // Folded in exploration and battle alike. Only an actual attack opens the
+    // shoulder and tip hinges; an interrupted action eases back to the fold.
+    const ultimate = action.startsWith('ult_');
+    const attack = action.startsWith('light_') || ['cast', 'slash', 'slash_h', 'slash_up', 'heavy_slash', 'thrust', 'jump_slash', 'spin_slash', 'recoil', 'snipe', 'rapid', 'fan_fire', 'jump_shot'].includes(action);
+    const smooth = (a: number, b: number, x: number): number => {
+      const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1);
+      return t * t * (3 - 2 * t);
+    };
+    const envelope = actionU < 0 ? 0 : smooth(0, .22, actionU) * (1 - smooth(ultimate ? .88 : .70, 1, actionU));
+    const target = (ultimate ? 1 : attack ? .65 : 0) * envelope;
+    this.wingSpread += (target - this.wingSpread) * (1 - Math.exp(-Math.max(0, dt) * 9));
+    const fold = 1 - this.wingSpread;
+    // Small, occasional beats remain visible in the folded posture without
+    // spreading into the player's sightline during idle or movement.
     const period = speed > .1 ? 5.3 : 7.4;
     const cycle = ((time % period) + period) % period;
     const pulse = cycle < 1.8 ? Math.sin(Math.PI * cycle / 1.8) * Math.sin(Math.PI * cycle / .9) : 0;
-    const beat = (.035 * Math.sin(time * 1.15) + pulse * (speed > .1 ? .24 : .17)) * (1 - combat * .8);
-    const ultimate = action === 'ult_radiance' ? 1 : 0;
+    const beat = .018 * Math.sin(time * 1.15) + pulse * (speed > .1 ? .065 : .05);
     this.celestialWings.forEach((wing, i) => {
       const side = i === 0 ? -1 : 1;
-      wing.rotation.y = side * (.14 + beat + combat * .88 + ultimate * .06);
-      wing.rotation.z = side * (.06 + beat * .8 - combat * .62 + ultimate * .06);
-      wing.rotation.x = .035 * Math.sin(time * 1.3) + pulse * .06;
+      wing.rotation.y = side * (.14 + beat + fold * .88);
+      wing.rotation.z = side * (.06 + beat * .8 - fold * .62);
+      wing.rotation.x = .025 * Math.sin(time * 1.3) + pulse * .025;
       const tip = this.celestialWingTips[i];
-      tip.rotation.y = side * (beat * .85 + .045 * Math.sin(time * 1.7 - .65) + combat * .9);
-      tip.rotation.z = side * (beat * .6 - combat * .75 + ultimate * .03);
+      tip.rotation.y = side * (beat * .85 + .025 * Math.sin(time * 1.7 - .65) + fold * .9);
+      tip.rotation.z = side * (beat * .6 - fold * .75);
     });
     // The feather surfaces bend behind the joints, like flexible cloth; they
     // are unique to this rig and returned to their authored rest shape at zero.
