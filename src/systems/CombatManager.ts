@@ -26,12 +26,12 @@ import { COMPANIONS_DB } from '../data/companions';
 import { weaponEffectColor } from '../world/ronin/weaponIcons';
 import { CombatChoreography } from './CombatChoreography';
 import { UltimateDirector } from './UltimateDirector';
-import { COMBOS } from './comboScripts';
+import { COMBOS, makeTrioCombo } from './comboScripts';
 import type { Combatant } from './CombatChoreography';
 import { TimeScale } from '../core/TimeScale';
 import { CharacterStats } from './CharacterStats';
 import { CompanionManager } from './CompanionManager';
-import { CombatantSnapshot, DamageCalculator } from './DamageCalculator';
+import { CombatantSnapshot, DamageCalculator, levelDisadvantage } from './DamageCalculator';
 import { EnemyAIController } from './EnemyAIController';
 import { EnemyCombatAI } from './EnemyCombatAI';
 import { EquipmentManager } from './EquipmentManager';
@@ -89,6 +89,7 @@ export interface CombatUIState {
   playerStatuses: StatusEffectInstance[];
   playerStages: StatStageModifiers;
   playerCooldowns: Record<string, number>;
+  companionPrompt: { nickname: string; hp: number; maxHp: number; signatureName: string; signatureCooldown: number; comboName: string; comboCooldown: number; partner: string | null } | null;
   companionInfo: {
     nickname: string;
     speciesTitle: string;
@@ -147,9 +148,14 @@ const waitSim = (ms: number) =>
   });
 
 export class CombatManager {
+  /** The reveal owns the companion transform until the bond shot ends. */
+  public tamingReveal = false;
   private enemyCtrl: EnemyAIController | null = null;
   private turnNumber: number = 1;
   private awaitingInput: boolean = false;
+  private companionQueue: CompanionManager[] = [];
+  private companionPrompt: CompanionManager | null = null;
+  private pendingEnemyAction: CombatAction | null = null;
   private activeActorBanner: string = 'YOUR TURN';
 
   private playerStatuses: StatusEffectInstance[] = [];
@@ -159,7 +165,7 @@ export class CombatManager {
 
   private playerCooldowns: Map<string, number> = new Map();
   private enemyCooldowns: Map<string, number> = new Map();
-  private companionSigCooldown: number = 0;
+  private companionSigCooldowns = new Map<string, number>();
   private companionComboCooldown: number = 0;
   /** the hero has already shouted about his health in this fight */
   private lowSaid = false;
@@ -208,6 +214,12 @@ export class CombatManager {
     this.ultimate = new UltimateDirector(cameraCtrl.camera, cameraCtrl, vfx, sound);
   }
 
+  /** Apply the same level-gap balance to hero attacks, pets, combos and counters. */
+  private outgoingDamage(amount: number): number {
+    if (!this.enemyCtrl) return Math.max(1, Math.round(amount));
+    return Math.max(1, Math.round(amount * levelDisadvantage(this.stats.level, this.enemyCtrl.def.level)));
+  }
+
   /** The duel stage's lunges, side-steps and knock-backs are kept out of the world's walls by this. */
   public setCollisionResolver(fn: (pos: THREE.Vector3, radius: number) => void): void {
     this.choreo.collide = fn;
@@ -228,6 +240,9 @@ export class CombatManager {
     enemy.def.attributes.hp = enemy.def.attributes.maxHp;
 
     this.turnNumber = 1;
+    this.companionQueue = [];
+    this.companionPrompt = null;
+    this.pendingEnemyAction = null;
     this.awaitingInput = true;
     this.activeActorBanner = 'YOUR TURN — SELECT ACTION';
 
@@ -237,7 +252,7 @@ export class CombatManager {
     this.enemyStages = StatusEffectManager.createEmptyStages();
     this.playerCooldowns.clear();
     this.enemyCooldowns.clear();
-    this.companionSigCooldown = 0;
+    this.companionSigCooldowns.clear();
     this.companionComboCooldown = 0;
     this.lowSaid = false;
     this.foeLowSaid = false;
@@ -270,7 +285,7 @@ export class CombatManager {
 
     // PREEMPTIVE STEALTH AMBUSH BONUS!
     if (ambushStrike) {
-      const ambushDmg = Math.max(12, Math.round(enemy.def.attributes.maxHp * 0.2));
+      const ambushDmg = this.outgoingDamage(enemy.def.attributes.maxHp * (enemy.def.isBoss ? 0.05 : 0.2));
       enemy.def.attributes.hp = Math.max(1, enemy.def.attributes.hp - ambushDmg);
       this.enemyPoise = Math.max(0, this.enemyPoise - 55);
       StatusEffectManager.addOrRefreshStatus(this.enemyStatuses, 'exposed', 2);
@@ -281,14 +296,16 @@ export class CombatManager {
       this.vfx.spawnImpactSparks(enemy.position, true);
     }
 
+    const gapFactor = levelDisadvantage(this.stats.level, enemy.def.level);
     const uiState = this.buildUIState();
     this.uiHooks.onCombatStart(uiState);
+    if (gapFactor < 1) this.uiHooks.onBattleLog(`Level disadvantage: outgoing damage is ${Math.round(gapFactor * 100)}% against this foe. Level up to close the gap.`, 'system');
     this.foeBark('engage', { delay: 0.5 });
     this.armStall();
 
     if (ambushStrike) {
       this.uiHooks.onBattleLog(
-        `STEALTH AMBUSH! Preemptive strike deals ${Math.round(enemy.def.attributes.maxHp * 0.2)} damage, Exposes ${enemy.def.name}, and grants +35% Overdrive!`,
+        `STEALTH AMBUSH! Preemptive strike deals ${this.outgoingDamage(enemy.def.attributes.maxHp * (enemy.def.isBoss ? 0.05 : 0.2))} damage, Exposes ${enemy.def.name}, and grants +35% Overdrive!`,
         'crit'
       );
       this.uiHooks.onFloatingText(enemy.position, 'AMBUSH STRIKE!', 'crit');
@@ -320,8 +337,16 @@ export class CombatManager {
     return this.bossPhase2Triggered;
   }
 
+  /** Four assigned class arts occupy the quick slots; empty slots fall back to weapon arts. */
+  public getPlayerQuickSkills(): (SkillDefinition | null)[] {
+    const equipped = this.stats.talentSlots.map(id => id && this.stats.talentUnlocked.includes(id) ? SKILLS_DB[id] ?? null : null);
+    const fallback = this.weapons.getAvailableSkills(this.stats.level).filter(s => !equipped.some(e => e?.id === s.id));
+    return equipped.map(s => s ?? fallback.shift() ?? null);
+  }
+
   public getPlayerSkills(): SkillDefinition[] {
-    return this.weapons.getAvailableSkills(this.stats.level);
+    const quick = this.getPlayerQuickSkills().filter((s): s is SkillDefinition => !!s);
+    return [...quick, ...this.weapons.getAvailableSkills(this.stats.level).filter(s => !quick.some(q => q.id === s.id))];
   }
 
   public getCaptureChanceForOrb(itemId: string): number {
@@ -341,7 +366,36 @@ export class CombatManager {
     if (!this.awaitingInput || !this.enemyCtrl || this.stateManager.state !== GameState.Combat) {
       return;
     }
-    window.clearTimeout(this.stallTimer);
+    if (this.companionPrompt) {
+      const companion = this.companionPrompt;
+      const comp = companion.activeCompanion;
+      const move = action.companionMove;
+      const partner = this.companionQueue.find(c => c.activeCompanion && c.activeCompanion.hp > 0 && c.activeRig);
+      if (action.type !== 'companion_cmd' || !comp || !move || !['strike', 'guard', 'signature', 'combo', 'super'].includes(move)) return;
+      if (move === 'signature' && (this.companionSigCooldowns.get(comp.uid) ?? 0) > 0) return;
+      if ((move === 'combo' || move === 'super') && this.companionComboCooldown > 0) return;
+      if (move === 'super' && !partner) return;
+      window.clearTimeout(this.stallTimer);
+      this.companionPrompt = null;
+      this.awaitingInput = false;
+      this.uiHooks.onCombatStateUpdated(this.buildUIState());
+      if (move === 'super' && partner) {
+        // Both animals spend their follow-up actions; the second cannot act again this turn.
+        this.companionQueue = this.companionQueue.filter(c => c !== partner);
+        this.vfx.spawnOverdriveBurst(this.playerCtrl.position, 0xffbb55);
+        this.cameraCtrl.triggerShake(0.3, 0.3);
+        this.uiHooks.onBattleLog(`SUPER COMBO: ${comp.nickname} and ${partner.activeCompanion!.nickname} join forces!`, 'crit');
+        if (await this.executeCompanionCombo(companion, partner)) return;
+      } else if (move === 'combo') {
+        if (await this.executeCompanionCombo(companion)) return;
+      } else if (move === 'strike' || move === 'signature') {
+        if (await this.executeCompanionDirectedSkill(move === 'signature', companion)) return;
+      } else {
+        this.uiHooks.onBattleLog(`${comp.nickname} holds position.`, 'status');
+      }
+      await this.promptNextCompanionOrEndTurn();
+      return;
+    }
 
     if (action.type === 'overdrive' && this.playerOverdrive < 100) {
       this.uiHooks.onBattleLog(
@@ -350,7 +404,11 @@ export class CombatManager {
       );
       return;
     }
-    if (action.type === 'skill' && action.skillId) {
+    if (action.type === 'skill') {
+      if (!action.skillId || !this.getPlayerSkills().some(skill => skill.id === action.skillId)) {
+        this.uiHooks.onBattleLog('That art is not equipped or available.', 'status');
+        return;
+      }
       const cd = this.playerCooldowns.get(action.skillId) || 0;
       if (cd > 0) {
         this.uiHooks.onBattleLog(`That skill is on cooldown for ${cd} more turn(s)!`, 'status');
@@ -368,13 +426,14 @@ export class CombatManager {
       return;
     }
     if (action.type === 'companion_cmd') {
+      if (!['strike', 'signature', 'combo'].includes(action.companionMove ?? '')) return;
       const comp = this.companions.activeCompanion;
       if (!comp || comp.hp <= 0) {
         this.uiHooks.onBattleLog('No active battle-ready companion available!', 'status');
         return;
       }
-      if (action.companionMove === 'signature' && this.companionSigCooldown > 0) {
-        this.uiHooks.onBattleLog(`Companion signature ability is on cooldown (${this.companionSigCooldown}T)!`, 'status');
+      if (action.companionMove === 'signature' && (this.companionSigCooldowns.get(comp.uid) ?? 0) > 0) {
+        this.uiHooks.onBattleLog(`Companion signature ability is on cooldown!`, 'status');
         return;
       }
       if (action.companionMove === 'combo' && this.companionComboCooldown > 0) {
@@ -387,6 +446,7 @@ export class CombatManager {
       return;
     }
 
+    window.clearTimeout(this.stallTimer);
     this.awaitingInput = false;
     this.playerCounterStance = false;
     this.enemyCounterStance = false;
@@ -405,40 +465,44 @@ export class CombatManager {
       this.enemyRemainingHeals
     );
 
-    const [firstAction, secondAction] = TurnManager.determineTurnOrder(
-      action,
-      enemyAction,
-      playerSnap,
-      enemySnap
-    );
-
-    // Execute First Combatant Action
-    const endedOnFirst = await this.executeSingleAction(firstAction);
-    if (endedOnFirst) return;
-
-    await delay(420);
-
-    // Execute Second Combatant Action (if both combatants still stand)
-    if (this.stats.base.hp > 0 && this.enemyCtrl.def.attributes.hp > 0) {
-      const endedOnSecond = await this.executeSingleAction(secondAction);
-      if (endedOnSecond) return;
+    this.companionQueue = [this.companions, this.companions.second]
+      .filter((c): c is CompanionManager => !!c && !!c.activeCompanion && c.activeCompanion.hp > 0 && !!c.activeRig)
+      .filter(c => !(this.companionUsedCommandThisTurn && c === this.companions));
+    const hasParty = !!this.companions.activeCompanion || !!this.companions.second?.activeCompanion;
+    if (hasParty) {
+      // The party acts in order: hero, each companion, then the enemy.
+      this.pendingEnemyAction = enemyAction;
+      if (await this.executeSingleAction(action)) { this.pendingEnemyAction = null; return; }
+    } else {
+      // Keep the original speed/priority rules for solo duels.
+      const [first, second] = TurnManager.determineTurnOrder(action, enemyAction, playerSnap, enemySnap);
+      if (await this.executeSingleAction(first)) return;
+      await delay(420);
+      if (this.stats.base.hp > 0 && this.enemyCtrl.def.attributes.hp > 0 && await this.executeSingleAction(second)) return;
+      this.pendingEnemyAction = null;
     }
+    await this.promptNextCompanionOrEndTurn();
+  }
 
-    // Active Animal Companion Automatic Follow-Up Assist (if alive & didn't already spend a directed command this turn!)
-    if (
-      !this.companionUsedCommandThisTurn &&
-      this.stats.base.hp > 0 &&
-      this.enemyCtrl.def.attributes.hp > 0
-    ) {
-      const endedOnAssist = await this.executeCompanionAutoAssist();
-      if (endedOnAssist) return;
+  private async promptNextCompanionOrEndTurn(): Promise<void> {
+    if (this.stateManager.state !== GameState.Combat || !this.enemyCtrl) return;
+    const next = this.companionQueue.shift();
+    if (next) {
+      this.companionPrompt = next;
+      this.awaitingInput = true;
+      this.activeActorBanner = `COMPANION: ${next.activeCompanion!.nickname.toUpperCase()} — CHOOSE ACTION`;
+      this.cameraCtrl.returnToDefaultCombatFraming();
+      this.uiHooks.onCombatStateUpdated(this.buildUIState());
+      return;
     }
-
+    const enemyAction = this.pendingEnemyAction;
+    this.pendingEnemyAction = null;
+    if (enemyAction && this.stats.base.hp > 0 && this.enemyCtrl.def.attributes.hp > 0) {
+      await delay(420);
+      if (await this.executeSingleAction(enemyAction)) return;
+    }
     await this.checkBossPhaseTransition();
-
-    const endedAtTurnEnd = await this.processEndOfTurnPhase();
-    if (endedAtTurnEnd) return;
-
+    if (await this.processEndOfTurnPhase()) return;
     this.turnNumber += 1;
     this.awaitingInput = true;
     this.activeActorBanner = `TURN ${this.turnNumber} — YOUR ACTION`;
@@ -538,13 +602,18 @@ export class CombatManager {
       const orbColor =
         orb.id === 'master_snare' ? 0xf59e0b : orb.id === 'silver_snare' ? 0x38bdf8 : 0xd97706;
 
-      // Temporarily shrink beast into orb during shake check!
-      this.enemyCtrl.rootObject.scale.multiplyScalar(0.25);
-      await this.vfx.animateCaptureOrbThrow(actorPos, targetPos, orbColor, shakes, success);
+      // The animal remains full-size during the throw, then is drawn into the orb on contact.
+      const captureRoot = this.enemyCtrl.rootObject;
+      const originalScale = captureRoot.scale.clone();
+      this.playerCtrl.rig.playActionAnimation('cast', 0.8);
+      await this.vfx.animateCaptureOrbThrow(actorPos, targetPos, orbColor, shakes, success, (amount) => {
+        captureRoot.scale.copy(originalScale).multiplyScalar(Math.max(0.001, 1 - amount));
+      });
 
       if (success) {
         this.sound.playVictory();
         this.sound.voices?.hero('tame', { force: true, delay: 0.3 });
+        const previousCompanion = this.companions.activeCompanion;
         const captured = this.companions.addCapturedCompanion(
           this.enemyCtrl.def.wildSpeciesId,
           this.enemyCtrl.def.level,
@@ -559,22 +628,41 @@ export class CombatManager {
         const xpGain = Math.round(this.enemyCtrl.def.xpReward * 1.15);
         const levelUp = ExperienceManager.awardXp(this.stats, xpGain);
         const compUp = this.companions.awardCompanionXp(Math.round(xpGain * 0.6));
+        this.companions.second?.awardCompanionXp(Math.round(xpGain * 0.6));
 
-        // the tamed beat: the orb empties and the new beast steps out at the hero's side under its own name card
-        this.enemyCtrl.rootObject.scale.setScalar(this.enemyCtrl.def.visual.scale);
+        // Show the actual captured species, even when another companion is already equipped.
+        const previousIndex = previousCompanion ? this.companions.roster.indexOf(previousCompanion) : -1;
+        if (previousIndex >= 0) this.companions.setActiveCompanion(this.companions.roster.indexOf(captured), this.playerCtrl.position);
+        this.enemyCtrl.rootObject.scale.copy(originalScale);
         this.poofAway(this.enemyCtrl);
+        this.enemyCtrl.markDefeated();
+        this.tamingReveal = true;
         const tamePos = this.companions.worldPosition.clone();
+        if (this.companions.activeRig) {
+          this.companions.activeRig.root.rotation.y = Math.atan2(actorPos.x - tamePos.x, actorPos.z - tamePos.z);
+        }
         const wild = COMPANIONS_DB[this.enemyCtrl.def.wildSpeciesId];
         const tameColor = wild?.visual.eyeOrGlowColor ?? 0x2dd4bf;
-        const ownShot = this.startTameShot(actorPos, tamePos, 2.3);
+        const ownShot = this.startTameShot(actorPos, tamePos, 4.8);
+        const oldYaw = this.playerCtrl.facingYaw;
+        this.playerCtrl.faceTowards(tamePos);
+        this.playerCtrl.rig.playActionAnimation('bond', 4.5);
         CineOverlay.begin(tameColor, 'Beast Tamed', captured.nickname, 'bond');
         CineOverlay.flash(tameColor, 320, 0.5);
         this.sound.playMountSummon();
         this.cameraCtrl.triggerShake(0.22, 0.5);
         this.vfx.spawnShockwave(tamePos.clone(), tameColor, 2.2);
         this.vfx.spawnAuraRing(tamePos, tameColor);
-        this.companions.activeRig?.setHappy(2.3);
-        await waitSim(2300);
+        this.companions.activeRig?.setHappy(4.8);
+        this.companions.activeRig?.playAction('taunt', 1.4);
+        CineOverlay.say('A bond is forged.', 2800);
+        await waitSim(2200);
+        this.vfx.spawnAuraRing(tamePos, tameColor);
+        CineOverlay.say('Together, we are stronger.', 2200);
+        await waitSim(2600);
+        this.playerCtrl.facingYaw = oldYaw;
+        this.tamingReveal = false;
+        if (previousIndex >= 0) this.companions.setActiveCompanion(previousIndex, this.playerCtrl.position);
         CineOverlay.end();
         if (ownShot) this.cameraCtrl.endCinematic();
         this.cameraCtrl.returnToDefaultCombatFraming();
@@ -597,7 +685,8 @@ export class CombatManager {
         return true;
       } else {
         // Broke free! Restore scale
-        this.enemyCtrl.rootObject.scale.setScalar(this.enemyCtrl.def.visual.scale);
+        this.enemyCtrl.rootObject.scale.copy(originalScale);
+        this.vfx.spawnShockwave(targetPos.clone(), orbColor, 1.8);
         this.sound.playMiss();
         this.uiHooks.onBattleLog(
           `Aargh! ${this.enemyCtrl.def.name} broke free from the ${orb.name}! Weaken it further!`,
@@ -769,6 +858,7 @@ export class CombatManager {
     }
 
     if (skill && skill.powerMultiplier === 0) {
+      if (isPlayer) this.sound.voices?.hero(this.celestialVoice(skill.id) ?? 'heavy', { force: true });
       if (skill.isCounterStance) {
         if (isPlayer) this.playerCounterStance = true;
         else this.enemyCounterStance = true;
@@ -817,7 +907,7 @@ export class CombatManager {
     // Camera: blades, leaps and beast charges get a lateral 3/4 shot that keeps both fighters in frame; gunfire keeps the
     // punchy over-the-shoulder zoom. Enemy attacks wind up over the player's shoulder, then cut to the side as they strike.
     // (the airborne Skyfall Volley also takes the lateral shot so the leap itself is readable)
-    const rangedStrike = ['shoot', 'snipe', 'rapid', 'fan_fire'].includes(strike);
+    const rangedStrike = ['shoot', 'snipe', 'rapid', 'fan_fire', 'cast', 'cast_multi', 'cast_nova'].includes(strike);
     const lowShot = ['jump_slash', 'jump_shot', 'slam', 'dive', 'pounce'].includes(strike);
     if (isPlayer) this.cameraCtrl.triggerActionCutaway(actorPos, targetPos, { side: !rangedStrike, low: lowShot });
     else this.cameraCtrl.triggerActionCutaway(actorPos, targetPos);
@@ -846,7 +936,7 @@ export class CombatManager {
           const comboMult = 1 + Math.min(0.5, (this.playerComboCount - 1) * 0.08);
           const staggerMult = this.enemyStaggeredTurns > 0 ? 1.5 : 1.0;
           const guard = passive?.damageMult && !this.bossPhase2Triggered ? passive.damageMult : 1;
-          finalDmg = Math.max(1, Math.round(finalDmg * comboMult * staggerMult * guard));
+          finalDmg = Math.max(1, Math.round(this.outgoingDamage(finalDmg * comboMult * staggerMult * guard)));
         } else if (parryResult === 'parry') {
           finalDmg = Math.max(0, Math.round(finalDmg * 0.2)); // 80% Perfect Parry Reduction!
           this.vfx.spawnParryClashBurst(targetPos);
@@ -969,7 +1059,10 @@ export class CombatManager {
       color: arcColor,
       speed: speedBoost,
       onStrikeStart: () => {
-        if (isPlayer) this.sound.voices?.hero(calc.hit && calc.isCritical ? 'crit' : isHeavy ? 'heavy' : 'atk');
+        if (isPlayer) {
+          const line = this.celestialVoice(skill?.id) ?? (skill?.id.startsWith('talent_') ? 'talent_attack' : null);
+          this.sound.voices?.hero(line ?? (calc.hit && calc.isCritical ? 'crit' : isHeavy ? 'heavy' : 'atk'), line ? { force: true } : skill ? { chance: 1 } : {});
+        }
         else {
           this.foeBark(isHeavy ? 'heavy' : 'atk');
           this.bossLine('strike', 0, isHeavy ? 0.6 : 0.3);
@@ -1001,8 +1094,8 @@ export class CombatManager {
     // PERFECT PARRY AUTOMATIC RIPOSTE COUNTER-STRIKE & POISE SHRED (a real animated counter, not a floating number)
     if (!isPlayer && (parryResult as string) === 'parry' && this.stats.base.hp > 0 && this.enemyCtrl.def.attributes.hp > 0) {
       await delay(180);
-      const riposteDmg = Math.max(12, Math.round(this.stats.base.attack * 1.15));
-      const riposteStrike = this.weapons.equippedWeapon.subType === 'Staff' ? 'cast' : this.weapons.equippedWeapon.category === 'firearm' ? 'shoot' : 'slash_h';
+      const riposteDmg = this.outgoingDamage(Math.max(12, this.stats.base.attack * 1.15));
+      const riposteStrike = ['Staff', 'Light'].includes(this.weapons.equippedWeapon.subType) ? 'cast' : this.weapons.equippedWeapon.category === 'firearm' ? 'shoot' : 'slash_h';
       await this.choreo.attack(this.combatantOf('player'), this.combatantOf('enemy'), riposteStrike, {
         connects: true,
         reaction: 'hit',
@@ -1045,7 +1138,7 @@ export class CombatManager {
         }
       }
       if (
-        this.enemyCtrl.def.attributes.hp > 0 &&
+        calc.hit && this.enemyCtrl.def.attributes.hp > 0 &&
         weaponEnchant.onHitStatus &&
         Math.random() <= weaponEnchant.onHitStatus.chance
       ) {
@@ -1067,7 +1160,7 @@ export class CombatManager {
     if (!isPlayer && this.stats.base.hp > 0) {
       const gearTotals = this.equipment.getCombinedBonuses();
       if (gearTotals.thornsReflectFraction > 0 && finalDmg > 0) {
-        const thornsDmg = Math.max(3, Math.round(finalDmg * gearTotals.thornsReflectFraction));
+        const thornsDmg = this.outgoingDamage(Math.max(3, finalDmg * gearTotals.thornsReflectFraction));
         this.enemyCtrl.def.attributes.hp = Math.max(0, this.enemyCtrl.def.attributes.hp - thornsDmg);
         this.enemyCtrl.triggerHitFlash();
         this.vfx.spawnImpactSparks(actorPos, false);
@@ -1080,7 +1173,7 @@ export class CombatManager {
     }
 
     if (skill) {
-      this.applySkillSecondaryEffects(isPlayer, skill);
+      this.applySkillSecondaryEffects(isPlayer, skill, calc.hit);
     }
 
     const defenderSurvived = isPlayer
@@ -1091,21 +1184,19 @@ export class CombatManager {
       await delay(300);
       this.sound.playSwordSlash(false);
       this.vfx.spawnSlashArc(actorPos, 0xfacc15, false);
+      const counterDamage = isPlayer ? calc.counterDamageToAttacker : this.outgoingDamage(calc.counterDamageToAttacker);
       if (isPlayer) {
         this.playerCtrl.rig.triggerHitFlash();
-        this.stats.base.hp = Math.max(0, this.stats.base.hp - calc.counterDamageToAttacker);
+        this.stats.base.hp = Math.max(0, this.stats.base.hp - counterDamage);
       } else {
         this.enemyCtrl.triggerHitFlash();
-        this.enemyCtrl.def.attributes.hp = Math.max(
-          0,
-          this.enemyCtrl.def.attributes.hp - calc.counterDamageToAttacker
-        );
+        this.enemyCtrl.def.attributes.hp = Math.max(0, this.enemyCtrl.def.attributes.hp - counterDamage);
       }
       this.uiHooks.onBattleLog(
-        `COUNTER STANCE! ${targetName} parries and strikes back for ${calc.counterDamageToAttacker} damage!`,
+        `COUNTER STANCE! ${targetName} parries and strikes back for ${counterDamage} damage!`,
         'crit'
       );
-      this.uiHooks.onFloatingText(actorPos, `COUNTER -${calc.counterDamageToAttacker}`, 'crit');
+      this.uiHooks.onFloatingText(actorPos, `COUNTER -${counterDamage}`, 'crit');
     }
 
     this.uiHooks.onCombatStateUpdated(this.buildUIState());
@@ -1135,7 +1226,7 @@ export class CombatManager {
     await delay(220);
 
     // flash-draw into the new weapon: a spinning flurry with the blade, a rapid burst with the gun
-    await this.choreo.attack(this.combatantOf('player'), this.combatantOf('enemy'), newW.subType === 'Staff' ? 'cast_multi' : newW.category === 'firearm' ? 'rapid' : 'spin_slash', {
+    await this.choreo.attack(this.combatantOf('player'), this.combatantOf('enemy'), ['Staff', 'Light'].includes(newW.subType) ? 'cast_multi' : newW.category === 'firearm' ? 'rapid' : 'spin_slash', {
       connects: true,
       reaction: 'hit',
       crit: true,
@@ -1149,7 +1240,7 @@ export class CombatManager {
     const calc = DamageCalculator.resolveAttack(pSnap, eSnap);
     this.playerComboCount += 2;
     const staggerMult = this.enemyStaggeredTurns > 0 ? 1.5 : 1.0;
-    const dmg = Math.max(10, Math.round((calc.hit ? calc.finalDamage : pSnap.attributes.attack) * 1.28 * staggerMult));
+    const dmg = this.outgoingDamage(Math.max(10, (calc.hit ? calc.finalDamage : pSnap.attributes.attack) * 1.28 * staggerMult));
 
     this.enemyCtrl.def.attributes.hp = Math.max(0, this.enemyCtrl.def.attributes.hp - dmg);
     this.enemyPoise = Math.max(0, this.enemyPoise - 45);
@@ -1180,6 +1271,15 @@ export class CombatManager {
     return await this.checkBattleEndCondition();
   }
 
+  private celestialVoice(skillId?: string): string | null {
+    if (this.stats.heroClass !== 'celestial') return null;
+    const branch = skillId?.match(/^talent_celestial_([0-5])_[1-3]$/)?.[1];
+    const lines = ['radiance', 'starsight', 'sanctuary', 'orbit', 'judgment', 'ascension'];
+    if (branch !== undefined) return `celestial_${lines[Number(branch)]}`;
+    const arts: Record<string, string> = { light_bolt: 'radiance', light_barrage: 'orbit', light_lance: 'judgment', light_nova: 'ascension', light_starfall: 'starsight', light_focus: 'sanctuary' };
+    return `celestial_${skillId && arts[skillId] ? arts[skillId] : 'attack'}`;
+  }
+
   private async executePlayerOverdriveUltimate(): Promise<boolean> {
     if (!this.enemyCtrl) return false;
     this.playerOverdrive = 0;
@@ -1193,7 +1293,7 @@ export class CombatManager {
     const targetPos = this.enemyCtrl.position.clone();
 
     this.activeActorBanner = `OVERDRIVE ULTIMATE: ${ultName.toUpperCase()}`;
-    this.sound.voices?.hero('ult', { force: true });
+    this.sound.voices?.hero(this.stats.heroClass === 'celestial' ? 'celestial_ultimate' : 'ult', { force: true });
     this.uiHooks.onBattleLog(`${this.stats.name} awakens 100% Aether Resonance: ${ultName}!`, 'crit');
     this.uiHooks.onCombatStateUpdated(this.buildUIState());
 
@@ -1205,7 +1305,7 @@ export class CombatManager {
     const comp = this.companions.activeCompanion;
     const synergy = !!(comp && comp.hp > 0);
     if (comp && synergy) rawUlt += comp.attack * 1.35;
-    const ultDamage = Math.max(28, Math.round(rawUlt));
+    const ultDamage = this.outgoingDamage(Math.max(28, rawUlt));
     const lethal = ultDamage >= this.enemyCtrl.def.attributes.hp;
 
     let landed = false;
@@ -1258,34 +1358,34 @@ export class CombatManager {
     return await this.checkBattleEndCondition();
   }
 
-  private async executeCompanionDirectedSkill(isSignature: boolean): Promise<boolean> {
-    const comp = this.companions.activeCompanion;
-    const def = this.companions.activeDefinition;
-    const rig = this.companions.activeRig;
+  private async executeCompanionDirectedSkill(isSignature: boolean, companion = this.companions, superFollowup = false): Promise<boolean> {
+    const comp = companion.activeCompanion;
+    const def = companion.activeDefinition;
+    const rig = companion.activeRig;
     if (!comp || !def || !rig || !this.enemyCtrl) return false;
 
     const sig = def.signatureSkill;
-    const moveName = isSignature ? sig.name : 'Coordinated Fang Strike';
-    const mult = isSignature ? sig.powerMultiplier : 1.1;
+    const moveName = isSignature ? sig.name : superFollowup ? 'Super Combo Finale' : 'Coordinated Fang Strike';
+    const mult = isSignature ? sig.powerMultiplier : superFollowup ? 1.6 : 1.1;
 
     if (isSignature) {
-      this.companionSigCooldown = sig.cooldown + 1;
+      this.companionSigCooldowns.set(comp.uid, sig.cooldown + 1);
     }
 
-    this.activeActorBanner = `COMPANION: ${comp.nickname.toUpperCase()}`;
-    this.uiHooks.onBattleLog(`${comp.nickname} unleashes ${moveName}!`, 'status');
+    this.activeActorBanner = superFollowup ? `SUPER COMBO: ${comp.nickname.toUpperCase()}` : `COMPANION: ${comp.nickname.toUpperCase()}`;
+    this.uiHooks.onBattleLog(`${comp.nickname} unleashes ${moveName}!`, superFollowup ? 'crit' : 'status');
     this.uiHooks.onCombatStateUpdated(this.buildUIState());
 
-    const startPos = this.companions.worldPosition.clone();
+    const startPos = companion.worldPosition.clone();
     const targetPos = this.enemyCtrl.position.clone();
     this.cameraCtrl.triggerActionCutaway(startPos, targetPos, { side: true, low: true });
 
     const bondMult = 1 + (comp.bond / 100) * 0.2;
     const rawDmg =
       comp.attack * 1.45 * mult * bondMult * (28 / (28 + this.enemyCtrl.def.attributes.defense));
-    const finalDmg = Math.max(5, Math.round(rawDmg * (0.94 + Math.random() * 0.14)));
+    const finalDmg = this.outgoingDamage(Math.max(5, rawDmg * (0.94 + Math.random() * 0.14)));
     const companionC: Combatant = { root: rig.root, human: null, beast: rig, home: startPos.clone() };
-    this.companions.strikeControl = true;
+    companion.strikeControl = true;
     try {
       await this.choreo.attack(companionC, this.combatantOf('enemy'), rig.attackAction(isSignature), {
         connects: true,
@@ -1307,7 +1407,7 @@ export class CombatManager {
         },
       });
     } finally {
-      this.companions.strikeControl = false;
+      companion.strikeControl = false;
     }
 
     if (isSignature) {
@@ -1369,14 +1469,20 @@ export class CombatManager {
    * The companion combo: a short film (comboScripts.ts) in which the hero and his beast work the foe together, a different one for
    * every species. The damage is paid out contact by contact as the film lands them; the species' rider effect follows.
    */
-  private async executeCompanionCombo(): Promise<boolean> {
-    const comp = this.companions.activeCompanion;
-    const def = this.companions.activeDefinition;
-    const rig = this.companions.activeRig;
+  private async executeCompanionCombo(companion = this.companions, partner?: CompanionManager): Promise<boolean> {
+    const comp = companion.activeCompanion;
+    const def = companion.activeDefinition;
+    const rig = companion.activeRig;
     if (!comp || !def || !rig || !this.enemyCtrl) return false;
-    const combo = COMBOS[def.species];
-    if (!combo) return await this.executeCompanionDirectedSkill(false);
-    this.companionComboCooldown = 4;
+    const baseCombo = COMBOS[def.species];
+    if (!baseCombo) return await this.executeCompanionDirectedSkill(false, companion);
+    const partnerRig = partner?.activeRig;
+    const partnerComp = partner?.activeCompanion;
+    const partnerDef = partner?.activeDefinition;
+    const combo = partner && partnerRig && partnerComp && partnerDef
+      ? makeTrioCombo(baseCombo, partnerRig, partnerDef.visual.eyeOrGlowColor, (v) => { partner.gaitOverride = v; })
+      : baseCombo;
+    this.companionComboCooldown = partnerRig ? 5 : 4;
 
     const w = this.weapons.equippedWeapon;
     const snap = this.createPlayerSnapshot();
@@ -1385,13 +1491,17 @@ export class CombatManager {
     // an evolved beast hits harder in the combo: +15% per stage
     const evoMult = 1 + 0.15 * (comp.stage ?? 0);
     const raw = (snap.attributes.attack * 1.25 + w.baseDamage * 1.15 + comp.attack * 1.9 * bondMult) * combo.power * evoMult * (34 / (34 + eDef * 0.55));
-    const total = Math.max(24, Math.round(raw * (0.95 + Math.random() * 0.1)));
+    const primaryDamage = this.outgoingDamage(Math.max(24, raw * (0.95 + Math.random() * 0.1)));
+    // Preserve the previous super combo's second-pet finale damage, now delivered inside the film.
+    const partnerRaw = partnerComp ? partnerComp.attack * 1.45 * 1.6 * (1 + partnerComp.bond / 100 * 0.2) * (28 / (28 + eDef)) : 0;
+    const partnerDamage = partnerComp ? this.outgoingDamage(Math.max(5, partnerRaw * (0.94 + Math.random() * 0.14))) : 0;
+    const total = primaryDamage + partnerDamage;
     const lethal = total >= this.enemyCtrl.def.attributes.hp;
     const n = combo.def.impacts.length;
     const targetPos = this.enemyCtrl.position.clone();
 
     this.activeActorBanner = `COMBO: ${combo.def.name.toUpperCase()}`;
-    this.sound.voices?.hero(`combo_${def.species}`, { force: true });
+    this.sound.voices?.hero(partnerRig ? 'trinity' : `combo_${def.species}`, { force: true });
     this.uiHooks.onBattleLog(`${this.stats.name} and ${comp.nickname} unleash ${combo.def.name}!`, 'crit');
     this.uiHooks.onCombatStateUpdated(this.buildUIState());
 
@@ -1412,7 +1522,10 @@ export class CombatManager {
       this.uiHooks.onCombatStateUpdated(this.buildUIState());
     };
 
-    this.companions.strikeControl = true;
+    companion.strikeControl = true;
+    const partnerStart = partnerRig?.root.position.clone();
+    const partnerRotation = partnerRig?.root.rotation.clone();
+    if (partner) partner.strikeControl = true;
     try {
       await this.ultimate.play(
         {
@@ -1426,14 +1539,21 @@ export class CombatManager {
           },
           beast: rig,
           gait: (v) => {
-            this.companions.gaitOverride = v;
+            companion.gaitOverride = v;
           },
         },
         combo
       );
     } finally {
-      this.companions.strikeControl = false;
-      this.companions.gaitOverride = null;
+      companion.strikeControl = false;
+      companion.gaitOverride = null;
+      if (partner) { partner.strikeControl = false; partner.gaitOverride = null; }
+      if (partnerRig && partnerStart && partnerRotation) {
+        partnerRig.cancelAction();
+        partnerRig.root.visible = true;
+        partnerRig.root.position.copy(partnerStart);
+        partnerRig.root.rotation.copy(partnerRotation);
+      }
       while (next < n) apply(next++);
     }
 
@@ -1519,7 +1639,7 @@ export class CombatManager {
     return await this.checkBattleEndCondition();
   }
 
-  private applySkillSecondaryEffects(actorIsPlayer: boolean, skill: SkillDefinition): void {
+  private applySkillSecondaryEffects(actorIsPlayer: boolean, skill: SkillDefinition, targetHit = true): void {
     if (!this.enemyCtrl) return;
     const actorName = actorIsPlayer ? this.stats.name : this.enemyCtrl.def.name;
     const targetName = actorIsPlayer ? this.enemyCtrl.def.name : this.stats.name;
@@ -1549,7 +1669,7 @@ export class CombatManager {
       }
     }
 
-    if (skill.targetDebuff) {
+    if (targetHit && skill.targetDebuff) {
       const res = StatusEffectManager.applyStageChange(
         targetStages,
         skill.targetDebuff.stat,
@@ -1592,7 +1712,7 @@ export class CombatManager {
       ? this.enemyCtrl.def.attributes.hp > 0
       : this.stats.base.hp > 0;
 
-    if (targetAlive && skill.targetStatus && Math.random() <= skill.targetStatus.chance) {
+    if (targetHit && targetAlive && skill.targetStatus && Math.random() <= skill.targetStatus.chance) {
       const res = StatusEffectManager.addOrRefreshStatus(
         targetStatuses,
         skill.targetStatus.id,
@@ -1637,7 +1757,28 @@ export class CombatManager {
       if (this.enemyCtrl.def.bossIsland !== undefined) this.bossSay('phase2', BOSS_LINES[this.enemyCtrl.def.bossIsland]?.p2 ?? this.enemyCtrl.def.phase2Quote ?? '', 0.4, true);
       this.uiHooks.onFloatingText(this.enemyCtrl.position, this.enemyCtrl.isMonster ? 'ENRAGED!' : 'PHASE II: OVERDRIVE!', 'crit');
       this.uiHooks.onCombatStateUpdated(this.buildUIState());
-      await delay(850);
+      // A short phase reveal belongs to the key-holder's duel, and yields cleanly to any film already using the camera.
+      const foe = this.enemyCtrl;
+      const ownShot = !this.cameraCtrl.cinematicActive && !foe.isMonster;
+      if (ownShot) {
+        const start = performance.now(), duration = 2600;
+        const target = foe.position.clone();
+        const dir = this.playerCtrl.position.clone().sub(target).setY(0).normalize();
+        if (dir.lengthSq() < .01) dir.set(0,0,1);
+        const side = new THREE.Vector3(-dir.z,0,dir.x);
+        const height = Math.max(1.8, foe.bodyHeight);
+        CineOverlay.begin(prof?.aura ?? 0xffbb66, '', '', 'menace');
+        CineOverlay.showTitle('PHASE II', foe.def.name);
+        this.cameraCtrl.startCinematic((_u, out) => {
+          const t = Math.min(1, (performance.now()-start)/duration);
+          out.pos.copy(target).addScaledVector(dir, 4.6-1.0*t).addScaledVector(side, 1.8-0.5*t);
+          out.pos.y = target.y + height * (.65 + .12*t);
+          out.look.copy(target).setY(target.y + height*.72);
+          out.fov = 43 - t*7; out.roll = .025*(1-t); out.shake = .012;
+        }, () => Math.min(1,(performance.now()-start)/duration));
+      }
+      try { await delay(ownShot ? 2600 : 850); }
+      finally { if (ownShot) { this.cameraCtrl.endCinematic(); CineOverlay.end(); } }
     }
   }
 
@@ -1735,7 +1876,8 @@ export class CombatManager {
       this.enemyCtrl.def.name,
       this.enemyCtrl.def.attributes.maxHp,
       this.enemyCtrl.def.attributes.hp,
-      this.enemyStatuses
+      this.enemyStatuses,
+      (this.enemyCtrl.def.isBoss ? 0.03 : 0.09) * levelDisadvantage(this.stats.level, this.enemyCtrl.def.level)
     );
     this.enemyCtrl.def.attributes.hp = eTick.newHp;
     this.enemyStatuses = eTick.remaining;
@@ -1776,8 +1918,9 @@ export class CombatManager {
       else this.enemyCooldowns.set(k, v - 1);
     }
     if (this.companionComboCooldown > 0) this.companionComboCooldown = Math.max(0, this.companionComboCooldown - 1);
-    if (this.companionSigCooldown > 0) {
-      this.companionSigCooldown = Math.max(0, this.companionSigCooldown - 1);
+    for (const [id, cooldown] of this.companionSigCooldowns) {
+      if (cooldown <= 1) this.companionSigCooldowns.delete(id);
+      else this.companionSigCooldowns.set(id, cooldown - 1);
     }
     if (this.enemyStaggeredTurns > 0) {
       this.enemyStaggeredTurns = Math.max(0, this.enemyStaggeredTurns - 1);
@@ -1881,6 +2024,7 @@ export class CombatManager {
       this.inventory.addGold(bonusGold);
       const levelUp = ExperienceManager.awardXp(this.stats, def.xpReward);
       const compRes = this.companions.awardCompanionXp(Math.round(def.xpReward * 0.75));
+      this.companions.second?.awardCompanionXp(Math.round(def.xpReward * 0.75));
 
       if (def.isBoss && def.bossIsland !== undefined) this.bossSay('defeat', BOSS_LINES[def.bossIsland]?.defeat ?? BOSSES[Math.min(BOSSES.length - 1, def.bossIsland)].defeat, 0.5, true);
       window.clearTimeout(this.stallTimer);
@@ -2035,6 +2179,14 @@ export class CombatManager {
     return {
       turnNumber: this.turnNumber,
       awaitingPlayerInput: this.awaitingInput,
+      companionPrompt: this.companionPrompt?.activeCompanion && this.companionPrompt.activeDefinition ? {
+        nickname: this.companionPrompt.activeCompanion.nickname, hp: this.companionPrompt.activeCompanion.hp, maxHp: this.companionPrompt.activeCompanion.maxHp,
+        signatureName: this.companionPrompt.activeDefinition.signatureSkill.name,
+        signatureCooldown: this.companionSigCooldowns.get(this.companionPrompt.activeCompanion.uid) ?? 0,
+        comboName: COMBOS[this.companionPrompt.activeDefinition.species]?.def.name ?? 'Combo',
+        comboCooldown: this.companionComboCooldown,
+        partner: this.companionQueue.find(c => c.activeCompanion && c.activeCompanion.hp > 0 && c.activeRig)?.activeCompanion?.nickname ?? null,
+      } : null,
       activeActorBanner: this.activeActorBanner,
       playerName: this.stats.name,
       playerLevel: this.stats.level,
@@ -2061,7 +2213,7 @@ export class CombatManager {
               maxHp: comp.maxHp,
               signatureName: compDef.signatureSkill.name,
               signatureDesc: compDef.signatureSkill.description,
-              signatureCooldown: this.companionSigCooldown,
+              signatureCooldown: this.companionSigCooldowns.get(comp.uid) ?? 0,
               auraText: compDef.passiveAuraText,
               comboName: COMBOS[compDef.species]?.def.name ?? '',
               comboDesc: COMBOS[compDef.species]?.desc ?? '',

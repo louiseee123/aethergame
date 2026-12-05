@@ -9,7 +9,15 @@ export interface LevelUpResult {
 
 export class ExperienceManager {
   public static calculateXpForLevel(level: number): number {
-    return Math.round(80 * Math.pow(1.32, level - 1));
+    return Math.round(80 * Math.pow(1.16, Math.max(0, level - 1)));
+  }
+
+  /** Preserve fractional progress when an older save uses a different XP curve. */
+  public static normalizeProgress(stats: CharacterStats): void {
+    const next = this.calculateXpForLevel(stats.level);
+    const old = Math.max(1, stats.xpToNext || next);
+    stats.xp = Math.max(0, Math.round(stats.xp * next / old));
+    stats.xpToNext = next;
   }
 
   public static awardXp(stats: CharacterStats, amount: number): LevelUpResult {
@@ -35,9 +43,7 @@ export class ExperienceManager {
       stats.unspentStatPoints += 3;
       statPointsAwarded += 3;
 
-      if (stats.level === 3) {
-        messages.push('Unlocked Lv.3 Mastery Skills: Deadeye Sight & Aether Temper!');
-      }
+      if (stats.level <= 35 && stats.level % 2 === 1) messages.push('Earned a class skill point. Open Skills to learn an art.');
     }
 
     return {

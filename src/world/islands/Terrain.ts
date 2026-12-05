@@ -3,6 +3,7 @@
 // marble veins, neon grid ...). The village, colosseum, citadel and fixed camps are flattened so gameplay stays put.
 import * as THREE from 'three';
 import type { IslandDefinition } from '../../data/islands';
+import { DEN_X, DEN_Z, frontierPath } from '../../data/worldLayout';
 
 type Pal = IslandDefinition['palette'];
 
@@ -106,7 +107,7 @@ const RAW: Raw[] = [
     const step = 1.5;
     const t = n / step;
     const fl = Math.floor(t);
-    return (fl + ss(0.78, 0.97, t - fl)) * step - ss(98, 128, r) * 26;
+    return (fl + ss(0.78, 0.97, t - fl)) * step - ss(98, 128, r) * (1 - ss(155, 185, r)) * 26;
   },
   // 9 ------ Omega Aether Nexus: faceted plates and jagged shards
   (x, z, _r, rim) => {
@@ -199,6 +200,7 @@ export function makeTerrain(index: number, pal: Pal): TerrainDef {
   const cAsh0 = new THREE.Color(pal.citadelColor);
   const tmp = new THREE.Color();
   const MUD = new THREE.Color(0x4a3f2e);
+  const lairAsh = new THREE.Color(index === 2 || index === 7 ? 0x353f45 : index === 9 ? 0x20192e : 0x302b29);
   const cBase = new THREE.Color(colors?.base ?? 0);
   const cCrest = new THREE.Color(colors?.crest ?? 0);
   const cTrough = new THREE.Color(colors?.trough ?? 0);
@@ -213,9 +215,12 @@ export function makeTerrain(index: number, pal: Pal): TerrainDef {
   const ground = (x: number, z: number): number => {
     const r = Math.hypot(x, z);
     if (r < 25) return 0;
-    const rim = Math.pow(Math.max(0, r - 96) * 0.11, 1.65);
+    // Preserve the old landscape while keeping the newly reachable outer highlands walkable.
+    const rim = Math.pow(Math.max(0, Math.min(r, 140) - 96) * 0.11, 1.65);
     let h = raw(x, z, r, rim);
     let k = ss(25, 41, r);
+    // The expanded village lanes and outer homes need a level foundation, with a soft edge into the biome.
+    k = Math.min(k, Math.max(ss(33, 41, Math.abs(x)), ss(23, 30, Math.abs(z - 7))));
     k = Math.min(k, ss(9.5, 21, Math.hypot(x - 24, z + 8)));
     for (const s of SITES) k = Math.min(k, ss(s[2], s[3], Math.hypot(x - s[0], z - s[1])));
     const dRoad = roadDistance(x, z);
@@ -228,7 +233,18 @@ export function makeTerrain(index: number, pal: Pal): TerrainDef {
     }
     const dC = Math.hypot(x, z + 92);
     const w = 1 - ss(22, 36, dC);
-    return h * (1 - w) + 2.1 * w;
+    h = h * (1 - w) + 2.1 * w;
+    // A level remote den with a continuous, dry route from the eastern road on every biome.
+    const lr = Math.hypot(DEN_X, DEN_Z);
+    const lrim = Math.pow(Math.max(0, Math.min(lr, 140) - 96) * 0.11, 1.65);
+    const denLevel = Math.max(2.5, raw(DEN_X, DEN_Z, lr, lrim));
+    const { distance, progress } = frontierPath(x, z);
+    const path = 1 - ss(7, 18, distance);
+    const roadHeight = 0.35 + (denLevel - 0.35) * progress;
+    h = h * (1 - path) + roadHeight * path;
+    const denBlend = 1 - ss(18, 30, Math.hypot(x - DEN_X, z - DEN_Z));
+    h = h * (1 - denBlend) + denLevel * denBlend;
+    return h;
   };
 
   // Ponds sit in a real bowl: a flat bed under the water, a low bank that keeps the water in on the downhill side,
@@ -280,6 +296,10 @@ export function makeTerrain(index: number, pal: Pal): TerrainDef {
     if (Math.hypot(x, z - 4) < 20) out.copy(cTown);
     else if (Math.hypot(x, z + 92) < 28) out.copy(cCit);
     else if (onMain || onEast || onWest) out.copy(cRoad);
+    else {
+      const { distance } = frontierPath(x, z);
+      out.lerp(cRoad, (1 - ss(3.5, 7, distance)) * 0.78);
+    }
     // wet mud on the bed and the bank of every pond
     if (WET) {
       for (const l of lakes) {
@@ -288,7 +308,11 @@ export function makeTerrain(index: number, pal: Pal): TerrainDef {
         if (under > -0.3) out.lerp(tmp.copy(out).multiplyScalar(0.5).lerp(MUD, 0.45), ss(-0.3, 0.12, under) * 0.8);
       }
     }
-    out.offsetHSL(0, 0, Math.sin(x * 0.31) * Math.cos(z * 0.29) * 0.04);
+    // A gradual ring of dead, ashen ground around the den, on every island.
+    // The underlying frontier path and collision heights stay intact.
+    const blight = 1 - ss(27, 65, Math.hypot(x - DEN_X, z - DEN_Z));
+    out.lerp(lairAsh, blight * 0.88);
+    out.offsetHSL(0, 0, Math.sin(x * 0.31) * Math.cos(z * 0.29) * (0.04 - 0.025 * blight));
   };
 
   return {
@@ -296,7 +320,7 @@ export function makeTerrain(index: number, pal: Pal): TerrainDef {
     paint,
     detail: index,
     waterLevel: index === 4 ? -0.3 : null,
-    segs: 150,
+    segs: 280,
     lakes,
   };
 }

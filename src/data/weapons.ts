@@ -11,6 +11,7 @@ export const RARITY_ORDER: LootRarity[] = [
   'Masterwork',
   'Legendary',
   'Mythic',
+  'Ascendant',
 ];
 
 export const RARITY_CONFIG: Record<
@@ -78,6 +79,15 @@ export const RARITY_CONFIG: Record<
     cssColor: '#fb7185',
     stars: '★★★★★★',
     passiveLabel: '+72% Rarity Power, +14% Crit & Crimson Corona',
+  },
+  Ascendant: {
+    damageMult: 2.34,
+    bonusCrit: 23,
+    bonusAcc: 8,
+    colorHex: 0x81e4d7,
+    cssColor: '#9de8d8',
+    stars: '✦ ASCENDANT ✦',
+    passiveLabel: '+134% Rarity Power & +23% Crit',
   },
   Mythic: {
     damageMult: 1.98,
@@ -591,7 +601,7 @@ export function getEffectiveWeaponDamage(weapon: WeaponDefinition): number {
   const baseRarMult = baseWep ? RARITY_CONFIG[baseWep.rarity].damageMult : 1.0;
   const curRarMult = RARITY_CONFIG[weapon.rarity]?.damageMult ?? 1.0;
   const relativeRarityBoost = Math.max(1.0, curRarMult / baseRarMult);
-  return Math.round(weapon.baseDamage * (1 + weapon.upgradeLevel * 0.16) * enchantMult * relativeRarityBoost);
+  return Math.round(weapon.baseDamage * (1 + weapon.upgradeLevel * 0.16) * (1 + Math.max(0, Math.min(5, weapon.resonanceLevel ?? 0)) * 0.08) * enchantMult * relativeRarityBoost);
 }
 
 export function getEffectiveWeaponCrit(weapon: WeaponDefinition): number {

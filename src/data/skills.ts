@@ -2,6 +2,7 @@ import { SkillDefinition } from '../core/types';
 import { BOSS_SKILLS } from './bossSkills';
 import { MONSTER_SKILLS } from './monsters';
 import { CLASS_SKILLS } from './classSkills';
+import { TALENT_SKILLS } from './talents';
 
 export const SKILLS_DB: Record<string, SkillDefinition> = {
   // === FIREARM SKILLS ===
@@ -242,3 +243,14 @@ export const SKILLS_DB: Record<string, SkillDefinition> = {
 Object.assign(SKILLS_DB, BOSS_SKILLS);
 Object.assign(SKILLS_DB, MONSTER_SKILLS);
 Object.assign(SKILLS_DB, CLASS_SKILLS);
+Object.assign(SKILLS_DB, TALENT_SKILLS);
+
+// Celestial light forms keep the original staff arts' combat values but have their own names and identity.
+for (const [id, source, name, description] of [
+  ['light_bolt', 'arcane_bolt', 'Dawn Bolt', 'A swift bolt of conjured light (+1 Priority).'],
+  ['light_barrage', 'hexbarrage', 'Radiant Barrage', 'Three rays of light impair Accuracy and may Weaken.'],
+  ['light_lance', 'void_lance', 'Sunlance', 'A piercing lance of sunlight that may Expose.'],
+  ['light_nova', 'storm_nova', 'Solar Nova', 'A fan of six radiant bolts that lowers Defense.'],
+  ['light_starfall', 'starfall', 'Starfall', 'Rain stars from above. May Stun.'],
+  ['light_focus', 'arcane_focus', 'Luminous Focus', 'Gather light: Focused for 3 turns and Attack +1.'],
+] as const) SKILLS_DB[id] = { ...CLASS_SKILLS[source], id, name, description };

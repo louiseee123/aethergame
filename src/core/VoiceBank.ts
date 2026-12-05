@@ -120,6 +120,21 @@ export class VoiceBank {
     });
   }
 
+  /** Opening-film lines use the same voice bus, mute setting and selected hero pitch as battle barks. */
+  public arrival(kind: 'where' | 'hands' | 'realm'): void {
+    if (!this.enabled) return;
+    const lengths = { where: 2.01, hands: 4.31, realm: 7.24 };
+    this.play({ f: `arrival/${kind}.mp3`, d: lengths[kind] }, 4, 0, 1, this.heroRate);
+  }
+
+  public warmArrival(): void {
+    for (const name of ['where', 'hands', 'realm']) void this.bytes(`arrival/${name}.mp3`).catch(() => undefined);
+  }
+
+  public prepareArrival(): void {
+    for (const name of ['where', 'hands', 'realm']) void this.buffer(`arrival/${name}.mp3`);
+  }
+
   private bytes(f: string): Promise<ArrayBuffer> {
     let p = this.raw.get(f);
     if (!p) {
@@ -241,9 +256,22 @@ export class VoiceBank {
     return d;
   }
 
+  /** Cache the key-holder's recorded lines before its duel begins. */
+  public warmBoss(island: number): void {
+    void this.loading.then(() => {
+      for (const clip of Object.values(this.man?.boss?.[String(island)] ?? {})) void this.bytes(clip.f).catch(() => undefined);
+    });
+  }
+
   /** a Sovereign speaks one of its scripted lines (found by the exact text): returns its length (0 = no recording) */
   public boss(island: number, text: string, delay = 0): number {
-    const clip = this.enabled ? this.man?.boss?.[String(island)]?.[lineHash(text)] : undefined;
+    if (!this.enabled) return 0;
+    if (!this.man) {
+      const token = this.ftoken;
+      void this.loading.then(() => { if (this.enabled && this.man && this.ftoken === token) this.boss(island, text, delay); });
+      return 0;
+    }
+    const clip = this.man.boss?.[String(island)]?.[lineHash(text)];
     if (!clip) return 0;
     return this.playFoe(clip, 9, delay, 1.05, 1);
   }

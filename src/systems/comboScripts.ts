@@ -907,3 +907,88 @@ export const COMBOS: Record<string, ComboDef> = {
   bear: { species: 'bear', def: BEAR_DEF, script: bear, power: 1.15, color: 0xf5b13b, shares: [0.28, 0.22, 0.5], extra: 'weaken', desc: 'Charge, launch, double quake. Weakens.' },
   stag: { species: 'stag', def: STAG_DEF, script: stag, power: 0.95, color: 0x5eead4, shares: [0.22, 0.12, 0.12, 0.54], extra: 'heal', desc: 'Rune stampede, antler beam. Heals you.' },
 };
+
+// The rarer companions use the same director contract, with their own named
+// attack and rider. These rigs can all play the shared choreographic actions.
+COMBOS.dragon = { ...COMBOS.lynx, species: 'dragon', def: { ...COMBOS.lynx.def, id: 'combo_dragon', name: 'Dragonfire Covenant', tag: 'Dragon · Combo' }, color: 0xff7136, extra: 'stun', desc: 'A dragonfire assault with a chance to stun.' };
+COMBOS.koi = { ...COMBOS.stag, species: 'koi', def: { ...COMBOS.stag.def, id: 'combo_koi', name: 'Moonwater Accord', tag: 'Koi · Combo' }, color: 0x60dfe3, extra: 'heal', desc: 'A moonlit current that also heals you.' };
+COMBOS.manta = { ...COMBOS.hawk, species: 'manta', def: { ...COMBOS.hawk.def, id: 'combo_manta', name: 'Tempest Wing', tag: 'Manta · Combo' }, color: 0x77d8ff, extra: 'expose', desc: 'A sweeping aerial strike that exposes the foe.' };
+COMBOS.serpent = { ...COMBOS.wolf, species: 'serpent', def: { ...COMBOS.wolf.def, id: 'combo_serpent', name: 'Undertow Coil', tag: 'Serpent · Combo' }, color: 0x4ccfca, extra: 'weaken', desc: 'A circling assault that weakens the foe.' };
+COMBOS.angler = { ...COMBOS.bear, species: 'angler', def: { ...COMBOS.bear.def, id: 'combo_angler', name: 'Abyssal Ambush', tag: 'Angler · Combo' }, color: 0xc084fc, extra: 'expose', desc: 'A deepwater ambush that exposes the foe.' };
+
+/** A single coordinated film for the hero and both active companions. The caller owns the second rig and restores it. */
+export function makeTrioCombo(primary: ComboDef, partner: import('../world/AnimalRig').AnimalRig, partnerColor: number, partnerGait: (speed: number | null) => void): ComboDef {
+  const start = partner.root.position.clone();
+  const route: Wp[] = [];
+  const previous = start.clone();
+  const partnerPos = new THREE.Vector3();
+  const partnerDelta = new THREE.Vector3();
+  let yaw = partner.root.rotation.y;
+  const spec: UltScript = {
+    eye: [0, 0.01, 0.02, 0.03],
+    keys(c) {
+      setup(c);
+      const st = S(c), d = st.dm, m = st.mk;
+      st.D = {
+        beast: [W(0, m.aB, m.rB, m.yB), W(0.12, m.aB, m.rB, m.yB), W(0.3, 1.25, d.ring, 0, 'out'), W(0.43, 1.1, d.near, 0, 'in', 0.4), W(0.58, 2.0, d.ring, 0, 'out'), W(0.76, 0.9, d.near, d.mid * 0.35, 'in', 0.8), W(0.9, 1.1, d.ring, 0, 'out'), W(1, m.aB, m.rB, m.yB)],
+        hero: [W(0, m.aH, m.rH), W(0.2, m.aH, m.rH), W(0.48, -0.5, hr(c, d.hnear), 0, 'out'), W(0.62, -0.8, hr(c, d.hnear + 1)), W(0.76, -0.15, hr(c, d.hnear), hy(c, d.mid * 0.3), 'in', c.gun ? 0 : 0.5), W(0.9, -0.4, hr(c, d.hnear + 2)), W(1, m.aH, m.rH)],
+        gait: u => (u > 0.13 && u < 0.39) || (u > 0.48 && u < 0.72) ? 1.25 : null,
+        face: u => u > 0.38 && u < 0.5 || u > 0.72 && u < 0.85,
+        autoPitch: true,
+      };
+      const bAngle = c.angE(start);
+      const bRadius = Math.hypot(start.x - c.E.x, start.z - c.E.z);
+      route.splice(0, route.length, W(0, bAngle, bRadius, start.y - c.E.y), W(0.12, bAngle, bRadius, start.y - c.E.y), W(0.3, -1.35, d.ring, 0, 'out'), W(0.53, -1.15, d.near, 0, 'in', 0.55), W(0.65, -2.1, d.ring, 0, 'out'), W(0.76, -0.95, d.near, d.mid * 0.35, 'in', 0.8), W(0.9, -1.3, d.ring, 0, 'out'), W(1, bAngle, bRadius, start.y - c.E.y));
+      const k: Key[] = [];
+      shot(k, 0, 0.17, TEAM(c, 5.8, 2.0, 0.8), TLOOK(c, 2.5, 1), 52, TEAM(c, 4.5, 1.6, 1.0), TLOOK(c, 2.8, 1), 44);
+      shot(k, 0.17, 0.42, P(c, 0, d.ring * 1.8, 2.8 * d.ks), LF(c), 55, P(c, 0.55, d.ring * 1.45, 1.8 * d.ks), LF(c), 48);
+      shot(k, 0.42, 0.63, P(c, -1.9, d.ring + 3 * d.ks, 1.1 * d.ks), LF(c), 48, P(c, -0.8, d.ring + 2.5 * d.ks, 1.5 * d.ks), LF(c), 46);
+      shot(k, 0.63, 0.85, P(c, 0.1, d.ring * 1.7, 3 * d.ks), LF(c, 0.3), 50, P(c, -0.2, d.ring * 1.3, 2.0 * d.ks), LF(c, 0.3), 42, { sh: 0.12 });
+      shot(k, 0.85, 1, P(c, -0.8, d.ring * 1.8, 2.5 * d.ks), LF(c), 50, P(c, -1.1, d.ring * 2.1, 3 * d.ks), LF(c), 56);
+      return k;
+    },
+    cues(c) {
+      return [
+        { u: 0.01, fn: () => { act(c, 'windup', 'aim', 1.0); beastAct(c, 'roar', 0.8); partner.playAction('roar', 0.8); c.sound.playBuff(true); c.vfx.spawnAuraRing(c.H, c.color); } },
+        { u: 0.3, fn: () => { beastAct(c, c.beast?.attackAction(false) ?? 'pounce', 0.8); c.sound.playDodgeWhoosh(); } },
+        { u: 0.43, fn: () => { act(c, 'slash', 'rapid', 0.65); partner.playAction(partner.attackAction(false), 0.8); } },
+        { u: 0.64, fn: () => { act(c, 'jump_slash', 'jump_shot', 1.0); beastAct(c, c.beast?.attackAction(true) ?? 'pounce', 0.9); partner.playAction(partner.attackAction(true), 0.9); c.sound.playUltTick(1.2); } },
+        { u: 0.88, fn: () => { act(c, 'victory', 'victory', 1.0); beastAct(c, 'roar', 0.8); partner.playAction('roar', 0.8); } },
+      ];
+    },
+    tick(c, u, dt) {
+      drive(c, dt);
+      const p = evalRoute(c, route, u, partnerPos);
+      const delta = partnerDelta.subVectors(p, previous).setY(0);
+      const facing = (u > 0.48 && u < 0.57) || (u > 0.72 && u < 0.86) ? yawTo(c, p) : delta.lengthSq() > 0.0001 ? Math.atan2(delta.x, delta.z) : yaw;
+      yaw = turnTo(yaw, facing, dt, 15);
+      partner.root.position.copy(p);
+      partner.root.rotation.set(0, yaw, 0);
+      previous.copy(p);
+      partnerGait((u > 0.15 && u < 0.48) || (u > 0.57 && u < 0.72) ? 1.2 : null);
+    },
+    hit(c, i, n) {
+      const last = i === n - 1;
+      const tint = i === 1 ? partnerColor : c.color;
+      c.sound.playHit(last);
+      if (i === 2 || last) heroStrike(c, last ? -0.6 : 0.6, last ? 1.3 : 0.8);
+      c.vfx.spawnImpactPop(c.E, tint, last);
+      c.vfx.spawnImpactSparks(c.E, last);
+      if (last) {
+        c.vfx.spawnShockwave(c.E, partnerColor, Math.min(2.2, c.k));
+        c.frame(3, c.gun ? 'gun' : 'slash', -0.6, c.gun ? null : 'x');
+        c.flash(0xffffff, 220, 0.4);
+        c.sound.playSlamBoom();
+        c.react('blown', 1.0);
+        c.shake(0.6, 0.45);
+        c.slow(0.4, 350);
+        c.stop(90);
+      } else {
+        c.react('flinch', 0.7);
+        c.shake(0.2, 0.16);
+        c.stop(40);
+      }
+    },
+  };
+  return { ...primary, def: { id: 'combo_trio', action: 'none', dur: 6.6, impacts: [0.42, 0.53, 0.62, 0.77], name: 'Trinity Assault', tag: 'Hero + Two Companions' }, script: spec, shares: [0.2, 0.2, 0.2, 0.4] };
+}

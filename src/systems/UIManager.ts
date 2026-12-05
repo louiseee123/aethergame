@@ -15,6 +15,7 @@ import { CLASS_ORDER, GLOW_SWATCHES, HERO_CLASSES, classDef } from '../data/clas
 import { COMPANIONS_DB } from '../data/companions';
 import { ENCHANTMENTS_DB, GEAR_ENCHANTMENT_IDS, WEAPON_ENCHANTMENT_IDS } from '../data/enchantments';
 import { ISLANDS_DB } from '../data/islands';
+import { WORLD_BOUND, DEN_X, DEN_Z, LAIR_PATH } from '../data/worldLayout';
 import { ITEMS_DB } from '../data/items';
 import { getEffectiveWeaponCrit, getEffectiveWeaponDamage, RARITY_CONFIG, RARITY_ORDER, WEAPONS_DB } from '../data/weapons';
 import { weaponIconFilter, weaponIconUrl } from '../world/ronin/weaponIcons';
@@ -29,6 +30,7 @@ import { SaveSystem } from './SaveSystem';
 import { WeaponManager } from './WeaponManager';
 import { MenuOverlay } from '../ui/MenuOverlay';
 import { CreatorPanel } from '../ui/CreatorPanel';
+import { HomeScreen } from '../ui/HomeScreen';
 import type { CreatorState, StageControl, StagePose } from '../ui/CreatorPanel';
 import { DialogueBox } from '../ui/DialogueBox';
 import { bossPortrait } from '../world/BossFx';
@@ -64,13 +66,15 @@ export interface UIManagerActions {
   /** the 3D stage (drag / spin / zoom) */
   stage?: StageControl;
   onStartNewGame: (profile: CustomizationProfile) => void;
-  onContinueSavedGame: () => void;
+  onContinueSavedGame: () => boolean;
   onSaveRequested: () => void;
+  onTalentChanged?: () => void;
   onCombatActionSelected: (action: CombatAction) => void;
   onVictoryContinue: () => void;
   onDefeatRespawn: () => void;
   onModalVisibilityChange: (open: boolean) => void;
   onSelectActiveCompanion: (index: number) => void;
+  onSelectSecondCompanion: (index: number) => void;
   /** the Beasts tab: this beast is ready to evolve (the game pays the shards and plays the film) */
   onEvolveCompanion?: (index: number) => void;
   /** a pat on the head for the beast that is out */
@@ -110,6 +114,10 @@ export interface UIManagerActions {
 export class UIManager {
   private root: HTMLElement;
   private startModal!: HTMLElement;
+  private homeScreen!: HomeScreen;
+  private homeRoot!: HTMLElement;
+  private newGameConfirm!: HTMLElement;
+  private pendingNewGame: (() => void) | null = null;
   private creator: CreatorPanel | null = null;
   private explorationHud!: HTMLElement;
   private challengeOverlay!: HTMLElement;
@@ -118,7 +126,6 @@ export class UIManager {
   private menuModal!: HTMLElement;
   private pauseModal!: HTMLElement;
   private paintPause: () => void = () => {};
-  private paintDockToggles: () => void = () => {};
   private overlay!: MenuOverlay;
   private dialogue!: DialogueBox;
   private promptKey = '';
@@ -149,6 +156,13 @@ export class UIManager {
   private hudOrbChip!: HTMLElement;
   private hudStatPts!: HTMLElement;
   private minimapCtx!: CanvasRenderingContext2D;
+  private expandedMapCtx!: CanvasRenderingContext2D;
+  private resetMobileControls: () => void = () => {};
+  private mapModal!: HTMLElement;
+  private mapCenter = { x: 0, z: 0 };
+  private mapZoom = 1;
+  private mapDetails = false;
+  private mapDrag: { id: number; x: number; y: number } | null = null;
 
   // Combat UI refs
   private turnBannerEl!: HTMLElement;
@@ -169,6 +183,7 @@ export class UIManager {
     | 'waygates'
     | 'items'
     | 'stats'
+    | 'skills'
     | 'forge'
     | 'shop' = 'weapons';
   private selectedEnchantTarget: { kind: 'weapon' | 'head' | 'body'; idx: number } = {
@@ -196,7 +211,9 @@ export class UIManager {
       companions,
       getIslandProgress: () => actions.getIslandProgress(),
       getKnownRunes: () => actions.getKnownRunes(),
+      onTalentChanged: () => actions.onTalentChanged?.(),
       onSelectActiveCompanion: (i) => actions.onSelectActiveCompanion(i),
+      onSelectSecondCompanion: (i) => actions.onSelectSecondCompanion(i),
       onEvolveCompanion: (i) => actions.onEvolveCompanion?.(i),
       onFastTravelTo: (x, z, n) => actions.onFastTravelTo(x, z, n),
       onTeleportToIsland: (i) => actions.onTeleportToIsland(i),
@@ -212,8 +229,18 @@ export class UIManager {
 
   private buildDOM(): void {
     this.root.innerHTML = `
-      <!-- START SCREEN: the character creator card + the 3D stage (built by CreatorPanel) -->
-      <div id="start-modal" class="modal-backdrop"></div>
+      <!-- The title screen leads into the live character creator. -->
+      <div id="home-screen"></div>
+      <div id="start-modal" class="modal-backdrop hidden"></div>
+      <div id="new-game-confirm" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="new-game-confirm-title" aria-describedby="new-game-confirm-copy">
+        <div class="new-game-card">
+          <div class="new-game-icon">${glyph('shield', 26)}</div>
+          <p class="new-game-kicker">A NEW CHAPTER</p>
+          <h2 id="new-game-confirm-title">Begin a new adventure?</h2>
+          <p id="new-game-confirm-copy">Your existing save may be overwritten as you progress. Continue your journey instead if you want to keep it.</p>
+          <div class="new-game-actions"><button id="new-game-cancel" type="button">Go back</button><button id="new-game-confirm-yes" type="button">Begin anyway</button></div>
+        </div>
+      </div>
 
       <!-- EXPLORATION HUD -->
       <div id="exploration-hud" class="hidden">
@@ -244,7 +271,11 @@ export class UIManager {
         </div>
 
         <div class="h-tr">
-          <div class="h-mm"><canvas id="minimap-canvas" width="158" height="158"></canvas></div>
+          <div class="h-world-controls">
+            <button id="btn-cycle-sky" type="button" title="Change weather (T)" aria-label="Change weather">${glyph('sun', 18)} <span>Weather</span></button>
+            <button id="btn-time-skip" type="button" title="Skip time (Y)" aria-label="Skip time">${glyph('clock', 18)} <span>Time</span></button>
+          </div>
+          <button id="btn-open-map" class="h-mm" type="button" aria-label="Open map" aria-haspopup="dialog"><canvas id="minimap-canvas" width="158" height="158"></canvas></button>
           <div class="h-pills">
             <button id="hud-island-pill" class="h-pill isle" type="button"></button>
             <span id="hud-clock-pill" class="h-pill clk"></span>
@@ -270,14 +301,15 @@ export class UIManager {
 
           <!-- Right Action Cluster -->
           <div class="touch-action-cluster">
-            <button id="touch-btn-interact" class="touch-action-btn primary-interact hidden" type="button">${glyph('chat', 26)}</button>
-            <button id="touch-btn-dodge" class="touch-action-btn dash-btn" type="button" aria-label="Dash">${glyph('bolt', 26)}</button>
-            <button id="touch-btn-jump" class="touch-action-btn" type="button" aria-label="Jump">${glyph('jump', 26)}</button>
-            <button id="touch-btn-stealth" class="touch-action-btn" type="button" aria-label="Sneak">${glyph('eye', 26)}</button>
-            <button id="touch-btn-mount" class="touch-action-btn teal-ring" type="button" aria-label="Ride">${glyph('horse', 26)}</button>
-            <button id="touch-btn-warp" class="touch-action-btn warp-btn" type="button" aria-label="Realms">${glyph('planet', 26)}</button>
-            <button id="touch-btn-swap" class="touch-action-btn" type="button" aria-label="Swap weapon">${glyph('swap', 26)}</button>
-            <button id="touch-btn-pet" class="touch-action-btn" type="button" aria-label="Pet">${glyph('heart', 26)}</button>
+            <button id="touch-btn-interact" class="touch-action-btn primary-interact hidden" type="button" aria-label="Interact">${glyph('chat', 22)}<span>Interact</span></button>
+            <button id="touch-btn-dodge" class="touch-action-btn dash-btn" type="button" aria-label="Dash">${glyph('bolt', 22)}<span>Dash</span></button>
+            <button id="touch-btn-jump" class="touch-action-btn" type="button" aria-label="Jump">${glyph('jump', 22)}<span>Jump</span></button>
+            <button id="touch-btn-stealth" class="touch-action-btn" type="button" aria-label="Sneak" aria-pressed="false">${glyph('eye', 22)}<span>Sneak</span></button>
+            <button id="touch-btn-more" class="touch-action-btn" type="button" aria-label="More actions" aria-expanded="false">${glyph('swap', 22)}<span>More</span></button>
+            <button id="touch-btn-mount" class="touch-action-btn mobile-extra teal-ring" type="button" aria-label="Ride">${glyph('horse', 22)}<span>Ride</span></button>
+            <button id="touch-btn-warp" class="touch-action-btn mobile-extra warp-btn" type="button" aria-label="Realms">${glyph('planet', 22)}<span>Realms</span></button>
+            <button id="touch-btn-swap" class="touch-action-btn mobile-extra" type="button" aria-label="Swap weapon">${glyph('swap', 22)}<span>Swap</span></button>
+            <button id="touch-btn-pet" class="touch-action-btn mobile-extra" type="button" aria-label="Pet companion">${glyph('heart', 22)}<span>Pet</span></button>
           </div>
         </div>
 
@@ -286,23 +318,28 @@ export class UIManager {
         </div>
         <div class="h-dock">
           <button id="btn-open-inv" class="dk" data-n="Pack" data-k="I">${glyph('bag', 24)}</button>
+          <button id="btn-open-skills" class="dk" data-n="Skills" data-k="K" aria-label="Skills">${glyph('spark', 24)}</button>
+          <button id="btn-pause" class="dk" data-n="Pause" data-k="Esc">${glyph('pause', 24)}</button>
           <button id="btn-open-enchant" class="dk" data-n="Runes" data-k="U">${glyph('rune', 24)}</button>
           <button id="btn-open-pets" class="dk" data-n="Beasts" data-k="B">${glyph('paw', 24)}</button>
           <button id="btn-open-realms" class="dk" data-n="Realms" data-k="P">${glyph('planet', 24)}</button>
           <button id="btn-open-waygates" class="dk" data-n="Waygates">${glyph('warp', 24)}</button>
           <button id="btn-open-help" class="dk" data-n="How to play">${glyph('scroll', 24)}</button>
           <i class="sep"></i>
-          <button id="btn-cycle-sky" class="dk" data-n="Weather" data-k="T">${glyph('sun', 24)}</button>
-          <button id="btn-time-skip" class="dk" data-n="Skip time" data-k="Y">${glyph('clock', 24)}</button>
-          <i class="sep"></i>
           <button id="btn-quick-save" class="dk" data-n="Save" data-k="F5">${glyph('save', 24)}</button>
-          <button id="btn-impact-fx" class="dk tog" data-n="Impact frames">${glyph('flash', 24)}</button>
-          <button id="btn-toggle-music" class="dk tog" data-n="Music">${glyph('music', 24)}</button>
-          <button id="btn-mute-audio" class="dk tog" data-n="Sound">${glyph('sound', 24)}</button>
           <i class="sep"></i>
-          <button id="btn-pause" class="dk" data-n="Pause" data-k="Esc">${glyph('pause', 24)}</button>
           <button id="btn-open-gear" class="hidden" aria-hidden="true"></button>
         </div>
+      </div>
+
+      <div id="map-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="map-title">
+        <section class="map-card">
+          <div class="map-header"><div><small>THE FRONTIER</small><h2 id="map-title">Island map</h2></div>
+            <button id="btn-close-map" type="button" aria-label="Close map">×</button></div>
+          <canvas id="expanded-map-canvas" width="600" height="600" tabindex="0" aria-label="Island map. Drag to pan, use arrow keys to move and plus or minus to zoom."></canvas>
+          <div class="map-tools"><div class="map-legend"><span><i class="map-you"></i>You</span><span><i class="map-objective"></i>Objective</span><span><i class="map-enemy"></i>Danger</span><span><i class="map-gate"></i>Waygate</span><span id="map-detail-legend" hidden><i class="map-beast"></i>Beast · <i class="map-place"></i>Finds &amp; people</span></div><div class="map-zoom"><button type="button" id="map-details" aria-pressed="false">Show details</button><button type="button" id="map-zoom-out" aria-label="Zoom out">−</button><button type="button" id="map-fit">Fit island</button><button type="button" id="map-zoom-in" aria-label="Zoom in">+</button></div></div>
+          <p>Drag to explore · Scroll to zoom · North ↑</p>
+        </section>
       </div>
 
       <!-- DUEL CHALLENGE SPLASH -->
@@ -383,6 +420,8 @@ export class UIManager {
     `;
 
     this.startModal = this.root.querySelector('#start-modal')!;
+    this.homeRoot = this.root.querySelector('#home-screen')!;
+    this.newGameConfirm = this.root.querySelector('#new-game-confirm')!;
     this.explorationHud = this.root.querySelector('#exploration-hud')!;
     this.challengeOverlay = this.root.querySelector('#challenge-overlay')!;
     this.combatRoot = this.root.querySelector('#combat-ui')!;
@@ -417,6 +456,8 @@ export class UIManager {
 
     const mmCanvas = this.root.querySelector('#minimap-canvas') as HTMLCanvasElement;
     this.minimapCtx = mmCanvas.getContext('2d')!;
+    this.expandedMapCtx = (this.root.querySelector('#expanded-map-canvas') as HTMLCanvasElement).getContext('2d')!;
+    this.mapModal = this.root.querySelector('#map-modal')!;
 
     this.turnBannerEl = this.root.querySelector('#combat-turn-banner')!;
     this.enemyCardEl = this.root.querySelector('#combat-enemy-card')!;
@@ -450,6 +491,12 @@ export class UIManager {
         return;
       }
 
+      if (st.companionPrompt) {
+        const ids = ['cmd-attack', 'cmd-signature', 'cmd-combo', 'cmd-super', 'cmd-hold'];
+        const idx = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].indexOf(e.code);
+        if (idx >= 0) clickIfEnabled('#' + ids[idx]);
+        return;
+      }
       if (this.currentSubmenu === 'root') {
         if (e.code === 'Digit1') clickIfEnabled('#cmd-attack');
         else if (e.code === 'Digit2') clickIfEnabled('#cmd-skill');
@@ -462,8 +509,9 @@ export class UIManager {
       } else {
         const idx = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
         if (idx >= 0) {
-          const choices = this.commandDeckEl.querySelectorAll<HTMLButtonElement>('.deck-grid.skills .dtile');
-          const target = choices[idx];
+          const target = this.currentSubmenu === 'skills'
+            ? this.commandDeckEl.querySelector<HTMLButtonElement>(`[data-hotkey="${idx + 1}"]`)
+            : this.commandDeckEl.querySelectorAll<HTMLButtonElement>('.deck-grid.skills .dtile')[idx];
           if (target && !target.disabled) {
             e.preventDefault();
             target.click();
@@ -475,30 +523,73 @@ export class UIManager {
 
   private wireStartScreenEvents(): void {
     const hex = (n: number): string => '#' + n.toString(16).padStart(6, '0');
+    const continueGame = (): void => {
+      // Recheck at the moment of use in case the save was removed in another tab.
+      if (!SaveSystem.hasSave()) { this.homeScreen.show(); this.startModal.classList.add('hidden'); return; }
+      if (!this.actions.onContinueSavedGame()) {
+        this.startModal.classList.add('hidden');
+        this.homeScreen.showError('Unable to load this save. Your saved data has not been overwritten.');
+        return;
+      }
+      this.homeScreen.hide();
+      this.startModal.classList.add('hidden');
+      this.explorationHud.classList.remove('hidden');
+    };
+    const closeConfirm = (): void => {
+      this.pendingNewGame = null;
+      this.newGameConfirm.classList.add('hidden');
+      this.startModal.querySelector<HTMLButtonElement>('#btn-begin-adventure')?.focus({ preventScroll: true });
+    };
+    this.root.querySelector('#new-game-cancel')!.addEventListener('click', closeConfirm);
+    this.root.querySelector('#new-game-confirm-yes')!.addEventListener('click', () => {
+      const start = this.pendingNewGame;
+      this.pendingNewGame = null;
+      this.newGameConfirm.classList.add('hidden');
+      start?.();
+    });
+    this.newGameConfirm.addEventListener('click', e => { if (e.target === this.newGameConfirm) closeConfirm(); });
+    window.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !this.newGameConfirm.classList.contains('hidden')) { e.preventDefault(); e.stopPropagation(); closeConfirm(); }
+    }, true);
     this.creator = new CreatorPanel(this.startModal, {
       preview: (st) => this.actions.onPreviewHero?.(st),
       begin: (st) => {
-        this.startModal.classList.add('hidden');
-        this.explorationHud.classList.remove('hidden');
-        this.actions.onStartNewGame({
-          name: st.name,
-          coatColor: hex(st.coat),
-          hairColor: hex(st.glow),
-          startingWeaponCategory: st.cls === 'marksman' || st.cls === 'mage' ? 'firearm' : 'melee',
-          heroClass: st.cls,
-          look: st.look,
-          startWeapon: st.weapon,
-        });
+        const start = (): void => {
+          this.startModal.classList.add('hidden');
+          this.explorationHud.classList.remove('hidden');
+          this.actions.onStartNewGame({
+            name: st.name,
+            coatColor: hex(st.coat),
+            hairColor: hex(st.glow),
+            startingWeaponCategory: st.cls === 'marksman' || st.cls === 'mage' || st.cls === 'celestial' ? 'firearm' : 'melee',
+            heroClass: st.cls,
+            look: st.look,
+            startWeapon: st.weapon,
+          });
+        };
+        if (!SaveSystem.hasStoredSave()) { start(); return; }
+        this.pendingNewGame = start;
+        this.newGameConfirm.classList.remove('hidden');
+        this.root.querySelector<HTMLButtonElement>('#new-game-cancel')?.focus({ preventScroll: true });
       },
-      cont: () => {
+      cont: continueGame,
+      back: () => {
         this.startModal.classList.add('hidden');
-        this.explorationHud.classList.remove('hidden');
-        this.actions.onContinueSavedGame();
+        this.homeScreen.show();
+        this.actions.onUiSound?.('close');
       },
       pose: (k) => this.actions.onStagePose?.(k),
       voice: (r) => this.actions.onVoicePreview?.(r),
       stage: this.actions.stage,
     });
+    this.homeScreen = new HomeScreen(this.homeRoot, () => {
+      this.homeScreen.hide();
+      this.startModal.classList.remove('hidden');
+      this.actions.onUiSound?.('open');
+      // The stage was hidden while the title was showing; reset its framing when it becomes measurable.
+      this.actions.stage?.setZone(this.startModal.querySelector<HTMLElement>('#stage-zone'), this.startModal.querySelector<HTMLElement>('#hero-plate'), this.startModal.querySelector<HTMLElement>('#stage-bar'));
+      this.startModal.querySelector<HTMLButtonElement>('#btn-creator-back')?.focus({ preventScroll: true });
+    }, continueGame);
   }
 
   private wireExplorationButtons(): void {
@@ -513,6 +604,9 @@ export class UIManager {
     });
     this.root.querySelector('#btn-open-gear')!.addEventListener('click', () => {
       this.openMenuModal('wardrobe');
+    });
+    this.root.querySelector('#btn-open-skills')!.addEventListener('click', () => {
+      this.openMenuModal('skills');
     });
     this.root.querySelector('#btn-open-enchant')!.addEventListener('click', () => {
       this.openMenuModal('enchant');
@@ -537,30 +631,49 @@ export class UIManager {
     this.root.querySelector('#btn-quick-save')!.addEventListener('click', () => {
       this.actions.onSaveRequested();
     });
-    const fxBtn = this.root.querySelector('#btn-impact-fx') as HTMLButtonElement;
-    const musicBtn = this.root.querySelector('#btn-toggle-music') as HTMLButtonElement;
-    const muteBtn = this.root.querySelector('#btn-mute-audio') as HTMLButtonElement;
-    // the three dock toggles and the pause panel read and write the same settings
-    this.paintDockToggles = (): void => {
-      const st = this.actions.getSettings();
-      fxBtn.classList.toggle('off', !st.impact);
-      musicBtn.classList.toggle('off', !st.musicOn);
-      musicBtn.innerHTML = glyph(st.musicOn ? 'music' : 'music_off', 24);
-      muteBtn.classList.toggle('off', st.muted);
-      muteBtn.innerHTML = glyph(st.muted ? 'mute' : 'sound', 24);
-    };
-    this.paintDockToggles();
-    fxBtn.addEventListener('click', () => {
-      this.actions.onSettingsChanged({ impact: !this.actions.getSettings().impact });
-      this.paintDockToggles();
+    this.root.querySelector('#btn-open-map')!.addEventListener('click', () => this.openMap());
+    this.root.querySelector('#btn-close-map')!.addEventListener('click', () => this.closeMap());
+    const map = this.expandedMapCtx.canvas;
+    const zoom = (factor: number): void => { this.mapZoom = THREE.MathUtils.clamp(this.mapZoom * factor, 1, 4); };
+    this.root.querySelector('#map-details')!.addEventListener('click', e => {
+      this.mapDetails = !this.mapDetails;
+      const button = e.currentTarget as HTMLButtonElement;
+      button.setAttribute('aria-pressed', String(this.mapDetails));
+      button.textContent = this.mapDetails ? 'Hide details' : 'Show details';
+      const detailLegend = this.root.querySelector('#map-detail-legend') as HTMLElement;
+      detailLegend.hidden = !this.mapDetails;
     });
-    musicBtn.addEventListener('click', () => {
-      this.actions.onSettingsChanged({ musicOn: !this.actions.getSettings().musicOn });
-      this.paintDockToggles();
+    this.root.querySelector('#map-zoom-in')!.addEventListener('click', () => zoom(1.35));
+    this.root.querySelector('#map-zoom-out')!.addEventListener('click', () => zoom(1 / 1.35));
+    this.root.querySelector('#map-fit')!.addEventListener('click', () => { this.mapCenter = { x: 0, z: 0 }; this.mapZoom = 1; });
+    map.addEventListener('wheel', e => { e.preventDefault(); zoom(e.deltaY < 0 ? 1.2 : 1 / 1.2); }, { passive: false });
+    map.addEventListener('pointerdown', e => { this.mapDrag = { id: e.pointerId, x: e.clientX, y: e.clientY }; map.setPointerCapture(e.pointerId); });
+    map.addEventListener('pointermove', e => {
+      if (!this.mapDrag || this.mapDrag.id !== e.pointerId) return;
+      const rect = map.getBoundingClientRect(), worldPerPixel = (WORLD_BOUND * 2 + 50) / (rect.width * this.mapZoom);
+      this.mapCenter.x -= (e.clientX - this.mapDrag.x) * worldPerPixel;
+      this.mapCenter.z -= (e.clientY - this.mapDrag.y) * worldPerPixel;
+      this.mapCenter.x = THREE.MathUtils.clamp(this.mapCenter.x, -WORLD_BOUND, WORLD_BOUND);
+      this.mapCenter.z = THREE.MathUtils.clamp(this.mapCenter.z, -WORLD_BOUND, WORLD_BOUND);
+      this.mapDrag.x = e.clientX; this.mapDrag.y = e.clientY;
     });
-    muteBtn.addEventListener('click', () => {
-      this.actions.onSettingsChanged({ muted: !this.actions.getSettings().muted });
-      this.paintDockToggles();
+    const endDrag = (e: PointerEvent): void => { if (this.mapDrag?.id === e.pointerId) this.mapDrag = null; };
+    map.addEventListener('pointerup', endDrag); map.addEventListener('pointercancel', endDrag); map.addEventListener('lostpointercapture', endDrag);
+    map.addEventListener('keydown', e => {
+      const step = 45 / this.mapZoom;
+      if (e.key === 'ArrowLeft') this.mapCenter.x -= step;
+      else if (e.key === 'ArrowRight') this.mapCenter.x += step;
+      else if (e.key === 'ArrowUp') this.mapCenter.z -= step;
+      else if (e.key === 'ArrowDown') this.mapCenter.z += step;
+      else if (e.key === '+' || e.key === '=') zoom(1.35);
+      else if (e.key === '-') zoom(1 / 1.35);
+      else return;
+      e.preventDefault();
+      this.mapCenter.x = THREE.MathUtils.clamp(this.mapCenter.x, -WORLD_BOUND, WORLD_BOUND);
+      this.mapCenter.z = THREE.MathUtils.clamp(this.mapCenter.z, -WORLD_BOUND, WORLD_BOUND);
+    });
+    this.mapModal.addEventListener('pointerdown', (event) => {
+      if (event.target === this.mapModal) this.closeMap();
     });
     this.root.querySelector('#btn-pause')!.addEventListener('click', () => {
       if (!this.isModalOpen()) this.openPauseModal();
@@ -590,97 +703,53 @@ export class UIManager {
       this.actions.onTouchPrimaryInteractOrAmbush();
     });
 
+    this.root.querySelectorAll<HTMLButtonElement>('.h-dock .dk[data-n]').forEach(button => button.setAttribute('aria-label', button.dataset.n!));
     this.wireMobileTouchControls();
   }
 
   private wireMobileTouchControls(): void {
     const joyZone = this.root.querySelector('#touch-joystick-zone') as HTMLElement;
     const joyKnob = this.root.querySelector('#touch-joystick-knob') as HTMLElement;
-    let joyTouchId: number | null = null;
-    let centerX = 0;
-    let centerY = 0;
-    const maxRadius = 42;
-
-    const updateStick = (clientX: number, clientY: number) => {
-      const dx = clientX - centerX;
-      const dy = clientY - centerY;
-      const dist = Math.hypot(dx, dy);
-      const clamped = Math.min(maxRadius, dist);
-      const angle = Math.atan2(dy, dx);
-      const kx = Math.cos(angle) * clamped;
-      const ky = Math.sin(angle) * clamped;
-      joyKnob.style.transform = `translate(calc(-50% + ${kx}px), calc(-50% + ${ky}px))`;
-
-      const normX = kx / maxRadius;
-      const normZ = ky / maxRadius;
-      this.actions.onTouchMoveVector(normX, normZ);
+    let pointer: number | null = null;
+    let centerX = 0, centerY = 0, maxRadius = 42;
+    const updateStick = (clientX: number, clientY: number): void => {
+      const dx=clientX-centerX, dy=clientY-centerY, dist=Math.hypot(dx,dy);
+      const clamped=Math.min(maxRadius,dist), ratio=dist > 0 ? clamped/dist : 0;
+      const kx=dx*ratio, ky=dy*ratio;
+      joyKnob.style.transform=`translate(calc(-50% + ${kx}px), calc(-50% + ${ky}px))`;
+      // A small dead zone prevents tiny accidental movement on initial touch.
+      const strength=Math.max(0,(clamped/maxRadius-.12)/.88);
+      this.actions.onTouchMoveVector(dist ? dx/dist*strength : 0, dist ? dy/dist*strength : 0);
     };
-
-    const resetStick = () => {
-      joyTouchId = null;
-      joyKnob.style.transform = 'translate(-50%, -50%)';
-      this.actions.onTouchMoveVector(0, 0);
+    const resetStick = (): void => {
+      pointer=null; joyKnob.style.transform='translate(-50%, -50%)';
+      this.actions.onTouchMoveVector(0,0);
     };
-
-    joyZone.addEventListener(
-      'touchstart',
-      (e) => {
-        e.stopPropagation();
-        if (joyTouchId !== null) return;
-        const t = e.changedTouches[0];
-        joyTouchId = t.identifier;
-        const rect = joyZone.getBoundingClientRect();
-        centerX = rect.left + rect.width * 0.5;
-        centerY = rect.top + rect.height * 0.5;
-        updateStick(t.clientX, t.clientY);
-      },
-      { passive: true }
-    );
-
-    joyZone.addEventListener(
-      'touchmove',
-      (e) => {
-        e.stopPropagation();
-        for (let i = 0; i < e.changedTouches.length; i++) {
-          const t = e.changedTouches[i];
-          if (t.identifier === joyTouchId) {
-            updateStick(t.clientX, t.clientY);
-            break;
-          }
-        }
-      },
-      { passive: true }
-    );
-
-    joyZone.addEventListener(
-      'touchend',
-      (e) => {
-        e.stopPropagation();
-        for (let i = 0; i < e.changedTouches.length; i++) {
-          if (e.changedTouches[i].identifier === joyTouchId) {
-            resetStick();
-            break;
-          }
-        }
-      },
-      { passive: true }
-    );
-    joyZone.addEventListener('touchcancel', resetStick, { passive: true });
-
-    // Wire Right-Hand Touch Action Buttons
-    const bindTap = (sel: string, fn: (btn: HTMLButtonElement) => void) => {
+    this.resetMobileControls = resetStick;
+    joyZone.addEventListener('pointerdown', e => {
+      if (pointer !== null || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      e.preventDefault(); pointer=e.pointerId;
+      const rect=joyZone.getBoundingClientRect(); centerX=rect.left+rect.width/2; centerY=rect.top+rect.height/2;
+      maxRadius=Math.min(rect.width,rect.height)*.34;
+      joyZone.setPointerCapture(e.pointerId); updateStick(e.clientX,e.clientY);
+    });
+    joyZone.addEventListener('pointermove', e => { if(e.pointerId===pointer) updateStick(e.clientX,e.clientY); });
+    const finish = (e: PointerEvent): void => { if(e.pointerId===pointer) resetStick(); };
+    joyZone.addEventListener('pointerup',finish); joyZone.addEventListener('pointercancel',finish);
+    joyZone.addEventListener('lostpointercapture',finish);
+    window.addEventListener('blur', resetStick);
+    document.addEventListener('visibilitychange', () => { if(document.hidden) resetStick(); });
+    // A single click handler supports touch, mouse and keyboard without duplicate actions.
+    const bindTap = (sel: string, fn: (btn: HTMLButtonElement) => void): void => {
       const btn = this.root.querySelector(sel) as HTMLButtonElement | null;
-      if (!btn) return;
-      btn.addEventListener('touchstart', (e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        fn(btn);
-      });
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        fn(btn);
-      });
+      btn?.addEventListener('click', e => { e.stopPropagation(); fn(btn); });
     };
+    bindTap('#touch-btn-more', btn => {
+      const cluster=btn.closest('.touch-action-cluster')!;
+      const expanded=cluster.classList.toggle('expanded');
+      btn.setAttribute('aria-expanded', String(expanded));
+      const label=btn.querySelector('span'); if(label) label.textContent=expanded ? 'Less' : 'More';
+    });
 
     bindTap('#touch-btn-dodge', () => this.actions.onTouchDodge());
     bindTap('#touch-btn-jump', () => this.actions.onTouchJump());
@@ -692,7 +761,18 @@ export class UIManager {
     bindTap('#touch-btn-stealth', (btn) => {
       const sneaking = this.actions.onTouchStealthToggle();
       btn.classList.toggle('active-toggle', sneaking);
+      btn.setAttribute('aria-pressed', String(sneaking));
     });
+  }
+
+  /** Clear a held stick when gameplay yields to a modal or cinematic. */
+  public clearTouchInput(): void { this.resetMobileControls(); }
+
+  public setTouchSneakState(active: boolean): void {
+    const button = this.root.querySelector('#touch-btn-stealth') as HTMLButtonElement | null;
+    if (!button || button.getAttribute('aria-pressed') === String(active)) return;
+    button.classList.toggle('active-toggle', active);
+    button.setAttribute('aria-pressed', String(active));
   }
 
   /** talk to somebody: portrait, typed lines, a few choices */
@@ -701,6 +781,7 @@ export class UIManager {
     script: DlgScript,
     h: { onAct: (act: DlgAct) => void; onNode?: (n: DlgNode) => void; onClose?: () => void }
   ): void {
+    this.resetMobileControls();
     this.actions.onModalVisibilityChange(true);
     const hooks: DialogueHooks = {
       onAct: (act, close) => {
@@ -728,14 +809,42 @@ export class UIManager {
     return this.dialogue?.isOpen() ?? false;
   }
 
+  /** Whether the live title flythrough, rather than the creator studio, owns the view. */
+  public isHomeScreenOpen(): boolean { return !this.homeRoot.classList.contains('hidden'); }
+
   public isModalOpen(): boolean {
     return (
       this.dialogue?.isOpen() ||
+      !this.homeRoot.classList.contains('hidden') ||
+      !this.newGameConfirm.classList.contains('hidden') ||
       !this.startModal.classList.contains('hidden') ||
       !this.menuModal.classList.contains('hidden') ||
       !this.resultModal.classList.contains('hidden') ||
-      this.isPauseOpen()
+      this.isPauseOpen() ||
+      this.isMapOpen()
     );
+  }
+
+  public isMapOpen(): boolean {
+    return !this.mapModal.classList.contains('hidden');
+  }
+
+  public openMap(): void {
+    if (this.isModalOpen()) return;
+    this.resetMobileControls();
+    this.mapCenter = { x: 0, z: 0 }; this.mapZoom = 1;
+    this.mapModal.classList.remove('hidden');
+    this.actions.onModalVisibilityChange(true);
+    this.actions.onUiSound?.('open');
+    (this.root.querySelector('#btn-close-map') as HTMLButtonElement).focus();
+  }
+
+  public closeMap(): void {
+    if (!this.isMapOpen()) return;
+    this.mapModal.classList.add('hidden');
+    this.actions.onModalVisibilityChange(false);
+    this.actions.onUiSound?.('close');
+    (this.root.querySelector('#btn-open-map') as HTMLButtonElement).focus();
   }
 
   // ============ PAUSE / SETTINGS ============
@@ -763,7 +872,6 @@ export class UIManager {
     const change = (patch: Partial<GameSettings>): void => {
       this.actions.onSettingsChanged(patch);
       this.paintPause();
-      this.paintDockToggles();
     };
     sound.addEventListener('input', () => change({ sound: Number(sound.value) / 100 }));
     music.addEventListener('input', () => change({ music: Number(music.value) / 100 }));
@@ -789,6 +897,7 @@ export class UIManager {
 
   public openPauseModal(): void {
     if (this.isPauseOpen() || this.isModalOpen()) return;
+    this.resetMobileControls();
     this.hideTooltipNow();
     this.paintPause();
     this.pauseModal.classList.remove('hidden');
@@ -983,12 +1092,13 @@ export class UIManager {
     if (sig !== this.promptKey) {
       this.promptKey = sig;
       this.hudInteractPrompt.innerHTML = `<kbd>${p.key}</kbd>${glyph(p.icon, 20)}<span>${p.label}</span>${p.sub ? `<small>${p.sub}</small>` : ''}`;
+      if (mobileActBtn) {
+        mobileActBtn.innerHTML = `${glyph(p.icon, 22)}<span>${p.label.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c] as string)}</span>`;
+        mobileActBtn.setAttribute('aria-label', p.label);
+      }
     }
     this.hudInteractPrompt.classList.remove('hidden');
-    if (mobileActBtn) {
-      mobileActBtn.innerHTML = `${glyph(p.icon, 22)}`;
-      mobileActBtn.classList.remove('hidden');
-    }
+    mobileActBtn?.classList.remove('hidden');
   }
 
   public updateExplorationHUD(
@@ -1066,17 +1176,18 @@ export class UIManager {
     }
 
     // Active companion: a round portrait with a health ring, nothing else
-    const comp = this.companions.activeCompanion;
-    const compDef = this.companions.activeDefinition;
+    const second = this.companions.second?.activeCompanion ?? null;
+    const comp = this.companions.activeCompanion ?? second;
+    const compDef = this.companions.definitionOf(comp);
     if (comp && compDef) {
       const cHpPct = Math.round((comp.hp / comp.maxHp) * 100);
       const stage = comp.stage ?? 0;
-      const sig = `${comp.uid}|${compDef.id}|${stage}`;
+      const sig = `${comp.uid}|${compDef.id}|${stage}|${second?.uid ?? ''}`;
       if (this.hudCompanionBox.dataset.sig !== sig) {
         this.hudCompanionBox.dataset.sig = sig;
         this.hudCompanionBox.innerHTML = `<div class="pet-pic" style="--rc:${RARITY_CONFIG[compDef.rarity]?.cssColor ?? '#2dd4bf'}">${iconImg(beastIcon(compDef), 'ic')}${
           stage > 0 ? `<u class="pet-st">${'I'.repeat(stage)}</u>` : ''
-        }</div><div class="pet-bars"><div class="pet-hp"><i></i></div><div class="pet-xp"><i></i></div><span class="pet-lv">Lv ${comp.level}</span></div>`;
+        }</div><div class="pet-bars"><div class="pet-hp"><i></i></div><div class="pet-xp"><i></i></div><span class="pet-lv">Lv ${comp.level}</span>${second && second !== comp ? '<span class="pet-second"></span>' : ''}</div>`;
       }
       const hpEl = this.hudCompanionBox.querySelector('.pet-hp i') as HTMLElement | null;
       if (hpEl) hpEl.style.width = `${cHpPct}%`;
@@ -1084,6 +1195,8 @@ export class UIManager {
       if (xpEl) xpEl.style.width = `${Math.max(0, Math.min(100, Math.round((comp.xp / Math.max(1, comp.xpToNext)) * 100)))}%`;
       const lvEl = this.hudCompanionBox.querySelector('.pet-lv');
       if (lvEl && lvEl.textContent !== `Lv ${comp.level}`) lvEl.textContent = `Lv ${comp.level}`;
+      const secondEl = this.hudCompanionBox.querySelector('.pet-second');
+      if (secondEl && second) secondEl.textContent = `+ ${second.nickname} ${second.hp}/${second.maxHp}`;
       this.hudCompanionBox.classList.toggle('evo', this.companions.anyEvolutionReady(this.inventory.getCount('aether_shard')));
       this.hudCompanionBox.classList.remove('hidden');
     } else {
@@ -1144,10 +1257,64 @@ export class UIManager {
     interactables: InteractableObject[],
     objective: { icon: string; x: number; z: number } | null = null
   ): void {
-    const ctx = this.minimapCtx;
+    this.paintMap(this.minimapCtx, 1.05, playerPos, playerYaw, enemies, interactables, objective);
+    if (this.isMapOpen()) this.paintIslandMap(playerPos, playerYaw, enemies, interactables, objective);
+  }
+
+  /** A quiet, full-island overview: essential landmarks only; the HUD minimap retains nearby detail. */
+  private paintIslandMap(player: THREE.Vector3, yaw: number, enemies: EnemyAIController[], interactables: InteractableObject[], objective: { x: number; z: number } | null): void {
+    const ctx = this.expandedMapCtx, size = ctx.canvas.width, half = size / 2;
+    const scale = size / (WORLD_BOUND * 2 + 50) * this.mapZoom;
+    const point = (x: number, z: number) => ({ x: half + (x - this.mapCenter.x) * scale, y: half + (z - this.mapCenter.z) * scale });
+    ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0,0,size,size);
+    ctx.fillStyle = '#0c1a26'; ctx.fillRect(0,0,size,size);
+    const tl = point(-WORLD_BOUND,-WORLD_BOUND), br = point(WORLD_BOUND,WORLD_BOUND);
+    ctx.fillStyle = '#263c38'; ctx.fillRect(tl.x,tl.y,br.x-tl.x,br.y-tl.y);
+    ctx.strokeStyle = '#52716b'; ctx.lineWidth = 2; ctx.strokeRect(tl.x,tl.y,br.x-tl.x,br.y-tl.y);
+    ctx.beginPath(); LAIR_PATH.forEach(([x,z],i) => { const p=point(x,z); if(i===0) ctx.moveTo(p.x,p.y); else ctx.lineTo(p.x,p.y); });
+    ctx.strokeStyle = 'rgba(216,200,151,.45)'; ctx.lineWidth = 3; ctx.setLineDash([8,7]); ctx.stroke(); ctx.setLineDash([]);
+    const label = (x:number,z:number,text:string,color:string):void => {
+      const p=point(x,z); if(p.x<12||p.x>size-12||p.y<12||p.y>size-12)return;
+      ctx.fillStyle=color; ctx.beginPath(); ctx.arc(p.x,p.y,6,0,Math.PI*2); ctx.fill();
+      ctx.font='600 15px sans-serif'; ctx.textAlign='center'; ctx.fillStyle='#ecf1eb'; ctx.fillText(text,p.x,p.y-13);
+    };
+    label(0,6,'Haven','#8ad8ea'); label(0,-92,'Bastion','#ed9c80'); label(DEN_X,DEN_Z,'Lair','#e8bc89');
+    for(const inter of interactables) if(inter.type==='waygate'&&!inter.used&&!inter.done) {
+      const p=point(inter.position.x,inter.position.z); if(p.x<0||p.x>size||p.y<0||p.y>size)continue;
+      ctx.strokeStyle='#7fd8ee'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(p.x,p.y,6,0,Math.PI*2); ctx.stroke();
+    }
+    if (this.mapDetails) {
+      // Optional smaller marks expose the rest of the island without crowding the default view.
+      for (const inter of interactables) {
+        if (inter.used || inter.done || inter.type === 'waygate') continue;
+        const p=point(inter.position.x,inter.position.z); if(p.x<3||p.x>size-3||p.y<3||p.y>size-3) continue;
+        ctx.fillStyle='#d9c78f'; ctx.fillRect(p.x-2.5,p.y-2.5,5,5);
+      }
+      for (const e of enemies) {
+        if(e.state==='defeated'||e.isMonster||e.def.isBoss) continue;
+        const p=point(e.position.x,e.position.z); if(p.x<3||p.x>size-3||p.y<3||p.y>size-3) continue;
+        ctx.fillStyle=e.isWildBeast ? '#5bd1be' : '#dc8078'; ctx.beginPath(); ctx.arc(p.x,p.y,3,0,Math.PI*2); ctx.fill();
+      }
+    }
+    // The overview highlights major threats, not every nearby patrol or collectible.
+    for(const e of enemies) if(e.state!=='defeated'&&(e.isMonster||e.def.isBoss)) {
+      const p=point(e.position.x,e.position.z); if(p.x<0||p.x>size||p.y<0||p.y>size)continue;
+      ctx.fillStyle='#e87b70'; ctx.fillRect(p.x-4,p.y-4,8,8);
+    }
+    if(objective) { const p=point(objective.x,objective.z); ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(Math.PI/4); ctx.fillStyle='#ffd77b'; ctx.fillRect(-6,-6,12,12); ctx.restore(); }
+    const me=point(player.x,player.z); ctx.save(); ctx.translate(me.x,me.y); ctx.rotate(Math.atan2(Math.sin(yaw),-Math.cos(yaw))); ctx.fillStyle='#ffffff'; ctx.beginPath(); ctx.moveTo(0,-9); ctx.lineTo(7,7); ctx.lineTo(-7,7); ctx.closePath(); ctx.fill(); ctx.restore();
+    ctx.restore();
+  }
+
+  private paintMap(
+    ctx: CanvasRenderingContext2D, scale: number, playerPos: THREE.Vector3, playerYaw: number,
+    enemies: EnemyAIController[], interactables: InteractableObject[], objective: { icon: string; x: number; z: number } | null
+  ): void {
     const w = 158;
     const h = 158;
-    const scale = 1.05;
+    // The expanded canvas is rendered at native resolution, but covers a wider area of the world.
+    ctx.save();
+    ctx.setTransform(ctx.canvas.width / w, 0, 0, ctx.canvas.height / h, 0, 0);
     const cx = w / 2;
     const cy = h / 2;
 
@@ -1191,6 +1358,20 @@ export class UIManager {
     ctx.beginPath();
     ctx.arc(bossPt.x, bossPt.y, 18 * scale, 0, Math.PI * 2);
     ctx.stroke();
+    if (ctx === this.expandedMapCtx) {
+      ctx.font = 'bold 4px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(195, 224, 236, .8)';
+      ctx.fillText('N', cx, 6);
+      if (townPt.x > 9 && townPt.x < w - 9 && townPt.y > 9 && townPt.y < h - 9) {
+        ctx.fillStyle = '#9ddff5';
+        ctx.fillText('HAVEN', townPt.x, townPt.y + 19 * scale + 6);
+      }
+      if (bossPt.x > 9 && bossPt.x < w - 9 && bossPt.y > 9 && bossPt.y < h - 9) {
+        ctx.fillStyle = '#fca5a5';
+        ctx.fillText('CITADEL', bossPt.x, bossPt.y + 18 * scale + 6);
+      }
+    }
 
     // the next step of the story: a pulsing gold marker (an arrow on the rim when it is out of range)
     if (objective) {
@@ -1320,6 +1501,7 @@ export class UIManager {
     ctx.closePath();
     ctx.fill();
     ctx.restore();
+    ctx.restore();
   }
 
   private bossLineTimer = 0;
@@ -1351,6 +1533,7 @@ export class UIManager {
   }
 
   public showChallengeSplash(enemy: EnemyAIController, isAmbush = false): void {
+    this.closeMap();
     this.explorationHud.classList.add('hidden');
     const headEl = this.challengeOverlay.querySelector('#challenge-headline-text')!;
     headEl.innerHTML = isAmbush
@@ -1379,6 +1562,7 @@ export class UIManager {
   }
 
   public enterCombatUI(state: CombatUIState, combatManager: CombatManager): void {
+    this.resetMobileControls();
     this.challengeOverlay.classList.add('hidden');
     this.explorationHud.classList.add('hidden');
     this.battleLogEl.innerHTML = '';
@@ -1555,7 +1739,7 @@ export class UIManager {
     this.latestCombatManager = combatManager;
     const bn = this.shortBanner(state.activeActorBanner);
     this.turnBannerEl.className = `turn-pill ${bn.tone}`;
-    this.turnBannerEl.innerHTML = `${glyph(bn.icon, 16)}<span>${bn.text}</span>`;
+    this.turnBannerEl.innerHTML = `<small>ROUND ${state.turnNumber}</small>${glyph(bn.icon, 16)}<span>${bn.text}</span>`;
 
     const ePct = Math.max(0, Math.round((state.enemyHp / state.enemyMaxHp) * 100));
     const pPct = Math.max(0, Math.round((state.playerHp / state.playerMaxHp) * 100));
@@ -1570,6 +1754,7 @@ export class UIManager {
       <div class="cb-chips">
         ${state.isWildBeast && state.estimatedCatchChance !== undefined ? `<span class="chip pos">${iconImg(itemIcon('capture_snare'), 'ic mini')}${state.estimatedCatchChance}%</span>` : ''}
         ${state.bossPhase2 ? `<span class="chip neg">${glyph('flash', 13)}II</span>` : ''}
+        ${state.enemyLevel > state.playerLevel + 3 ? `<span class="chip danger" title="Your damage is reduced against higher-level foes">LEVEL GAP +${state.enemyLevel - state.playerLevel}</span>` : ''}
         ${this.renderChips(state.enemyStatuses, state.enemyStages)}
       </div>
     `;
@@ -1585,6 +1770,7 @@ export class UIManager {
       <div class="cb-chips">
         ${chain}
         ${ci ? `<span class="chip ally">${glyph('paw', 13)}${ci.nickname}</span>` : ''}
+        ${this.companions.second?.activeCompanion ? `<span class="chip ally">${glyph('paw', 13)}${this.companions.second.activeCompanion.nickname}</span>` : ''}
         ${this.renderChips(state.playerStatuses, state.playerStages)}
       </div>
     `;
@@ -1625,6 +1811,7 @@ export class UIManager {
     };
     // the families of the classes read as their own pictures
     const sub = this.weapons.equippedWeapon.subType;
+    if (sub === 'Light' && (m[anim] === 'target' || m[anim] === 'flash')) return 'spark';
     if (sub === 'Staff' && m[anim] === 'target') return 'w_staff';
     if (sub === 'Staff' && m[anim] === 'flash') return 'spark';
     if (sub === 'Bow' && m[anim] === 'target') return 'w_bow';
@@ -1668,6 +1855,22 @@ export class UIManager {
     tooltip().hide();
     if (!state.awaitingPlayerInput) {
       this.commandDeckEl.innerHTML = `<div class="deck-wait">${glyph('clock', 22)}</div>`;
+      return;
+    }
+
+    if (state.companionPrompt) {
+      const pet = state.companionPrompt;
+      this.currentSubmenu = 'root';
+      this.commandDeckEl.innerHTML = `<div class="deck-head pet-turn-head"><b>${glyph('paw', 17)} ${pet.nickname} · ${pet.hp}/${pet.maxHp} HP</b><span>FOLLOW-UP</span></div><div class="deck-grid skills pet-actions">
+        ${this.deckTile({ id: 'cmd-attack', icon: 'paw', label: 'Attack', key: '1', cls: 'pet' })}
+        ${this.deckTile({ id: 'cmd-signature', icon: 'flash', label: pet.signatureName, key: '2', cls: 'cap', disabled: pet.signatureCooldown > 0, cd: pet.signatureCooldown })}
+        ${this.deckTile({ id: 'cmd-combo', icon: 'combo', label: 'Combo', key: '3', cls: 'combo', disabled: pet.comboCooldown > 0, cd: pet.comboCooldown, tip: `<div class="tn">${pet.comboName}</div><div class="tx plain">Hero and companion strike together.</div>` })}
+        ${pet.partner ? this.deckTile({ id: 'cmd-super', icon: 'star', label: 'Super Combo', key: '4', cls: 'super-combo', disabled: pet.comboCooldown > 0, cd: pet.comboCooldown, tip: `<div class="tn">Super Combo</div><div class="tx plain">You, ${pet.nickname}, and ${pet.partner} unite for Trinity Assault. Consumes both companion follow-ups.</div>` }) : ''}
+        ${this.deckTile({ id: 'cmd-hold', icon: 'shield', label: 'Hold', key: '5' })}
+      </div>`;
+      const bind = (id: string, move: 'strike' | 'signature' | 'combo' | 'super' | 'guard') => this.commandDeckEl.querySelector(`#${id}`)?.addEventListener('click', () => this.actions.onCombatActionSelected({ actor: 'player', type: 'companion_cmd', companionMove: move, priority: 1 }));
+      bind('cmd-attack', 'strike'); bind('cmd-signature', 'signature'); bind('cmd-combo', 'combo'); bind('cmd-super', 'super'); bind('cmd-hold', 'guard');
+      this.bindDeckTips();
       return;
     }
 
@@ -1749,17 +1952,19 @@ export class UIManager {
 
     if (this.currentSubmenu === 'skills') {
       const skills = combatManager.getPlayerSkills();
+      const quick = combatManager.getPlayerQuickSkills();
       this.commandDeckEl.innerHTML = `
-        <div class="deck-head">${back()}</div>
+        <div class="deck-head">${back()}<span>Quick arts 1–4 · assign in Skills</span></div>
         <div class="deck-grid skills">
           ${skills
-            .map((s, i) => {
+            .map((s) => {
+              const i = quick.findIndex(q => q?.id === s.id);
               const cd = state.playerCooldowns[s.id] || 0;
               const acc = s.accuracy > 100 ? 100 : s.accuracy;
               const pwr = s.powerMultiplier > 0 ? Math.round(s.powerMultiplier * 100) : 0;
               const chips = `${pwr > 0 ? `<span>${glyph('sword', 11)}${pwr}</span>` : `<span>${glyph('shield', 11)}</span>`}<span>${glyph('target', 11)}${acc}</span>`;
               const tip = `<div class="tn">${s.name}</div><div class="tg">${pwr > 0 ? `<div class="tr">${glyph('sword', 15)}<b>${pwr}%</b></div>` : ''}<div class="tr">${glyph('target', 15)}<b>${acc}%</b></div>${s.critBonus ? `<div class="tr">${glyph('crit', 15)}<b>+${s.critBonus}%</b></div>` : ''}${s.cooldown ? `<div class="tr">${glyph('clock', 15)}<b>${s.cooldown}</b></div>` : ''}</div><div class="tx plain">${s.description.split(/[.!](?:\s|$)/)[0]}</div>`;
-              return this.deckTile({ icon: this.skillGlyph(s.animationType), label: s.name, key: i < 4 ? String(i + 1) : undefined, cls: 'skill-choice', disabled: cd > 0, data: { id: s.id }, chips, tip, cd });
+              return this.deckTile({ icon: this.skillGlyph(s.animationType), label: s.name, key: i >= 0 ? String(i + 1) : undefined, cls: 'skill-choice', disabled: cd > 0, data: { id: s.id, ...(i >= 0 ? { hotkey: String(i + 1) } : {}) }, chips, tip, cd });
             })
             .join('')}
         </div>`;
@@ -1974,9 +2179,11 @@ export class UIManager {
       | 'waygates'
       | 'items'
       | 'stats'
+      | 'skills'
       | 'forge'
       | 'shop' = 'weapons'
   ): void {
+    this.resetMobileControls();
     this.activeMenuTab = tab;
     this.hideTooltipNow();
     this.menuModal.classList.remove('hidden');

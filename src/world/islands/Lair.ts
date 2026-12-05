@@ -239,10 +239,46 @@ export function buildLair(env: BiomeEnv): LairPlan | null {
     }
   }
 
+  // ---- the monster's blighted outskirts: dead trunks, splintered branches and scattered remains ----
+  // No new colliders here: the route, sealed gate and boss arena must stay playable.
+  // Respect the established approach and interactables when dressing the outer ring.
+  let deadTrees = 0;
+  for (let attempt = 0; attempt < 180 && deadTrees < 28; attempt++) {
+    const a = rnd() * Math.PI * 2;
+    const r = 19 + rnd() * 31;
+    const [x, z] = P(a, r);
+    if (!env.free(x, z, 2.3)) continue;
+    const y = gy(x, z);
+    const h = 3.8 + rnd() * 4.5;
+    const wood = mix(0x17191a, 0x51443b, rnd() * 0.48);
+    const lean = (rnd() - 0.5) * 0.18;
+    rocks.cyl(0.12, 0.48, h, 5, wood, x, y + h * 0.48, z, { rz: lean });
+    // Jagged forked limbs instead of foliage, silhouetted against the sky.
+    for (const side of [-1, 1]) {
+      const branchH = h * (0.34 + rnd() * 0.13);
+      rocks.cyl(0.035, 0.13, branchH, 5, wood, x + side * 0.48, y + h * 0.68, z, { rz: side * 0.72 + lean, rx: (rnd() - 0.5) * 0.45 });
+    }
+    if (deadTrees % 3 === 0) {
+      rocks.cone(0.7 + rnd() * 0.4, 1.4 + rnd(), 5, 0x27272a, x + 1.2, y + 0.65, z - 0.6, { rz: 0.25, ry: rnd() * 6 });
+      rocks.cyl(0.08, 0.12, 1.5, 5, boneC, x - 0.8, y + 0.12, z + 0.8, { rx: Math.PI / 2, ry: rnd() * 6 });
+    }
+    deadTrees++;
+  }
+  // Bleached ribs and black, broken shards frame the seal without blocking its opening.
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 3; i++) {
+      const [x, z] = P(a0 + side * (0.52 + i * 0.16), 15 + i * 2.2);
+      const y = gy(x, z), h = 3.2 + i * 0.7;
+      rocks.cone(0.48, h, 5, mix(boneC, 0x352b28, 0.35), x, y + h * 0.46, z, { rz: side * 0.3, rx: -0.16 });
+      rocks.cone(0.62, h * 0.75, 5, 0x211e20, x + side * 1.2, y + h * 0.32, z + 0.6, { rz: -side * 0.24 });
+    }
+  }
+
   // ---- meshes ----------------------------------------------------------------------------------------------------------------------
   const ground = gy(cx, cz);
   const solid = rocks.mesh(env.mats.solid, true, true);
   if (solid) {
+    solid.name = 'lair-stone-and-blight';
     env.group.add(solid);
     env.occlude(solid);
   }
@@ -271,6 +307,26 @@ export function buildLair(env: BiomeEnv): LairPlan | null {
   stain.renderOrder = 1;
   stain.receiveShadow = false;
   env.group.add(stain);
+
+  // Thin drifting ground haze stays local to the lair rather than darkening the entire island.
+  const mistMaterial = new THREE.SpriteMaterial({ map: stainTexture(), color: 0x79747c, transparent: true, opacity: 0.13, depthWrite: false });
+  const wisps: { sprite: THREE.Sprite; x: number; z: number; phase: number }[] = [];
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI * 2 / 8 + 0.3;
+    const [x, z] = P(a, 18 + (i % 3) * 8);
+    const sprite = new THREE.Sprite(mistMaterial);
+    sprite.name = 'lair-mist';
+    sprite.position.set(x, gy(x, z) + 1.7, z);
+    sprite.scale.set(11 + (i % 3) * 2, 3.8, 1);
+    env.group.add(sprite);
+    wisps.push({ sprite, x, z, phase: i * 1.7 });
+  }
+  env.animators.push((t) => {
+    for (const w of wisps) {
+      w.sprite.position.x = w.x + Math.sin(t * 0.14 + w.phase) * 2;
+      w.sprite.position.z = w.z + Math.cos(t * 0.11 + w.phase) * 1.4;
+    }
+  });
 
   if (look === 'ember') for (const [dx, dz] of [[-3, 2], [4, -2]]) env.smoke(new THREE.Vector3(cx + dx, ground + 0.4, cz + dz));
   env.light(cx, ground + 2.4, cz, glowC, 1.6, 26, 'fire');

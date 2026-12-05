@@ -1,3 +1,4 @@
+import { WORLD_SIZE, WORLD_BOUND } from '../../data/worldLayout';
 // Biome engine: scatters each island's own flora, rocks and minerals as GPU instances, and builds its ground water /
 // lava / ice, floating things and weather particles. Landmarks live in Landmarks.ts.
 import * as THREE from 'three';
@@ -122,6 +123,8 @@ interface ScatterOpts {
   sy?: number;
   /** absolute world height (water lilies) instead of ground + yOff */
   absY?: number;
+  /** Sample the newly opened outer wilds without changing the original scatter. */
+  outer?: boolean;
 }
 
 const _o = new THREE.Object3D();
@@ -149,8 +152,9 @@ export function scatter(env: BiomeEnv, rnd: () => number, tpl: Tpl, o: ScatterOp
       x = c.x + Math.cos(a) * d;
       z = c.z + Math.sin(a) * d;
     } else {
-      x = (rnd() - 0.5) * 248;
-      z = (rnd() - 0.5) * 248;
+      x = (rnd() - 0.5) * (o.outer ? 480 : 248);
+      z = (rnd() - 0.5) * (o.outer ? 480 : 248);
+      if (o.outer && Math.max(Math.abs(x), Math.abs(z)) < 126) continue;
     }
     const s = s0 + (s1 - s0) * rnd();
     if (!env.free(x, z, tpl.r * s * 0.7 + (o.margin ?? 0))) continue;
@@ -586,7 +590,7 @@ function surfaces(env: BiomeEnv, rnd: () => number): void {
   if (isl === 4) {
     // the whole bog sits under one dark, glowing water sheet
     const wl = env.terrain.waterLevel ?? -0.3;
-    const sg = new THREE.PlaneGeometry(300, 300, 1, 1);
+    const sg = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 1, 1);
     const n = sg.attributes.position.count;
     sg.setAttribute('aDepth', new THREE.Float32BufferAttribute(new Float32Array(n).fill(0.6), 1));
     sg.setAttribute('aFade', new THREE.Float32BufferAttribute(new Float32Array(n).fill(1), 1));
@@ -780,13 +784,38 @@ export function buildBiome(env: BiomeEnv): void {
   buildLandmarks(env, rnd);
   surfaces(env, rnd);
   flora(env, rnd);
+  outerWilds(env);
   floaters(env, rnd);
   weather(env, rnd);
 }
 
+
+/** Dress the extra playable fringe independently, preserving all existing landmarks and scatter. */
+function outerWilds(env: BiomeEnv): void {
+  const rnd = rng(52000 + env.island * 47);
+  const pal = env.pal;
+  const plants: (() => Tpl)[] = [
+    () => T.pine(9001, { trunk: 0x4a3525, a: 0x264e2c, b: 0x326137 }),
+    () => T.saguaro(9002),
+    () => T.pine(9003, { trunk: 0x4a3525, a: 0x375a4a, b: 0x4a735a, snow: true }),
+    () => T.deadTree(9004, { trunk: 0x252024, branch: 0x493638 }),
+    () => T.mangrove(9005),
+    () => T.crystals(9006, { a: 0x6a4f9a, b: 0xa183cf, glow: 0xd8a8ff }, 1.1),
+    () => T.twistedPine(9007, { trunk: 0x49312e, leaf: 0xf0a0c0, leaf2: 0xf7c2d0 }),
+    () => T.coral(9008, 1, 0xf0979a, 0xe5c080),
+    () => T.goldTree(9009),
+    () => T.monolith(9010, { a: 0x3a3470, edge: 0x22d3ee }),
+  ];
+  const dry = (_x: number, _z: number, h: number, slope: number): boolean =>
+    slope < 0.8 && (env.terrain.waterLevel === null || h > env.terrain.waterLevel + 0.15);
+  scatter(env, rnd, (plants[env.island] ?? plants[0])(), { n: 110, outer: true, collide: 0.5, s0: 0.8, s1: 1.4, where: dry });
+  scatter(env, rnd, T.boulder(9020 + env.island, pal.rockColor, pal.hillColor), { n: 75, outer: true, collide: 0.7, s0: 0.8, s1: 1.7, where: dry });
+  scatter(env, rnd, T.grassTuft(9040 + env.island, { a: pal.foliageColor, b: pal.hillColor }), { n: 180, outer: true, cast: false, sway: 0.6, where: dry });
+}
+
 export function makeFree(taken: BiomeEnv['taken'], obstacles: BiomeEnv['obstacles']): BiomeEnv['free'] {
   return (x, z, r) => {
-    if (Math.abs(x) > 124 || Math.abs(z) > 124) return false;
+    if (Math.abs(x) > WORLD_BOUND - 8 || Math.abs(z) > WORLD_BOUND - 8) return false;
     if (Math.hypot(x, z - 6) < 29 + r) return false;
     if (roadDistance(x, z) < 5.5 + r) return false;
     if (Math.hypot(x - 24, z + 8) < 14 + r) return false;

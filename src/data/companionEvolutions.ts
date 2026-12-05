@@ -17,6 +17,12 @@ function step(i: 0 | 1, o: Omit<CompanionEvolutionStage, keyof (typeof STEP)[0] 
 }
 
 export const EVOLUTIONS: Record<string, CompanionEvolutionStage[]> = {
+  fire_lion: [
+    step(0, { name: 'Leomad', title: 'Flame-Maned Hunter', lore: 'Its mane burns brighter as it learns to hunt beside its partner.', secondaryColor: 0xe5b267, eyeOrGlowColor: 0x53d8d0,
+      signatureSkill: { name: 'Blazing Rush', description: 'A fiery rush (1.8x damage) that can Expose and lower Defense.', powerMultiplier: 1.8, cooldown: 3, targetStatus: { id: 'exposed', turns: 2, chance: 0.85 }, targetDebuff: { stat: 'defense', stages: -1 } } }),
+    step(1, { name: 'Pyroar', title: 'Crowned Flame Sovereign', lore: 'A proud lion crowned in flame, loyal to the one who raised it.', primaryColor: 0x312923, secondaryColor: 0xe9b758, eyeOrGlowColor: 0x58e4dd,
+      signatureSkill: { name: 'Solar Roar', description: 'A solar pounce (2.2x damage) that Exposes and raises your Attack.', powerMultiplier: 2.2, cooldown: 3, targetStatus: { id: 'exposed', turns: 3, chance: 1 }, playerBuff: { stat: 'attack', stages: 1 } } }),
+  ],
   // ---------------------------------------------------------------------------------------------------------------
   // the five starter species
   // ---------------------------------------------------------------------------------------------------------------

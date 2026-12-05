@@ -9,16 +9,22 @@ import { EXTRA_COMPANION_IDS } from './companionsExtra';
 
 export const BACKYARD_SPAWNS: EnemySpawnConfig[] = [
   // ---- roaming wild beasts (tamable; teal sight cones) ----
-  { instanceId: 'wild_wolf_back_w', definitionId: 'wild_timber_wolf', waypoints: [[-34, 36], [-26, 30], [-40, 44]], detectionRadius: 11.5 },
-  { instanceId: 'wild_wolf_back_e', definitionId: 'wild_timber_wolf', waypoints: [[34, 44], [42, 36], [28, 38]], detectionRadius: 11.5 },
+  { instanceId: 'wild_wolf_back_w', definitionId: 'wild_timber_wolf', waypoints: [[-45, 37], [-43, 31], [-48, 44]], detectionRadius: 11.5 },
+  { instanceId: 'wild_wolf_back_e', definitionId: 'wild_timber_wolf', waypoints: [[45, 44], [48, 38], [42, 40]], detectionRadius: 11.5 },
   { instanceId: 'wild_stag_back', definitionId: 'wild_aether_stag', waypoints: [[-27, 52], [-22, 44], [-33, 58]], detectionRadius: 11.5 },
   { instanceId: 'wild_lynx_back', definitionId: 'wild_cinder_lynx', waypoints: [[46, 30], [54, 38], [48, 24]], detectionRadius: 12 },
   { instanceId: 'wild_hawk_back', definitionId: 'wild_stormhawk', waypoints: [[-38, 66], [-46, 72], [-30, 72]], detectionRadius: 12 },
   { instanceId: 'wild_bear_back', definitionId: 'wild_ironhide_bear', waypoints: [[48, 62], [56, 56], [54, 68]], detectionRadius: 12 },
 
+  // A tamable fire-lion cub in the first realm, away from the town walls.
+  { instanceId: 'wild_fire_lion', definitionId: 'wild_fire_lion', waypoints: [[-58, 66], [-64, 72], [-52, 72]], detectionRadius: 11 },
+
+  // Distant frontier patrols, away from the marked road and lair entrance.
+  { instanceId: 'wild_frontier_stag', definitionId: 'wild_aether_stag', waypoints: [[-180, 120], [-190, 128], [-176, 135]], detectionRadius: 12 },
+  { instanceId: 'wild_frontier_bear', definitionId: 'wild_ironhide_bear', waypoints: [[165, -155], [174, -146], [182, -160]], detectionRadius: 12 },
   // ---- foes lurking behind the houses and past the den (amber sight cones) ----
-  { instanceId: 'enemy_back_scav_w', definitionId: 'highway_scavenger', waypoints: [[-30, 28], [-22, 34]], detectionRadius: 12.5, fovDegrees: 84 },
-  { instanceId: 'enemy_back_scav_e', definitionId: 'highway_scavenger', waypoints: [[32, 34], [40, 28]], detectionRadius: 12.5, fovDegrees: 84 },
+  { instanceId: 'enemy_back_scav_w', definitionId: 'highway_scavenger', waypoints: [[-44, 26], [-48, 33]], detectionRadius: 12.5, fovDegrees: 84 },
+  { instanceId: 'enemy_back_scav_e', definitionId: 'highway_scavenger', waypoints: [[45, 34], [44, 27]], detectionRadius: 12.5, fovDegrees: 84 },
   { instanceId: 'enemy_back_raider', definitionId: 'berserk_raider', waypoints: [[40, 54], [48, 48]], detectionRadius: 13 },
   { instanceId: 'enemy_back_warden', definitionId: 'ironclad_warden', waypoints: [[-48, 54], [-56, 46]], detectionRadius: 12.5 },
   { instanceId: 'enemy_back_marksman', definitionId: 'clockwork_marksman', waypoints: [[24, 78], [32, 72]], detectionRadius: 14 },

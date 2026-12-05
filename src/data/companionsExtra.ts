@@ -4,6 +4,15 @@
 import type { CompanionDefinition } from '../core/types';
 
 export const EXTRA_COMPANIONS: Record<string, CompanionDefinition> = {
+  fire_lion: {
+    id: 'fire_lion', species: 'lynx', name: 'Litleo', title: 'Ember Lion Cub', rarity: 'Rare',
+    lore: 'A bold lion cub with a spark for a mane. It grows into a blazing guardian as its bond deepens.',
+    baseHp: 82, baseAttack: 20, baseDefense: 10, baseSpeed: 19, baseCatchRate: 38,
+    passiveAuraText: 'Emberheart: +3 Attack and +2 Speed while active',
+    passiveBonus: { attackBonus: 3, speedBonus: 2 },
+    signatureSkill: { name: 'Ember Pounce', description: 'A blazing leap (1.45x damage) that can Expose the foe.', powerMultiplier: 1.45, cooldown: 3, targetStatus: { id: 'exposed', turns: 2, chance: 0.7 } },
+    visual: { primaryColor: 0x38302b, secondaryColor: 0xd9a45c, eyeOrGlowColor: 0x56d6d0, scale: 0.72 },
+  },
   frost_wolf: {
     id: 'frost_wolf',
     species: 'wolf',

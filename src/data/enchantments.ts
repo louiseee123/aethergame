@@ -203,7 +203,7 @@ export const ENCHANTMENTS_DB: Record<EnchantmentId, EnchantmentDefinition> = {
     id: 'event_horizon',
     name: 'Event Horizon',
     targetType: 'weapon',
-    rarity: 'Mythic',
+    rarity: 'Ascendant',
     description: '+34% Damage, +10% Crit and 50% chance to Expose (3T). A small black star drinks the light round the weapon.',
     glowColor: 0xd946ef,
     cssColor: '#e879f9',

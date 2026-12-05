@@ -189,3 +189,27 @@
   #stage-hint { bottom: 50px; }
 }
 @media (max-width: 700px) and (orientation: portrait) and (max-height: 700px) { #stage-zone { min-height: 30dvh; } #start-modal .cr-card { max-height: 62dvh; } }
+/* Preserve the Begin / Continue row on short portrait screens; the options pane, not the card, scrolls. */
+@media (max-width: 700px) and (orientation: portrait) {
+  .cr-panes { min-height: 0; }
+  .cr-actions { flex-shrink: 0; }
+}
+#start-modal .game-title { display: flex; align-items: center; gap: 8px; font-family: var(--font-display); letter-spacing: .025em; }
+#start-modal .game-title strong { font-weight: 700; }
+.brand-mark { width: 31px; height: 31px; flex: 0 0 auto; color: #cfb37a; }
+.cr-tab, .cls-tile { border-radius: 4px; }
+@media (pointer: coarse), (max-width: 700px) {
+  .cr-tab { min-height: 44px; }
+  .cr-sw { width: 38px; height: 38px; }
+  .cr-panes { touch-action: pan-y; overscroll-behavior: contain; }
+  #stage-bar { max-width: calc(100% - 16px); overflow-x: auto; overscroll-behavior-x: contain; touch-action: pan-x; scrollbar-width: thin; }
+  .sb-group { flex: 0 0 auto; }
+  .sb-btn { width: 40px; height: 40px; flex: 0 0 40px; }
+}
+@media (pointer: coarse), (max-width: 700px) {
+  #start-modal .cr-actions .btn, #start-modal .cr-ic { min-height: 44px; }
+  #start-modal .cr-ic { min-width: 44px; }
+}
+@media (max-width: 360px) and (orientation: portrait) {
+  #class-picker { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

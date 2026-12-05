@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import type { CompanionDefinition } from '../../core/types';
 import { SpringChain } from '../ronin/RoninKit';
+import { blenderWolf } from './BlenderWolf';
 import {
   UNIT_SPHERE,
   bodyGeometry,
@@ -352,6 +353,7 @@ export class QuadrupedModel {
   public readonly head = new THREE.Group();
   public readonly jaw = new THREE.Group();
   public readonly ears: { g: THREE.Group; rest: THREE.Euler }[] = [];
+  public readonly eyes: THREE.Group[] = [];
   public readonly tails: QuadTail[] = [];
   public readonly cfg: QuadConfig;
   /** every material that should flash red when the creature is hit */
@@ -460,9 +462,10 @@ export class QuadrupedModel {
   // ---------------------------------------------------------------------------------------------------------------
   private buildTorso(): void {
     const c = this.cfg;
-    const geo = bodyGeometry(c.ctrl, { sx: c.sx, sy: c.sy, segs: 32, samples: 44 });
+    const geo = c.species === 'wolf' ? blenderWolf('body') : bodyGeometry(c.ctrl, { sx: c.sx, sy: c.sy, segs: 32, samples: 44 });
     paintShade(geo, this.topColor, this.bellyColor, { lo: -0.35, hi: 0.5, noise: 0.07 });
     const torso = this.mesh(this.group, geo, this.fur, [0, c.cy, 0]);
+    if (c.species === 'wolf') torso.name = 'blender-wolf-body';
     torso.receiveShadow = true;
 
     // seat of the rider: top of the back just behind the shoulders
@@ -618,13 +621,20 @@ export class QuadrupedModel {
     const tipCol = species === 'wolf' ? shade(this.cSecondary, 0.95) : species === 'lynx' ? tint(this.cSecondary, 0xfff2d8, 0.4) : species === 'bear' ? shade(this.cPrimary, 1.25) : tint(this.cPrimary, 0xffffff, 0.35);
 
     // skull
-    const skull = this.ell(head, this.fur, [0, 0, h.skullZ], h.skull);
-    skull.geometry = skull.geometry.clone();
-    paintShade(skull.geometry, top, belly, { lo: -0.2, hi: 0.9 });
+    if (species === 'wolf') {
+      const wolfHead = blenderWolf('head');
+      paintShade(wolfHead, top, belly, { lo: -0.2, hi: 0.9 });
+      const skull = this.mesh(head, wolfHead, this.fur);
+      skull.name = 'blender-wolf-head';
+    } else {
+      const skull = this.ell(head, this.fur, [0, 0, h.skullZ], h.skull);
+      skull.geometry = skull.geometry.clone();
+      paintShade(skull.geometry, top, belly, { lo: -0.2, hi: 0.9 });
+    }
 
     // muzzle: tapered body of revolution along +Z, slightly flattened
     const mz0 = h.skullZ + h.skull[2] * 0.4;
-    const mg = bodyGeometry(
+    const mg = species === 'wolf' ? blenderWolf('muzzle') : bodyGeometry(
       [
         [0, h.muzzleR0 * 0.98],
         [h.muzzleLen * 0.5, lerpN(h.muzzleR0, h.muzzleR1, 0.55)],
@@ -662,9 +672,16 @@ export class QuadrupedModel {
     // eyes + brows
     const eyeMat = new THREE.MeshBasicMaterial({ color: this.cGlow });
     for (const s of [-1, 1]) {
-      const eye = this.ell(head, eyeMat, [s * h.eyeX, h.eyeY, h.eyeZ], [h.eyeSize * 0.7, h.eyeSize * 0.62, h.eyeSize * 1.1], [0, 0, -s * h.eyeSlant]);
+      // Eye and pupil share a pivot, allowing a blink without shifting their placement.
+      const eyePivot = new THREE.Group();
+      eyePivot.name = 'creature-eye';
+      eyePivot.position.set(s * h.eyeX, h.eyeY, h.eyeZ);
+      head.add(eyePivot);
+      this.eyes.push(eyePivot);
+      const eye = this.ell(eyePivot, eyeMat, [0, 0, 0], [h.eyeSize * 0.7, h.eyeSize * 0.62, h.eyeSize * 1.1], [0, 0, -s * h.eyeSlant]);
       eye.castShadow = false;
-      this.ell(head, this.dark, [s * (h.eyeX + 0.003), h.eyeY, h.eyeZ + h.eyeSize * 0.2], [h.eyeSize * 0.28, h.eyeSize * 0.52, h.eyeSize * 0.5]);
+      const pupil = this.ell(eyePivot, this.dark, [s * 0.003, 0, h.eyeSize * 0.2], [h.eyeSize * 0.28, h.eyeSize * 0.52, h.eyeSize * 0.5]);
+      pupil.castShadow = false;
       const brow = this.ell(head, this.fur, [s * (h.eyeX - 0.004), h.eyeY + h.eyeSize * 1.05, h.eyeZ - 0.005], [h.eyeSize * 1.5, h.eyeSize * 0.5, h.eyeSize * 1.4], [0, 0, -s * (h.eyeSlant + 0.35)]);
       brow.geometry = brow.geometry.clone();
       paintShade(brow.geometry, shade(top, 0.75), shade(top, 0.75), {});
@@ -677,8 +694,8 @@ export class QuadrupedModel {
       g.position.set(s * h.earX, h.earY, h.earZ);
       g.rotation.copy(rest);
       head.add(g);
-      if (species === 'bear') {
-        // round, fuzzy bear ear
+      if (species === 'bear' || this.def.id === 'fire_lion') {
+        // rounded ears for bears and lion cubs
         const ear = this.ell(g, this.fur, [s * 0.02, 0.03, 0], [h.earW * 0.5, h.earW * 0.5, h.earW * 0.22]);
         this.paintMass(ear);
         this.ell(g, this.dark, [s * 0.02, 0.03, 0.012], [h.earW * 0.3, h.earW * 0.3, h.earW * 0.12]);
@@ -729,6 +746,11 @@ export class QuadrupedModel {
       const tip = this.mesh(segs[3].node, finGeometry(0.2, 0.09, 0.03, 0.022), this.glow, [0, -0.14, 0], 1, [Math.PI, 0, 0]);
       tip.castShadow = false;
       this.tails.push(t);
+    } else if (sp === 'lynx' && this.def.id === 'fire_lion') {
+      const t = make(0, [0.20, 0.20, 0.18, 0.16], [0.035, 0.033, 0.029, 0.026, 0.02], 1.2, c.cy + 0.08, 0.24);
+      const flameMat = new THREE.MeshStandardMaterial({ color: 0xe84818, emissive: 0x9a2405, emissiveIntensity: 0.25, roughness: 0.65 });
+      this.mesh(t.chain.segs[3].node, finGeometry(0.22, 0.10, 0.05, 0.025), flameMat, [0, -0.14, 0], 1, [Math.PI, 0, 0]);
+      this.tails.push(t);
     } else if (sp === 'lynx') {
       for (const s of [-1, 1]) {
         const t = make(s, [0.15, 0.15, 0.14], [0.036, 0.034, 0.03, 0.022], 1.05, c.cy + 0.08, 0.2);
@@ -756,6 +778,7 @@ export class QuadrupedModel {
   // ---------------------------------------------------------------------------------------------------------------
   private dress(species: QuadSpecies): void {
     if (species === 'wolf') this.dressWolf();
+    else if (species === 'lynx' && this.def.id === 'fire_lion') this.dressLion();
     else if (species === 'lynx') this.dressLynx();
     else if (species === 'bear') this.dressBear();
     else this.dressStag();
@@ -792,6 +815,19 @@ export class QuadrupedModel {
       this.mesh(this.head, finGeometry(0.15, 0.08, 0.02, 0.02), this.accent, [s * 0.085, -0.03, 0.02], 1, [-0.4, s * 0.5, -s * 1.15]);
     }
     void c;
+  }
+
+  private dressLion(): void {
+    // The cub has its own cheek ruff; its animated crest and evolved mane are
+    // attached by AnimalRig. It must not inherit the stag's crystal antlers.
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 2; i++) {
+        const tuft = this.mesh(this.head, finGeometry(0.11 - i * 0.02, 0.055, 0.02, 0.015), this.accent,
+          [side * (0.08 + i * 0.01), -0.035 - i * 0.035, -0.005], 1,
+          [-0.4, side * 0.45, -side * 1.15]);
+        tuft.name = 'lion-cheek-ruff';
+      }
+    }
   }
 
   private dressLynx(): void {
@@ -878,7 +914,8 @@ export class QuadrupedModel {
         new THREE.Vector3(s * 0.25, 0.4, -0.1),
         new THREE.Vector3(s * 0.2, 0.6, -0.02),
       ];
-      this.mesh(head, taperedTube(main, [0.022, 0.02, 0.016, 0.006], { radial: 8, tubular: 16 }), gl, [0, 0, 0], 1, undefined, false);
+      const antler = this.mesh(head, taperedTube(main, [0.022, 0.02, 0.016, 0.006], { radial: 8, tubular: 16 }), gl, [0, 0, 0], 1, undefined, false);
+      antler.name = 'stag-antler';
       const tine = (pts: V3[], r: number): void => {
         const v = pts.map((p) => new THREE.Vector3(s * p[0], p[1], p[2]));
         this.mesh(head, taperedTube(v, [r, r * 0.55, 0.004], { radial: 6, tubular: 8 }), gl, [0, 0, 0], 1, undefined, false);

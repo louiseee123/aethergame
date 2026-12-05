@@ -128,6 +128,7 @@ class CineOverlayImpl {
   public say(text: string, ms = 2400): void {
     this.ensure();
     this.sayEl.textContent = text;
+    this.sayEl.style.animationDuration = `${ms}ms`;
     this.sayEl.classList.remove('show');
     void this.sayEl.offsetWidth;
     this.sayEl.classList.add('show');

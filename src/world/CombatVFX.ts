@@ -21,6 +21,8 @@ export interface ActiveVfx {
   tick?: (dt: number, k: number) => void;
   /** free the geometry / materials of the mesh tree when the effect ends (effects that own unique buffers) */
   dispose?: boolean;
+  /** Captured once so translucent effects fade from their authored opacity. */
+  baseOpacity?: number;
 }
 
 export class CombatVFX {
@@ -47,7 +49,7 @@ export class CombatVFX {
     );
     flash.position.copy(from);
     this.group.add(flash);
-    this.effects.push({ mesh: flash, life: 0.16, maxLife: 0.16, scaleGrow: 4.0 });
+    this.effects.push({ dispose: true, mesh: flash, life: 0.16, maxLife: 0.16, scaleGrow: 4.0 });
 
     const shockRing = new THREE.Mesh(
       new THREE.TorusGeometry(0.2, 0.035, 12, 28),
@@ -56,7 +58,7 @@ export class CombatVFX {
     shockRing.position.copy(from);
     shockRing.lookAt(to);
     this.group.add(shockRing);
-    this.effects.push({ mesh: shockRing, life: 0.22, maxLife: 0.22, scaleGrow: 4.5 });
+    this.effects.push({ dispose: true, mesh: shockRing, life: 0.22, maxLife: 0.22, scaleGrow: 4.5 });
 
     const dist = from.distanceTo(to);
     const tracerGeo = new THREE.CylinderGeometry(lineR, lineR, dist, 12);
@@ -70,7 +72,7 @@ export class CombatVFX {
     tracer.position.copy(from).lerp(to, 0.5);
     tracer.lookAt(to);
     this.group.add(tracer);
-    this.effects.push({ mesh: tracer, life: 0.22, maxLife: 0.22 });
+    this.effects.push({ dispose: true, mesh: tracer, life: 0.22, maxLife: 0.22 });
     if (own) {
       // a white-hot core inside the streak; an arrowhead at the end of a bow shot; a burst orb where a bolt lands
       const coreGeo = new THREE.CylinderGeometry(lineR * 0.38, lineR * 0.38, dist, 8);
@@ -79,7 +81,7 @@ export class CombatVFX {
       core.position.copy(tracer.position);
       core.lookAt(to);
       this.group.add(core);
-      this.effects.push({ mesh: core, life: 0.2, maxLife: 0.2 });
+      this.effects.push({ dispose: true, mesh: core, life: 0.2, maxLife: 0.2 });
       if (kind === 'bow') {
         const head = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.24, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95 }));
         head.geometry.rotateX(Math.PI / 2);
@@ -87,38 +89,43 @@ export class CombatVFX {
         head.lookAt(from);
         head.rotateY(Math.PI);
         this.group.add(head);
-        this.effects.push({ mesh: head, life: 0.26, maxLife: 0.26 });
+        this.effects.push({ dispose: true, mesh: head, life: 0.26, maxLife: 0.26 });
       } else {
         const orb = new THREE.Mesh(new THREE.SphereGeometry(0.2, 14, 12), new THREE.MeshBasicMaterial({ color: flashCol, transparent: true, opacity: 0.85 }));
         orb.position.copy(to);
         this.group.add(orb);
-        this.effects.push({ mesh: orb, life: 0.24, maxLife: 0.24, scaleGrow: 2.6 });
+        this.effects.push({ dispose: true, mesh: orb, life: 0.24, maxLife: 0.24, scaleGrow: 2.6 });
       }
     }
   }
 
-  public spawnSlashArc(targetPos: THREE.Vector3, colorHex = 0x38bdf8, heavy = false): void {
-    // Double-layered crescent energy wave + inner white-hot edge!
-    const outerCrescent = new THREE.Mesh(
-      new THREE.TorusGeometry(heavy ? 1.22 : 0.88, heavy ? 0.11 : 0.075, 14, 36, Math.PI * 1.28),
-      new THREE.MeshBasicMaterial({
-        color: colorHex,
-        transparent: true,
-        opacity: 0.95,
-        side: THREE.DoubleSide,
-      })
-    );
-    outerCrescent.position.copy(targetPos).add(new THREE.Vector3(0, 1.25, 0));
-    outerCrescent.rotation.set(0.42, Math.random() * Math.PI, -0.55);
-    this.group.add(outerCrescent);
-    this.effects.push({ mesh: outerCrescent, life: 0.32, maxLife: 0.32, scaleGrow: 2.5 });
-
-    if (heavy) {
-      const crossCrescent = outerCrescent.clone();
-      crossCrescent.rotation.set(-0.42, outerCrescent.rotation.y + 0.8, 0.55);
-      this.group.add(crossCrescent);
-      this.effects.push({ mesh: crossCrescent, life: 0.32, maxLife: 0.32, scaleGrow: 2.7 });
+  public spawnSlashArc(targetPos: THREE.Vector3, colorHex = 0x38bdf8, heavy = false, attackerPos?: THREE.Vector3, tilt = 0.5): void {
+    // A tapered, translucent cut, oriented toward the attacker instead of a randomly rotated torus.
+    const segments = 30, radius = heavy ? 1.0 : 0.72, width = heavy ? 0.23 : 0.15;
+    const positions: number[] = [], colors: number[] = [], indices: number[] = [];
+    const color = new THREE.Color(colorHex);
+    const coreColor = color.clone().lerp(new THREE.Color(0xffffff), 0.75);
+    for (let i = 0; i <= segments; i++) {
+      const t = i / segments, angle = -1.12 + t * 2.24;
+      const w = Math.sin(Math.PI * t) * width;
+      for (const edge of [0, 1]) {
+        const r = radius + (edge ? w : -w * 0.32);
+        positions.push(Math.sin(angle) * r, Math.cos(angle) * r - radius * 0.76, 0);
+        const c = edge ? color : coreColor;
+        colors.push(c.r, c.g, c.b);
+      }
+      if (i < segments) { const a = i * 2; indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geo.setIndex(indices); geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: .82, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+    mesh.position.copy(targetPos).add(new THREE.Vector3(0, 1.12, 0));
+    if (attackerPos && mesh.position.distanceToSquared(attackerPos) > .01) mesh.lookAt(attackerPos.x, mesh.position.y, attackerPos.z);
+    mesh.rotateZ(tilt);
+    this.group.add(mesh);
+    this.effects.push({ dispose: true, mesh, life: heavy ? 0.32 : 0.25, maxLife: heavy ? 0.32 : 0.25, scaleGrow: heavy ? 1.0 : 0.6 });
   }
 
 
@@ -163,7 +170,7 @@ export class CombatVFX {
       ring.position.copy(pos).add(new THREE.Vector3(0, 0.08 + r * 0.02, 0));
       ring.scale.setScalar(scale * (1 - r * 0.25));
       this.group.add(ring);
-      this.effects.push({ mesh: ring, life: 0.45 + r * 0.12, maxLife: 0.45 + r * 0.12, scaleGrow: 7.5 * scale });
+      this.effects.push({ dispose: true, mesh: ring, life: 0.45 + r * 0.12, maxLife: 0.45 + r * 0.12, scaleGrow: 7.5 * scale });
     }
     this.spawnFootstepDust(pos, true);
     this.spawnFootstepDust(pos, true);
@@ -178,7 +185,7 @@ export class CombatVFX {
     );
     flash.position.copy(p);
     this.group.add(flash);
-    this.effects.push({ mesh: flash, life: 0.12, maxLife: 0.12, scaleGrow: big ? 5 : 3.2 });
+    this.effects.push({ dispose: true, mesh: flash, life: 0.12, maxLife: 0.12, scaleGrow: big ? 5 : 3.2 });
     const n = big ? 9 : 6;
     for (let i = 0; i < n; i++) {
       const len = (big ? 0.9 : 0.6) * (0.6 + Math.random() * 0.6);
@@ -190,7 +197,7 @@ export class CombatVFX {
       const dir = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.35, Math.random() - 0.5).normalize();
       streak.lookAt(p.clone().add(dir));
       this.group.add(streak);
-      this.effects.push({ mesh: streak, life: 0.2, maxLife: 0.2, velocity: dir.multiplyScalar(5.5) });
+      this.effects.push({ dispose: true, mesh: streak, life: 0.2, maxLife: 0.2, velocity: dir.multiplyScalar(5.5) });
     }
   }
 
@@ -205,7 +212,7 @@ export class CombatVFX {
     streak.position.copy(from).lerp(to, 0.5).add(new THREE.Vector3(0, 1.0, 0));
     streak.lookAt(to.clone().add(new THREE.Vector3(0, 1.0, 0)));
     this.group.add(streak);
-    this.effects.push({ mesh: streak, life: 0.26, maxLife: 0.26 });
+    this.effects.push({ dispose: true, mesh: streak, life: 0.26, maxLife: 0.26 });
   }
 
   public spawnParryClashBurst(pos: THREE.Vector3): void {
@@ -221,7 +228,7 @@ export class CombatVFX {
     );
     dome.position.copy(pos).add(new THREE.Vector3(0, 1.15, 0));
     this.group.add(dome);
-    this.effects.push({ mesh: dome, life: 0.38, maxLife: 0.38, scaleGrow: 3.4 });
+    this.effects.push({ dispose: true, mesh: dome, life: 0.38, maxLife: 0.38, scaleGrow: 3.4 });
     this.spawnImpactSparks(pos, true);
   }
 
@@ -243,28 +250,33 @@ export class CombatVFX {
         (Math.random() - 0.5) * 8.5
       );
       this.group.add(shard);
-      this.effects.push({ mesh: shard, life: 0.62, maxLife: 0.62, velocity: vel });
+      this.effects.push({ dispose: true, mesh: shard, life: 0.62, maxLife: 0.62, velocity: vel });
     }
     this.spawnAuraRing(pos, 0xe879f9);
   }
 
   public spawnImpactSparks(pos: THREE.Vector3, isCrit = false): void {
-    const count = isCrit ? 20 : 11;
-    const color = isCrit ? 0xff3b30 : 0xfbbf24;
-    for (let i = 0; i < count; i++) {
-      const p = new THREE.Mesh(
-        new THREE.SphereGeometry(isCrit ? 0.085 : 0.065, 10, 8),
-        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1 })
-      );
-      p.position.copy(pos).add(new THREE.Vector3(0, 1.2, 0));
-      const vel = new THREE.Vector3(
-        (Math.random() - 0.5) * 7.2,
-        1.8 + Math.random() * 4.8,
-        (Math.random() - 0.5) * 7.2
-      );
-      this.group.add(p);
-      this.effects.push({ mesh: p, life: 0.44, maxLife: 0.44, velocity: vel });
-    }
+    // One animated particle buffer per burst, rather than a draw call and geometry for every spark.
+    const count = isCrit ? 18 : 10;
+    const positions = new Float32Array(count * 3);
+    const velocities = Array.from({ length: count }, () => new THREE.Vector3((Math.random() - 0.5) * 6.5, 1.2 + Math.random() * 4.2, (Math.random() - 0.5) * 6.5));
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({ color: isCrit ? 0xffaa4a : 0xffd78a, size: isCrit ? 0.14 : 0.10, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending });
+    const points = new THREE.Points(geo, mat);
+    points.frustumCulled = false;
+    points.position.copy(pos).add(new THREE.Vector3(0, 1.2, 0));
+    this.group.add(points);
+    this.effects.push({ dispose: true, mesh: points, life: 0.44, maxLife: 0.44, tick: (dt, k) => {
+      const attr = geo.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < count; i++) {
+        const v = velocities[i];
+        attr.setXYZ(i, attr.getX(i) + v.x * dt, attr.getY(i) + v.y * dt, attr.getZ(i) + v.z * dt);
+        v.y -= 8 * dt;
+      }
+      attr.needsUpdate = true;
+      mat.opacity = k * 0.95;
+    } });
   }
 
   public spawnAuraRing(pos: THREE.Vector3, colorHex: number): void {
@@ -275,7 +287,7 @@ export class CombatVFX {
     torus.rotation.x = Math.PI / 2;
     torus.position.copy(pos).add(new THREE.Vector3(0, 0.25, 0));
     this.group.add(torus);
-    this.effects.push({
+    this.effects.push({ dispose: true,
       mesh: torus,
       life: 0.55,
       maxLife: 0.55,
@@ -297,7 +309,7 @@ export class CombatVFX {
     );
     beam.position.copy(pos).add(new THREE.Vector3(0, 2.1, 0));
     this.group.add(beam);
-    this.effects.push({ mesh: beam, life: 0.95, maxLife: 0.95 });
+    this.effects.push({ dispose: true, mesh: beam, life: 0.95, maxLife: 0.95 });
 
     for (let i = 0; i < 18; i++) {
       const gem = new THREE.Mesh(
@@ -315,7 +327,7 @@ export class CombatVFX {
         (Math.random() - 0.5) * 4.5
       );
       this.group.add(gem);
-      this.effects.push({ mesh: gem, life: 0.85, maxLife: 0.85, velocity: vel });
+      this.effects.push({ dispose: true, mesh: gem, life: 0.85, maxLife: 0.85, velocity: vel });
     }
   }
 
@@ -324,7 +336,8 @@ export class CombatVFX {
     to: THREE.Vector3,
     orbHex: number,
     shakes: number,
-    captured: boolean
+    captured: boolean,
+    onAbsorb?: (amount: number) => void
   ): Promise<void> {
     return new Promise((resolve) => {
       const orbGroup = new THREE.Group();
@@ -336,13 +349,20 @@ export class CombatVFX {
         new THREE.TorusGeometry(0.225, 0.035, 8, 20),
         new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
       );
-      orbGroup.add(sphere, band);
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.018, 6, 32),
+        new THREE.MeshBasicMaterial({ color: orbHex, transparent: true, opacity: 0.75 }));
+      const core = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      core.position.z = 0.22;
+      orbGroup.add(sphere, band, halo, core);
       this.group.add(orbGroup);
 
       const startPos = from.clone().add(new THREE.Vector3(0, 1.35, 0));
       const endPos = to.clone().add(new THREE.Vector3(0, 0.95, 0));
-      const flightMs = 460;
-      const shakeMs = 420;
+      const flightMs = 650;
+      const absorbMs = 520;
+      const shakeMs = 650;
+      let absorbed = false;
+      let lastShake = -1;
       const startT = performance.now();
 
       const tick = () => {
@@ -353,22 +373,54 @@ export class CombatVFX {
           orbGroup.position.y += Math.sin(t * Math.PI) * 1.85;
           orbGroup.rotation.x += 0.25;
           orbGroup.rotation.y += 0.2;
+          halo.rotation.x += 0.12;
           requestAnimationFrame(tick);
           return;
         }
 
-        const shakeElapsed = elapsed - flightMs;
+        if (elapsed < flightMs + absorbMs) {
+          const a = Math.min(1, (elapsed - flightMs) / absorbMs);
+          if (!absorbed) {
+            absorbed = true;
+            this.spawnShockwave(to.clone(), orbHex, 1.4);
+            this.spawnAuraRing(to, orbHex);
+          }
+          onAbsorb?.(a);
+          orbGroup.position.copy(endPos);
+          orbGroup.scale.setScalar(1 + Math.sin(a * Math.PI) * 0.8);
+          halo.rotation.z += 0.16;
+          requestAnimationFrame(tick);
+          return;
+        }
+        onAbsorb?.(1);
+        const shakeElapsed = elapsed - flightMs - absorbMs;
         const totalShakeWindow = shakes * shakeMs;
         if (shakeElapsed < totalShakeWindow) {
           orbGroup.position.copy(endPos);
           orbGroup.position.y = to.y + 0.32;
           const phase = (shakeElapsed % shakeMs) / shakeMs;
-          orbGroup.rotation.z = Math.sin(phase * Math.PI * 4) * 0.48;
+          const n = Math.floor(shakeElapsed / shakeMs);
+          if (n !== lastShake) {
+            lastShake = n;
+            this.spawnAuraRing(to, orbHex);
+          }
+          const pulse = Math.sin(phase * Math.PI);
+          orbGroup.rotation.z = Math.sin(phase * Math.PI * 4) * 0.55 * (1 - phase);
+          orbGroup.position.y += Math.abs(Math.sin(phase * Math.PI * 2)) * 0.12;
+          orbGroup.scale.setScalar(1 + 0.18 * pulse);
+          halo.rotation.y += 0.12;
           requestAnimationFrame(tick);
           return;
         }
 
         this.group.remove(orbGroup);
+        orbGroup.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.geometry.dispose();
+            const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+            materials.forEach((material) => material.dispose());
+          }
+        });
         if (captured) {
           this.spawnLootFountain(to, 0x2dd4bf);
         } else {
@@ -401,7 +453,7 @@ export class CombatVFX {
         (Math.random() - 0.5) * 1.1
       );
       this.group.add(puff);
-      this.effects.push({
+      this.effects.push({ dispose: true,
         mesh: puff,
         life: 0.36,
         maxLife: 0.36,
@@ -424,7 +476,7 @@ export class CombatVFX {
     ghost.position.copy(pos).add(new THREE.Vector3(0, 0.9, 0));
     ghost.rotation.y = yaw;
     this.group.add(ghost);
-    this.effects.push({ mesh: ghost, life: 0.28, maxLife: 0.28, scaleGrow: -0.4 });
+    this.effects.push({ dispose: true, mesh: ghost, life: 0.28, maxLife: 0.28, scaleGrow: -0.4 });
   }
 
   /** Launch of an Aether-step: a ring kicked out of the ground where the hero stood + wind streaks thrown forward. */
@@ -438,7 +490,7 @@ export class CombatVFX {
     ring.rotation.x = -Math.PI / 2;
     ring.position.copy(pos).add(new THREE.Vector3(0, 0.07, 0));
     this.group.add(ring);
-    this.effects.push({ mesh: ring, life: 0.34, maxLife: 0.34, scaleGrow: 6.5 });
+    this.effects.push({ dispose: true, mesh: ring, life: 0.34, maxLife: 0.34, scaleGrow: 6.5 });
     for (let i = 0; i < 7; i++) {
       const len = 1.0 + Math.random() * 1.5;
       const streak = new THREE.Mesh(
@@ -450,7 +502,7 @@ export class CombatVFX {
       streak.position.set(pos.x + fz * side + fx * fwd, pos.y + 0.2 + Math.random() * 1.25, pos.z - fx * side + fz * fwd);
       streak.rotation.y = yaw;
       this.group.add(streak);
-      this.effects.push({ mesh: streak, life: 0.2 + Math.random() * 0.08, maxLife: 0.28, velocity: new THREE.Vector3(fx * 10, 0, fz * 10) });
+      this.effects.push({ dispose: true, mesh: streak, life: 0.2 + Math.random() * 0.08, maxLife: 0.28, velocity: new THREE.Vector3(fx * 10, 0, fz * 10) });
     }
     this.spawnFootstepDust(pos, true);
   }
@@ -467,7 +519,7 @@ export class CombatVFX {
     ghost.rotation.set(1.0, yaw, 0, 'YXZ');
     ghost.position.set(pos.x + fx * 0.15, pos.y + 0.74, pos.z + fz * 0.15);
     this.group.add(ghost);
-    this.effects.push({ mesh: ghost, life: 0.24, maxLife: 0.24, scaleGrow: -0.5 });
+    this.effects.push({ dispose: true, mesh: ghost, life: 0.24, maxLife: 0.24, scaleGrow: -0.5 });
     for (let i = 0; i < 2; i++) {
       const len = 1.3 + Math.random() * 1.1;
       const line = new THREE.Mesh(
@@ -478,7 +530,7 @@ export class CombatVFX {
       line.position.set(pos.x + fz * side - fx * 0.5, pos.y + 0.3 + Math.random() * 1.0, pos.z - fx * side - fz * 0.5);
       line.rotation.y = yaw;
       this.group.add(line);
-      this.effects.push({ mesh: line, life: 0.16, maxLife: 0.16 });
+      this.effects.push({ dispose: true, mesh: line, life: 0.16, maxLife: 0.16 });
     }
   }
 
@@ -496,7 +548,7 @@ export class CombatVFX {
       wave.rotation.x = Math.PI / 2;
       wave.position.copy(pos).add(new THREE.Vector3(0, 0.35 + r * 0.4, 0));
       this.group.add(wave);
-      this.effects.push({
+      this.effects.push({ dispose: true,
         mesh: wave,
         life: 0.62,
         maxLife: 0.62,
@@ -515,7 +567,7 @@ export class CombatVFX {
     );
     pillar.position.copy(pos).add(new THREE.Vector3(0, 3.1, 0));
     this.group.add(pillar);
-    this.effects.push({ mesh: pillar, life: 0.72, maxLife: 0.72, scaleGrow: 1.1 });
+    this.effects.push({ dispose: true, mesh: pillar, life: 0.72, maxLife: 0.72, scaleGrow: 1.1 });
 
     for (let i = 0; i < 24; i++) {
       const shard = new THREE.Mesh(
@@ -535,7 +587,7 @@ export class CombatVFX {
         Math.sin(angle) * spd
       );
       this.group.add(shard);
-      this.effects.push({ mesh: shard, life: 0.65, maxLife: 0.65, velocity: vel });
+      this.effects.push({ dispose: true, mesh: shard, life: 0.65, maxLife: 0.65, velocity: vel });
     }
   }
 
@@ -621,7 +673,8 @@ export class CombatVFX {
       }
       const meshMat = (fx.mesh as THREE.Mesh).material as THREE.MeshBasicMaterial;
       if (meshMat && 'opacity' in meshMat) {
-        meshMat.opacity = Math.max(0, fx.life / fx.maxLife);
+        fx.baseOpacity ??= meshMat.opacity;
+        meshMat.opacity = fx.baseOpacity * Math.max(0, fx.life / fx.maxLife);
       }
     }
   }

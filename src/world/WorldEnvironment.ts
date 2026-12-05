@@ -1,3 +1,4 @@
+import { WORLD_SIZE, WORLD_BOUND, LAIR_PATH } from '../data/worldLayout';
 import * as THREE from 'three';
 
 import { LootRarity } from '../core/types';
@@ -13,6 +14,7 @@ import { NpcActor } from './NpcActor';
 import { applyGroundShader, makeTerrain } from './islands/Terrain';
 import { buildBiome, makeBiomeMats, makeFree, tacticalRocks } from './islands/Biomes';
 import { buildLair } from './islands/Lair';
+import { GroundCover } from './islands/GroundCover';
 import type { LairPlan } from './islands/Lair';
 import { LairGate } from './islands/LairGate';
 import { MONSTER_BY_ISLAND } from '../data/monsters';
@@ -146,6 +148,8 @@ export class WorldEnvironment {
       this.group.remove(old);
       old.traverse((c) => {
         const m = c as THREE.Mesh;
+        // Instanced meshes own GPU instance buffers in addition to their geometry.
+        if (m instanceof THREE.InstancedMesh) m.dispose();
         m.geometry?.dispose?.();
         const mat = m.material as THREE.Material | THREE.Material[] | undefined;
         if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
@@ -266,7 +270,7 @@ export class WorldEnvironment {
   }
 
   private buildTerrainAndRoads(): void {
-    const size = 280;
+    const size = WORLD_SIZE;
     const segs = this.terrain.segs;
     const geo = new THREE.PlaneGeometry(size, size, segs, segs);
     geo.rotateX(-Math.PI / 2);
@@ -297,7 +301,7 @@ export class WorldEnvironment {
     this.group.add(terrainMesh);
 
     // Outer world boundary cliffs/walls
-    const bound = 132;
+    const bound = WORLD_BOUND;
     this.addBoxCollider(-bound - 4, bound + 4, -bound - 4, -bound, 12, false);
     this.addBoxCollider(-bound - 4, bound + 4, bound, bound + 4, 12, false);
     this.addBoxCollider(-bound - 4, -bound, -bound, bound, 12, false);
@@ -411,6 +415,7 @@ export class WorldEnvironment {
         this.animatedGears.push(g);
       },
       crystal: (o) => this.beaconCrystals.push(o),
+      animate: (fn) => this.biomeAnimators.push((_t, dt) => fn(dt)),
     };
     buildVillage(env, KITS[Math.min(KITS.length - 1, this.currentIsland.index)], this.currentIsland.index);
     this.smoke?.finish();
@@ -418,10 +423,14 @@ export class WorldEnvironment {
     // Townsfolk: the four service NPCs plus an elder, a merchant and two villagers, all dressed for this island
     const cast = CAST[Math.min(CAST.length - 1, this.currentIsland.index)];
     for (const role of ROLE_ORDER) this.createNpc(role, cast[role]);
+    const locals: [Person, RoleMeta][] = [
+      [{ name: 'Mira Vale', title: 'Caravan Scout', look: { female: true, coat: 0x7b543e, trim: 0xe5bf68, hair: 0x6a3522 }, hi: 'The road needs a brave escort.', r: [] }, { ...ROLE_META.villager1, id: 'npc_quest_scout', at: [-24, 15], faces: [0, 5], marker: true }],
+      [{ name: 'Tomas Reed', title: 'Quartermaster', look: { coat: 0x425d77, trim: 0xd7b86f, hair: 0x3f2c20 }, hi: 'Our supplies are scattered beyond town.', r: [] }, { ...ROLE_META.villager2, id: 'npc_quest_quartermaster', at: [24, 15], faces: [0, 5], marker: true }],
+    ];
+    for (const [person, meta] of locals) this.createNpc('villager1', person, meta);
   }
 
-  private createNpc(role: NpcRole, person: Person): void {
-    const meta = ROLE_META[role];
+  private createNpc(role: NpcRole, person: Person, meta: RoleMeta = ROLE_META[role]): void {
     const [x, z] = meta.at;
     const y = this.getTerrainHeight(x, z);
     const actor = new NpcActor(person, meta, this.currentIsland.index, x, y, z);
@@ -588,6 +597,15 @@ export class WorldEnvironment {
     const taken: { x: number; z: number; r: number }[] = [];
     for (const i of this.interactables) taken.push({ x: i.position.x, z: i.position.z, r: i.type.startsWith('npc_') ? 2 : 4 });
     for (const w of [[-5.5, 10.5], [5.5, -33.5], [-48, -22], [41.5, -24], [0, -69.5], [-8.0, -8.0], [9.5, -85.5], [-72, -32], [11, -48], [-18, -68]]) taken.push({ x: w[0], z: w[1], r: 5 });
+    // Keep a navigable eastern approach to the remote lair clear of random scatter.
+    for (let segment = 0; segment < LAIR_PATH.length - 1; segment++) {
+      const [ax, az] = LAIR_PATH[segment], [bx, bz] = LAIR_PATH[segment + 1];
+      const steps = Math.ceil(Math.hypot(bx - ax, bz - az) / 5);
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        taken.push({ x: ax + (bx - ax) * u, z: az + (bz - az) * u, r: 8 });
+      }
+    }
     // the roamers behind the village keep their waypoints free of trees and rocks
     for (const s of BACKYARD_SPAWNS) for (const [x, z] of s.waypoints) taken.push({ x, z, r: 2.6 });
     for (const wp of ISLAND_BEAST_SLOTS) for (const [x, z] of wp) taken.push({ x, z, r: 2.6 });
@@ -617,11 +635,14 @@ export class WorldEnvironment {
     // the monster's den behind the village keeps the scatter clear
     const den = buildLair(env);
     if (den) {
-      taken.push({ x: den.x, z: den.z, r: den.r });
+      // Keep lush biome scatter out of the monster's blighted outskirts too.
+      taken.push({ x: den.x, z: den.z, r: 52 });
       this.buildLairGate(den, env);
     }
     tacticalRocks(env);
     buildBiome(env);
+    const groundCover = new GroundCover(env);
+    this.biomeAnimators.push((_t, _dt, focus) => groundCover.update(focus));
     // the bog floods low ground: anything that would end up under water gets its own mossy hummock
     const wl = this.terrain.waterLevel;
     if (wl !== null) {
@@ -773,6 +794,36 @@ export class WorldEnvironment {
       },
     ];
 
+    // Discoverable supplies in the newly accessible outer wilds. Pick dry, walkable ground per biome;
+    // these use the same persistent chest IDs and reward handling as the rest of the world.
+    for (const side of [-1, 1]) {
+      const spot = [0, 35, -35, 65, -65, 85, -85].map((z) => ({ x: side * 145, z }))
+        .find(({ x, z }) => this.isRoamable(x, z));
+      if (!spot) continue;
+      chestDefs.push({
+        id: `isl_${this.currentIsland.index}_chest_outer_${side < 0 ? 'west' : 'east'}`,
+        name: side < 0 ? 'Western Frontier Cache' : 'Eastern Frontier Cache',
+        rarity: 'Rare', x: spot.x, z: spot.z,
+        gold: Math.round(90 * this.currentIsland.statMultiplier),
+        itemId: 'aether_shard', itemQty: 2, secondaryItemId: 'health_potion',
+      });
+    }
+
+    // Far frontier caches introduce the new endgame crafting material. IDs are new so
+    // existing saves can discover them even when the original caches are already open.
+    const reaches = [
+      { name: 'Western Reach Cache', x: -205, zs: [115, 145, 75, -115, -155] },
+      { name: 'Southern Reach Cache', x: -100, zs: [205, 190, 165, -205, -180] },
+      { name: 'Eastern Reach Cache', x: 205, zs: [-145, -115, -80, 50] },
+      { name: 'Northern Reach Cache', x: 90, zs: [-205, -185, -160, 200] },
+    ];
+    reaches.forEach((reach, i) => {
+      const spot = reach.zs.map(z => ({ x: reach.x, z })).find(({ x, z }) => this.isRoamable(x, z));
+      if (spot) chestDefs.push({ id: `isl_${this.currentIsland.index}_chest_reach_${i}`, name: reach.name,
+        rarity: 'Ascendant', x: spot.x, z: spot.z, gold: Math.round(100 * this.currentIsland.statMultiplier),
+        itemId: 'astral_core', secondaryItemId: 'aether_gear' });
+    });
+
     // the hoard behind the island's monster (mythic haul, opened with the same chest code; Game grants the contents)
     const lairMon = MONSTER_BY_ISLAND[this.currentIsland.index];
     if (lairMon) {
@@ -781,7 +832,7 @@ export class WorldEnvironment {
       chestDefs.push({
         id: `isl_${this.currentIsland.index}_chest_lair`,
         name: LAIR_HOARD[this.currentIsland.index]?.name ?? 'Lair Hoard',
-        rarity: 'Mythic',
+        rarity: this.currentIsland.index === 9 ? 'Ascendant' : 'Mythic',
         x: dcx + Math.cos(da0 + Math.PI) * 6.6,
         z: dcz + Math.sin(da0 + Math.PI) * 6.6,
         gold: 0,
@@ -796,6 +847,7 @@ export class WorldEnvironment {
       Masterwork: 0xf59e0b,
       Legendary: 0xff5533,
       Mythic: 0xe879f9,
+      Ascendant: 0x81e4d7,
     };
 
     // every chest is the same oak coffer; only the metal (and its glow) takes the rarity colour
@@ -1794,6 +1846,7 @@ export class WorldEnvironment {
 
     for (const cfg of configs) {
       const ship = new THREE.Group();
+      ship.name = 'clockwork-airship';
 
       // Envelope dirigible balloon
       const balloon = new THREE.Mesh(new THREE.SphereGeometry(2.6, 16, 12), balloonMat);
@@ -1807,9 +1860,52 @@ export class WorldEnvironment {
         ship.add(band);
       }
 
-      // Wooden gondola deck
-      const gondola = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.85, 4.4), hullMat);
-      gondola.position.y = -0.25;
+      // A beveled boat-shaped gondola replaces the rectangular block. Its railings,
+      // cabin and suspension cables make the silhouette read even at a distance.
+      const hullProfile = new THREE.Shape();
+      hullProfile.moveTo(-2.25, 0.18);
+      hullProfile.lineTo(-1.9, -0.55);
+      hullProfile.lineTo(-1.4, -0.76);
+      hullProfile.lineTo(1.45, -0.76);
+      hullProfile.lineTo(1.9, -0.48);
+      hullProfile.lineTo(2.25, 0.18);
+      hullProfile.closePath();
+      const hullGeo = new THREE.ExtrudeGeometry(hullProfile, { depth: 1.05, bevelEnabled: true, bevelSize: 0.09, bevelThickness: 0.09, bevelSegments: 1, steps: 1 });
+      hullGeo.translate(0, 0, -0.525);
+      hullGeo.rotateY(Math.PI / 2);
+      const gondola = new THREE.Mesh(hullGeo, hullMat);
+      gondola.name = 'airship-gondola';
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.12, 4.15), brassMat);
+      deck.position.y = 0.2;
+      ship.add(deck);
+      const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.65, 1.12), hullMat);
+      cabin.position.set(0, 0.56, -0.5);
+      const cabinRoof = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.12, 1.35), brassMat);
+      cabinRoof.position.set(0, 0.92, -0.5);
+      ship.add(cabin, cabinRoof);
+      for (const side of [-1, 1]) {
+        const window = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.25, 0.6), engineGlowMat);
+        window.position.set(side * 0.485, 0.61, -0.5);
+        ship.add(window);
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 3.7), brassMat);
+        rail.position.set(side * 0.66, 0.64, 0);
+        ship.add(rail);
+        for (const z of [-1.7, -0.85, 0.85, 1.7]) {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.48, 0.06), brassMat);
+          post.position.set(side * 0.66, 0.4, z);
+          ship.add(post);
+        }
+        // Narrow rigging runs from the deck to the envelope harness.
+        for (const z of [-1.8, 1.8]) {
+          const from = new THREE.Vector3(side * 0.58, 0.28, z);
+          const to = new THREE.Vector3(side * 1.35, 1.15, z);
+          const delta = to.clone().sub(from);
+          const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, delta.length(), 5), brassMat);
+          cable.position.copy(from).add(to).multiplyScalar(0.5);
+          cable.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), delta.normalize());
+          ship.add(cable);
+        }
+      }
 
       // Twin Aether Turbine Thrusters + Spinning Propellers
       for (const side of [-1.15, 1.15]) {
@@ -1901,6 +1997,24 @@ export class WorldEnvironment {
   /** the townsfolk watch a monster at `pos` (null: no threat any more) */
   public setNpcThreat(pos: THREE.Vector3 | null): void {
     for (const n of this.npcs) n.threat = pos;
+  }
+
+  public prepareIntroCrowd(): void {
+    this.npcs.forEach((npc, i) => npc.prepareIntro(i, (x, z) => this.getTerrainHeight(x, z)));
+  }
+
+  public cueIntroCrowd(): void {
+    this.npcs.forEach((npc) => npc.cueIntroCrowd());
+  }
+
+  public restoreIntroCrowd(): void {
+    this.npcs.forEach((npc) => npc.restoreAfterIntro());
+  }
+
+  /** A town-wide reaction to the opening roar, including service and quest NPCs. */
+  public panicNpcs(threat: THREE.Vector3): void {
+    const lines = ['Run!', 'A monster!', 'Take cover!', 'Help us!'];
+    this.npcs.forEach((npc, i) => npc.panic(threat, lines[i % lines.length], 13 + (i % 3) * 0.4));
   }
 
   /** the monster is dead: everybody cheers */

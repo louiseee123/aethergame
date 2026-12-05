@@ -31,13 +31,14 @@ export type WeaponSubType =
   | 'Spear'
   | 'Bow'
   | 'Staff'
+  | 'Light'
   | 'Gauntlet'
   | 'Wraith Blades';
 
-/** the five hero classes (chosen on the start screen; each wields only certain weapon types) */
-export type HeroClassId = 'samurai' | 'marksman' | 'cavalier' | 'mage' | 'assassin';
+/** the six hero classes (chosen on the start screen; each wields only certain weapon types) */
+export type HeroClassId = 'samurai' | 'marksman' | 'cavalier' | 'mage' | 'assassin' | 'celestial';
 
-export type LootRarity = 'Common' | 'Uncommon' | 'Rare' | 'Epic' | 'Masterwork' | 'Legendary' | 'Mythic';
+export type LootRarity = 'Common' | 'Uncommon' | 'Rare' | 'Epic' | 'Masterwork' | 'Legendary' | 'Mythic' | 'Ascendant';
 
 export type EnchantmentId =
   | 'blaze_edge'
@@ -192,6 +193,8 @@ export interface WeaponDefinition {
   critChance: number;    // e.g. 10 (%)
   speedModifier: number; // e.g. +4 or -3
   upgradeLevel: number;
+  /** Optional post-forge progression; missing in older saves. */
+  resonanceLevel?: number;
   enchantmentId?: EnchantmentId;
   rarity: LootRarity;
   value: number;
@@ -392,7 +395,7 @@ export interface CombatAction {
   type: CombatActionType;
   skillId?: string;
   itemId?: string;
-  companionMove?: 'strike' | 'signature' | 'combo';
+  companionMove?: 'strike' | 'signature' | 'combo' | 'super' | 'guard';
   priority: number;
 }
 

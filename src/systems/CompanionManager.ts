@@ -43,7 +43,20 @@ export class CompanionManager {
   /** when the beast was last petted (a pet is worth a little bond only every so often) */
   private lastPetAt = -1e9;
 
-  constructor(private scene: THREE.Scene, private world: WorldEnvironment) {}
+  /** The second slot uses the same follower logic and shared owned roster. */
+  public readonly second: CompanionManager | null;
+  constructor(private scene: THREE.Scene, private world: WorldEnvironment, withSecond = true) {
+    this.second = withSecond ? new CompanionManager(scene, world, false) : null;
+    if (this.second) this.second.roster = this.roster;
+  }
+
+  public setSecondCompanion(index: number, playerPos: THREE.Vector3): boolean {
+    if (!this.second || index === this.activeIndex && index !== -1) return false;
+    this.second.roster = this.roster;
+    const ok = this.second.setActiveCompanion(index, playerPos);
+    if (ok) this.notifyChanged();
+    return ok;
+  }
 
   public get activeCompanion(): OwnedCompanion | null {
     if (this.activeIndex < 0 || this.activeIndex >= this.roster.length) return null;
@@ -123,6 +136,8 @@ export class CompanionManager {
 
   public setActiveCompanion(index: number, playerPos: THREE.Vector3): boolean {
     if (index < -1 || index >= this.roster.length) return false;
+    // A beast cannot occupy both slots.
+    if (index >= 0 && this.second?.getActiveIndex() === index) this.setSecondCompanion(-1, playerPos);
 
     if (this.activeRig) {
       // the one that goes back to the roster leaves the world completely
@@ -163,6 +178,7 @@ export class CompanionManager {
       this.setActiveCompanion(index, pos);
       return;
     }
+    if (this.second?.getActiveIndex() === index) this.setSecondCompanion(-1, pos);
     if (this.activeRig && this.activeRig !== rig) {
       this.activeRig.dispose();
       this.activeRig = null;
@@ -182,6 +198,7 @@ export class CompanionManager {
   /** the companion steps out of the picture while a film plays */
   public setActiveVisible(v: boolean): void {
     if (this.activeRig) this.activeRig.root.visible = v;
+    this.second?.setActiveVisible(v);
   }
 
   public renameCompanion(index: number, newName: string): void {
@@ -355,8 +372,10 @@ export class CompanionManager {
     combatTargetPos?: THREE.Vector3,
     isMounted = false,
     playerMoveRatio = 0,
-    playerVy = 0
+    playerVy = 0,
+    side = 1
   ): void {
+    this.second?.updateWorldFollow(dt, playerPos, playerYaw, inCombat, combatTargetPos, false, playerMoveRatio, playerVy, -1);
     if (!this.activeRig || !this.activeCompanion) return;
     this.activeRig.setAir(0, 0);
 
@@ -377,8 +396,8 @@ export class CompanionManager {
 
     if (inCombat) {
       // Stand faithfully beside the player facing the opponent!
-      const sideX = Math.cos(playerYaw) * 1.55;
-      const sideZ = -Math.sin(playerYaw) * 1.55;
+      const sideX = Math.cos(playerYaw) * 1.55 * side;
+      const sideZ = -Math.sin(playerYaw) * 1.55 * side;
       const combatSpot = new THREE.Vector3(
         playerPos.x + sideX,
         this.world.getTerrainHeight(playerPos.x + sideX, playerPos.z + sideZ),
@@ -401,8 +420,8 @@ export class CompanionManager {
     }
 
     // Desired follow point slightly behind and to the right of the player
-    const followOffsetX = Math.cos(playerYaw) * 1.55 - Math.sin(playerYaw) * 1.45;
-    const followOffsetZ = -Math.sin(playerYaw) * 1.55 - Math.cos(playerYaw) * 1.45;
+    const followOffsetX = Math.cos(playerYaw) * 1.55 * side - Math.sin(playerYaw) * 1.45;
+    const followOffsetZ = -Math.sin(playerYaw) * 1.55 * side - Math.cos(playerYaw) * 1.45;
     const desiredX = playerPos.x + followOffsetX;
     const desiredZ = playerPos.z + followOffsetZ;
 
@@ -461,6 +480,7 @@ export class CompanionManager {
   public serialize() {
     return {
       activeIndex: this.activeIndex,
+      secondIndex: this.second?.getActiveIndex() ?? -1,
       roster: this.roster.map((c) => ({ ...c })),
     };
   }
@@ -488,11 +508,14 @@ export class CompanionManager {
           nickname: String(c.nickname || COMPANIONS_DB[c.speciesId].name),
         };
       });
+    if (this.second) this.second.roster = this.roster;
     const idx = data.activeIndex ?? -1;
     if (idx >= 0 && idx < this.roster.length) {
       this.setActiveCompanion(idx, playerPos);
     } else {
       this.setActiveCompanion(-1, playerPos);
     }
+    const secondIdx = data.secondIndex ?? -1;
+    this.setSecondCompanion(secondIdx >= 0 && secondIdx < this.roster.length && secondIdx !== idx ? secondIdx : -1, playerPos);
   }
 }

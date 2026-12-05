@@ -228,6 +228,24 @@ export function ultPose(id: UltId, u: number, A: UltPoseTarget, t: number, X: Ul
     }
 
     // ---------------------------------------------------------------------------------------------------------------
+    case 'radiance': {
+      // Ascend with wings spread, gather light overhead, then cast judgment down on the foe.
+      const rise = ease(seg(u, .10, .32)) * (1 - ease(seg(u, .82, .98)));
+      const open = ease(seg(u, .18, .4));
+      const cast = ease(seg(u, .68, .76));
+      A.lift = 1.65 * rise; A.air = rise;
+      A.pelvisY = -.08 * (1 - rise); A.chestPitch = -.12 * rise + .26 * cast * rise;
+      A.headPitch = -.18 * rise + .25 * cast; A.chestRoll = .025 * Math.sin(t * 2) * rise;
+      A.handR.set(lerp(-.27, -.56, open), lerp(.42, .95, open) - cast*.27, lerp(.35, .12, open) + cast*.48);
+      A.handL.set(lerp(.27, .56, open), lerp(.42, .95, open) - cast*.27, lerp(.35, .12, open) + cast*.48);
+      A.swordF.set(0, .2, 1); A.swordUp.set(0,1,0);
+      A.poleR.set(-.7,-.2,-.6); A.poleL.set(.7,-.2,-.6);
+      feet(A, [.23,-.12,.15], [-.23,.12,-.15]);
+      A.footL.lift = .14 * rise; A.footR.lift = .08 * rise;
+      break;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
     case 'blast': {
       const raise = ease(seg(u, 0.26, 0.46));
       const rel = ease(seg(u, 0.74, 0.92));
