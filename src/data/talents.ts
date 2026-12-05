@@ -18,6 +18,11 @@ interface ClassArts {
 }
 
 const ARTS: Record<HeroClassId, ClassArts> = {
+  boxer: { ranged: false, status: 'weakened', branches: [
+    ['Jab', 'Quick Jab', 'One Two'], ['Timing', 'Watchful Eyes', 'Counter Cross'],
+    ['Guard', 'High Guard', 'Second Wind'], ['Footwork', 'Ring Step', 'Slip and Strike'],
+    ['Pressure', 'Body Shot', 'Punch Barrage'], ['Heart', 'Fighting Spirit', 'Final Round'],
+  ] },
   samurai: { ranged: false, status: 'bleeding', branches: [
     ['Blade', 'Draw Cut', 'Crimson Sever'], ['Discipline', 'Still Mind', 'Perfect Edge'],
     ['Guard', 'Iron Sheath', 'Warrior’s Recovery'], ['Footwork', 'Wind Step', 'Disarming Sweep'],
@@ -52,6 +57,7 @@ const ARTS: Record<HeroClassId, ClassArts> = {
 
 // The third tier is a mastery, not a cosmetic upgrade: each branch adds a new combat choice.
 const MASTERY_NAMES: Record<HeroClassId, string[]> = {
+  boxer: ['Lightning Hands', 'Perfect Counter', 'Iron Chin', 'Dancing Feet', 'Relentless Bodywork', 'Champion’s Heart'],
   samurai: ['Moonlit Sever', 'Blade of Certainty', 'Unbroken Guard', 'Gale Reversal', 'Blood Moon', 'Last Horizon'],
   marksman: ['Thunder Cartridge', 'Far Sight', 'Entrenched', 'Suppressing Burst', 'Kill Zone', 'Starfall Salvo'],
   cavalier: ['Sundering Lance', 'Oathbound Aim', 'Bastion Oath', 'Wheeling Charge', 'Siege Mark', 'Royal Descent'],
@@ -84,6 +90,7 @@ for (const [classId, art] of Object.entries(ARTS) as [HeroClassId, ClassArts][])
   ];
   // Signature variants give each class real tactical differences, not just renamed attacks.
   const signatures: Record<HeroClassId, Record<number, Partial<SkillDefinition>>> = {
+    boxer: {},
     samurai: {
       0: { description: 'A swift 85% cut with +1 priority and a 25% chance to Bleed.', targetStatus: { id: 'bleeding', turns: 2, chance: 0.25 } },
       1: { description: 'A 140% cut that ignores 30% defense and has +8 critical chance.', powerMultiplier: 1.4, armorPenetration: 0.3, critBonus: 8 },
@@ -129,6 +136,7 @@ for (const [classId, art] of Object.entries(ARTS) as [HeroClassId, ClassArts][])
   // Masteries reinforce each class's role instead of sharing the same effects
   // under different names. They still use the normal combat status/cooldown rules.
   const masterySignatures: Record<HeroClassId, Record<number, Partial<SkillDefinition>>> = {
+    boxer: {},
     samurai: {
       0: { description: 'A 150% cut that ignores 35% defense and can Bleed.', powerMultiplier: 1.5, armorPenetration: 0.35, targetStatus: { id: 'bleeding', turns: 2, chance: 0.5 } },
       2: { description: 'Restore 20% maximum HP, raise Defense and gain Defensive for 2 turns.', healFraction: 0.2, selfBuff: { stat: 'defense', stages: 1 }, selfStatus: { id: 'defensive', turns: 2, chance: 1 } },

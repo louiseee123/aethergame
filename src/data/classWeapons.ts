@@ -84,6 +84,7 @@ export const CLASS_WEAPONS: WeaponDefinition[] = [
   ]),
   // ---- Mage: magic gauntlets ----
   ...make('Gauntlet', 'melee', [
+    ['ring_gloves', 'Ring Gloves', 'Common', 17, 96, 12, 5, 60, 0.34, 0xcf293c, 0xf2eee5, 'A matched pair of well-worn gloves, ready for the next round.'],
     ['spark_gauntlets', 'Spark Gauntlets', 'Common', 17, 96, 12, 5, 60, 0.34, 0x6a5f8a, 0x2a1c3a, 'Plated gloves etched with a single rune. They tingle when you make a fist.'],
     ['ironsoul_knuckles', 'Ironsoul Knuckles', 'Uncommon', 24, 95, 16, 5, 150, 0.36, 0x8571c9, 0x22173a, 'Soul-iron studs that ring like bells on impact.'],
     ['riftbound_gauntlets', 'Riftbound Gauntlets', 'Rare', 31, 94, 20, 6, 290, 0.38, 0x9d83f5, 0x1d1438, 'Each punch opens a tiny rift that drags a little of the foe away.'],

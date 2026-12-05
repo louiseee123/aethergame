@@ -65,6 +65,7 @@ export const HEIGHT_SCALE = [0.94, 1, 1.07];
 export const VOICE_RATE = [0.9, 1, 1.12];
 
 export const HELM_NAMES: Record<HeroClassId, [string, string, string]> = {
+  boxer: ['Short', 'Cropped', 'Swept'],
   samurai: ['Crescent', 'Horned', 'Bare'],
   marksman: ['Hat', 'Hood', 'Plume'],
   cavalier: ['Flame', 'Horned', 'Ridge'],

@@ -9,7 +9,7 @@ import { CLASS_SCALE, createHeroSkin } from './chunky/ClassHero';
 import { DEFAULT_LOOK, HEIGHT_SCALE, sanitizeLook } from '../data/heroLook';
 import type { HeroLook } from '../data/heroLook';
 import type { HeroSkin } from './chunky/HeroSkin';
-import { buildClassWeapon, buildWraithBlade, gauntletCap } from './ronin/ClassWeapons';
+import { buildClassWeapon, buildWraithBlade, gauntletCap, boxingGlove, buildBoxingGlove } from './ronin/ClassWeapons';
 import { createCreatureSkin } from './chunky';
 import { buildGreatsword, buildRevolver, buildScythe } from './ronin/WeaponModels';
 import { RoninAnimator } from './ronin/RoninAnimator';
@@ -1009,7 +1009,9 @@ export class CharacterRig {
     } else if (weapon.subType === 'Spear' || weapon.subType === 'Bow' || weapon.subType === 'Staff' || weapon.subType === 'Gauntlet' || weapon.subType === 'Wraith Blades') {
       // the class weapons (ronin/ClassWeapons.ts)
       const glow = enchant ? enchant.glowColor : undefined;
-      const cw = buildClassWeapon(weapon, this.muzzlePoint, glow)!;
+      const cw = this.heroClass === 'boxer' && weapon.subType === 'Gauntlet'
+        ? buildBoxingGlove(weapon, this.muzzlePoint, glow)
+        : buildClassWeapon(weapon, this.muzzlePoint, glow)!;
       this.trailBase = (cw.userData.trailBase as THREE.Object3D | undefined) ?? null;
       haloAnchor = (cw.userData.haloAnchor as THREE.Vector3 | undefined) ?? null;
       group.add(cw);
@@ -1021,7 +1023,7 @@ export class CharacterRig {
         // the off hand wears the twin of the gauntlet (the left fist is built mirrored)
         const wrap = new THREE.Group();
         wrap.scale.x = -1;
-        wrap.add(gauntletCap(weapon, glow));
+        wrap.add(this.heroClass === 'boxer' ? boxingGlove(weapon, glow) : gauntletCap(weapon, glow));
         this.skin.leftHand.add(wrap);
         this.leftExtra = wrap;
       }

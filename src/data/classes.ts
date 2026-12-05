@@ -30,7 +30,7 @@ export interface HeroClassDef {
   weaponGlyphs: string[];
 }
 
-export const CLASS_ORDER: HeroClassId[] = ['samurai', 'marksman', 'cavalier', 'mage', 'assassin', 'celestial'];
+export const CLASS_ORDER: HeroClassId[] = ['samurai', 'marksman', 'cavalier', 'mage', 'assassin', 'celestial', 'boxer'];
 
 /** aether-glow colours offered on the start screen (the second swatch row); each class's own glow is one of them */
 export const GLOW_SWATCHES = [0x8f5cff, 0xb48cff, 0x6d7cff, 0xd926a9, 0xe0245e, 0x3ec9ff, 0xffd36b];
@@ -117,6 +117,14 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
     icon: 'cls_assassin',
     weaponGlyphs: ['w_blades'],
   },
+  boxer: {
+    id: 'boxer', name: 'Bisaya Boxer', tag: 'Gauntlets',
+    blurb: 'A fast, fearless ring fighter. Let the fists do the talking.',
+    subTypes: ['Gauntlet'], glow: 0xf0c34e,
+    swatches: [0x2452a2, 0xb32332, 0xf1f1eb, 0x20242c, 0x17695c], hair: true,
+    starters: ['ring_gloves'], equip: 'ring_gloves', armory: ['ironsoul_knuckles'],
+    mods: { attack: 2, speed: 3, critChance: 2 }, icon: 'cls_boxer', weaponGlyphs: ['w_fist'],
+  },
   celestial: {
     id: 'celestial', name: 'Celestial', tag: 'Conjured Light',
     blurb: 'A winged keeper who gathers heavenly light and unleashes the Justice Blast.',
@@ -184,6 +192,7 @@ export function classWeaponFor(cls: HeroClassId | undefined, weaponId: string): 
 export function shopWeaponsFor(cls: HeroClassId, unlocked: number): string[] {
   const own: Record<HeroClassId, [number, string][]> = {
     samurai: [],
+    boxer: [[0, 'ironsoul_knuckles'], [1, 'riftbound_gauntlets'], [3, 'phantom_fists'], [6, 'eclipse_gauntlets']],
     marksman: [[0, 'ranger_longbow'], [1, 'stormfeather_bow'], [3, 'wyrmbone_greatbow'], [6, 'eclipse_longbow']],
     cavalier: [[0, 'duskfang_spear'], [1, 'gravewatch_lance'], [3, 'wyrmspire_pike'], [6, 'eventide_lance']],
     mage: [
@@ -202,6 +211,7 @@ export const CLASS_MYTHICS: Partial<Record<HeroClassId, string[]>> = {
   cavalier: ['lair_dawnbreaker_gae'],
   mage: ['lair_voidbloom_staff', 'lair_astral_fists'],
   celestial: ['firmament_attunement'],
+  boxer: ['lair_astral_fists'],
   assassin: ['lair_scythewings'],
 };
 

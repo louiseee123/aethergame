@@ -21,7 +21,7 @@ import { blenderArmor } from './BlenderArmor';
 import { FlowingCape } from './FlowingCape';
 import featherSource from '../../assets/models/angel-feather.json?raw';
 
-export type ShadowKind = HeroClassId;
+export type ShadowKind = Exclude<HeroClassId, 'boxer'>;
 
 const TORSO: [number, number][] = [
   [0.001, -0.17],

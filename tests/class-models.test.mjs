@@ -749,3 +749,24 @@ test('Horizon Spear director fires the voiced sequence and five contacts exactly
     assert.ok(sawFlight&&sawBlink&&sawRear);assert.equal(scene.children.length,2);assert.equal(rig.root.visible,true);assert.equal(rig.weaponModel.visible,true);assert.ok(rig.root.position.distanceTo(home)<1e-6);assert.deepEqual(errors,[]);
   } finally {Object.assign(CineOverlay,old);CineGrade.punch=punch;ImpactFx.trigger=trigger;globalThis.requestAnimationFrame=raf;console.warn=warn;TimeScale.hitStop=stop;TimeScale.slowMo=slow;}
 });
+
+test('Bisaya Boxer has a shirtless articulated body, trunks and paired boxing gauntlets', async () => {
+  const THREE=await import('three');const d=classDef('boxer');
+  assert.equal(d.name,'Bisaya Boxer');assert.deepEqual(d.subTypes,['Gauntlet']);
+  const rig=new CharacterRig({archetype:'ronin',coatColor:d.swatches[0],trimColor:d.glow});
+  rig.setHeroClass('boxer',d.swatches[0],d.glow,DEFAULT_LOOK);const w=cloneWeapon(d.equip);rig.equipWeaponModel(w);
+  assert.equal(w.id,'ring_gloves');assert.equal(w.subType,'Gauntlet');
+  const shorts=rig.root.getObjectByName('boxer-trunks'),waist=rig.root.getObjectByName('boxer-waistband');
+  assert.ok(shorts&&waist);assert.equal(shorts.parent,rig.ronin.pelvis);
+  assert.ok(rig.root.getObjectByName('boxer-short-hair'));assert.equal(rig.root.getObjectByName('fighter-vest-hem').visible,false);
+  assert.ok(rig.ronin.dressing.every(x=>!x.visible),'no vest over the bare torso');
+  assert.ok(rig.weaponModel.getObjectByName('boxer-glove'));assert.ok(rig.skin.leftHand.getObjectByName('boxer-glove'));
+  for(const [speed,combat] of [[0,false],[0,true],[.5,false],[1,false]]) for(let i=0;i<90;i++)rig.updateLocomotion(1/60,speed,false,combat,w.category);
+  for(const action of ['slash','thrust','spin_slash']) {rig.playActionAnimation(action,1);for(let i=0;i<45;i++)rig.updateLocomotion(1/60,0,false,true,w.category);finiteRig(rig.root);rig.stopActionAnimation();}
+  rig.setHeroClass('boxer',0xb32332,d.glow);assert.equal(shorts.material.color.getHex(),0xb32332);
+  rig.setLook({...DEFAULT_LOOK,skin:4,helm:1});assert.equal(rig.ronin.torsoMesh.material.color.getHex(),0x81513d);
+  rig.setHeroClass('mage');rig.equipWeaponModel(cloneWeapon('spark_gauntlets'));assert.equal(rig.weaponModel.getObjectByName('boxer-glove'),undefined);
+  rig.setHeroClass('boxer',d.swatches[0],d.glow);rig.equipWeaponModel(w);assert.ok(rig.weaponModel.getObjectByName('boxer-glove'));
+  assert.ok(rig.skin.leftHand.getObjectByName('boxer-glove'));finiteRig(rig.root);
+  const a=new THREE.Vector3();assert.ok(rig.ronin.eyeWorld(a).toArray().every(Number.isFinite));
+});

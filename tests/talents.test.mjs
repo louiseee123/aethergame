@@ -11,7 +11,7 @@ const { SKILLS_DB } = await vite.ssrLoadModule('/src/data/skills.ts');
 const { WeaponManager } = await vite.ssrLoadModule('/src/systems/WeaponManager.ts');
 const { TurnManager } = await vite.ssrLoadModule('/src/systems/TurnManager.ts');
 const { effectiveCritChance, effectiveCritDamage } = await vite.ssrLoadModule('/src/systems/DamageCalculator.ts');
-const classes = ['samurai', 'marksman', 'cavalier', 'mage', 'assassin', 'celestial'];
+const classes = ['samurai', 'marksman', 'cavalier', 'mage', 'assassin', 'celestial', 'boxer'];
 
 test('each class has six connected branches and playable unique skills', () => {
   for (const cls of classes) {

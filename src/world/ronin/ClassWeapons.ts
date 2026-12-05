@@ -314,6 +314,29 @@ export function buildStaff(weapon: WeaponDefinition, muzzle: THREE.Object3D, glo
   return g;
 }
 
+// Soft, rounded boxing gloves for the Bisaya Boxer, not the Mage's spiked plates.
+export function boxingGlove(weapon: WeaponDefinition, glowHex?: number): THREE.Group {
+  const group = new THREE.Group(); group.name = 'boxer-glove';
+  const leather = std(0xb82035, .48, .02, glowHex ?? 0, glowHex ? .12 : 0);
+  const cuff = std(0xf1eee6, .75, .01);
+  const seam = std(0xe4b753, .55, .05);
+  const glove = put(group, new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), leather), -.025, .015, .015);
+  glove.scale.set(.14, .13, .16); glove.castShadow = true;
+  const thumb = put(group, new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), leather), .105, .025, -.015);
+  thumb.scale.set(.065,.075,.105); thumb.rotation.y = -.25; thumb.castShadow = true;
+  const band = put(group, rod(.10,.105,-.19,-.10,cuff,16),-.025,.015);
+  band.name = 'boxer-glove-cuff';
+  put(group, new THREE.Mesh(new THREE.BoxGeometry(.12,.012,.015), seam),-.025,.143,.015);
+  void weapon;
+  return group;
+}
+
+export function buildBoxingGlove(weapon: WeaponDefinition, muzzle: THREE.Object3D, glowHex?: number): THREE.Group {
+  const group = new THREE.Group(); group.add(boxingGlove(weapon, glowHex));
+  muzzle.position.set(-.025,.015,.17); group.add(muzzle);
+  return group;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // magic gauntlets (Mage): an armoured, flame-crowned fist (the left hand gets the same cap)
 // ---------------------------------------------------------------------------------------------------------------------

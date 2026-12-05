@@ -8,11 +8,11 @@ import assassin from '../../assets/models/assassin-armor.json?raw';
 import celestial from '../../assets/models/celestial-armor.json?raw';
 
 type Part = { positions: number[]; indices: number[] };
-const source: Record<HeroClassId, string> = { samurai, marksman, cavalier, mage, assassin, celestial };
-const cache = new Map<HeroClassId, Map<string, THREE.BufferGeometry>>();
+const source: Record<Exclude<HeroClassId, 'boxer'>, string> = { samurai, marksman, cavalier, mage, assassin, celestial };
+const cache = new Map<Exclude<HeroClassId, 'boxer'>, Map<string, THREE.BufferGeometry>>();
 
 /** Blender-authored joint-local armor, merged by part and material to limit draw calls. */
-export function blenderArmor(kind: HeroClassId): ReadonlyMap<string, THREE.BufferGeometry> {
+export function blenderArmor(kind: Exclude<HeroClassId, 'boxer'>): ReadonlyMap<string, THREE.BufferGeometry> {
   let geometry = cache.get(kind);
   if (geometry) return geometry;
   geometry = new Map();

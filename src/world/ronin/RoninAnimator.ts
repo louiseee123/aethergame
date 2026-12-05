@@ -858,6 +858,15 @@ export class RoninAnimator {
         P.swordF.set(-0.22, 0.12, 0.97); P.swordUp.set(0, 1, 0);
         P.twoHand = 1;
         break;
+      case 'boxer':
+        // A compact southpaw guard: bare shoulders, chin tucked, gloves up.
+        P.pelvisY = -.10; P.pelvisYaw = .25; P.chestYaw = .32;
+        P.chestPitch = .08 + breathe*.006; P.headYaw = -.28; P.headPitch = -.10;
+        P.footL.x = .24; P.footL.z = -.18; P.footL.yaw = .35;
+        P.footR.x = -.23; P.footR.z = .23; P.footR.yaw = -.12;
+        P.handR.set(-.22,.56,.40); P.handL.set(.23,.54,.33);
+        P.swordF.set(0,.05,1); P.swordUp.set(0,1,0); P.twoHand = 0;
+        break;
       case 'marksman':
         // Long guns and bows keep their normal carry; the sidearm is aimed one-handed like the reference.
         P.pelvisX = -0.04; P.pelvisY = -0.09; P.pelvisZ = 0;
@@ -972,6 +981,14 @@ export class RoninAnimator {
     P.air = P.lift = P.flip = P.spin = P.tilt = 0;
     P.leftOnRope = 0;
     switch (this.rig.heroClass) {
+      case 'boxer':
+        P.pelvisY = -.13 + bounce*.008; P.pelvisYaw = .25; P.chestYaw = .32 + sway*.02;
+        P.chestPitch = .09; P.headYaw = -.28; P.headPitch = -.12;
+        P.footL.x = .24; P.footL.z = -.20; P.footL.yaw = .35;
+        P.footR.x = -.23; P.footR.z = .27; P.footR.yaw = -.12;
+        P.handR.set(-.22,.58+breathe*.008,.43); P.handL.set(.23,.56+breathe*.008,.34);
+        P.swordF.set(0,.05,1); P.swordUp.set(0,1,0); P.twoHand=0;
+        break;
       case 'marksman':
         P.pelvisY = -.14 + bounce * .009; P.pelvisYaw = .2;
         P.chestYaw = .3 + sway * .018; P.headYaw = -.30; P.headPitch = -.07;

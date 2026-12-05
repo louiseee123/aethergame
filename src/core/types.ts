@@ -36,7 +36,7 @@ export type WeaponSubType =
   | 'Wraith Blades';
 
 /** the six hero classes (chosen on the start screen; each wields only certain weapon types) */
-export type HeroClassId = 'samurai' | 'marksman' | 'cavalier' | 'mage' | 'assassin' | 'celestial';
+export type HeroClassId = 'samurai' | 'marksman' | 'cavalier' | 'mage' | 'assassin' | 'celestial' | 'boxer';
 
 export type LootRarity = 'Common' | 'Uncommon' | 'Rare' | 'Epic' | 'Masterwork' | 'Legendary' | 'Mythic' | 'Ascendant';
 
