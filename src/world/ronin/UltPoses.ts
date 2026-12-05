@@ -391,21 +391,33 @@ export function ultPose(id: UltId, u: number, A: UltPoseTarget, t: number, X: Ul
 
     // ---------------------------------------------------------------------------------------------------------------
     case 'boxer_roll': {
-      // A low, figure-eight head weave, then an unmistakable draw and aim.
+      // Low figure-eight with planted alternating steps, a sharp draw, aim and recoil.
       const rolling = ease(seg(u, .14, .19)) * (1 - ease(seg(u, .49, .55)));
-      const wave = Math.sin(seg(u, .16, .50) * Math.PI * 8);
+      const phase = seg(u, .16, .50) * Math.PI * 8;
+      const wave = Math.sin(phase);
+      const dip = .5 + .5 * Math.cos(phase * 2);
       const draw = ease(seg(u, .51, .57));
       const aim = ease(seg(u, .56, .615));
       const recoil = kick(u, .63, .035);
-      A.pelvisX = .13 * wave * rolling; A.pelvisY = -.16 - .15 * rolling - .05 * (1 - wave * wave) * rolling;
-      A.pelvisYaw = -.1 + .22 * wave * rolling;
-      A.chestYaw = -.12 + .38 * wave * rolling; A.chestRoll = -.27 * wave * rolling;
-      A.chestPitch = .08 + .25 * rolling - .13 * recoil;
-      A.headYaw = -A.chestYaw * .6; A.headRoll = .17 * wave * rolling; A.headPitch = -.12 * rolling;
-      A.handL.set(.25, .62, .38); A.handR.set(-.24 - .12 * draw * (1 - aim), .60 - .35 * draw * (1 - aim), .38 + .48 * aim);
+      const settle = ease(seg(u, .68, .76));
+      A.pelvisX = .18 * wave * rolling;
+      A.pelvisY = -.12 - (.14 + .10 * dip) * rolling - .06 * recoil;
+      A.pelvisYaw = -.08 + .30 * wave * rolling + .12 * aim - .12 * recoil;
+      A.pelvisRoll = -.10 * wave * rolling;
+      A.chestYaw = -.10 + .46 * wave * rolling + .14 * aim - .20 * recoil;
+      A.chestRoll = -.34 * wave * rolling + .08 * recoil;
+      A.chestPitch = .06 + (.22 + .14 * dip) * rolling - .28 * recoil;
+      A.headYaw = -A.chestYaw * .6; A.headRoll = .23 * wave * rolling; A.headPitch = -.12 * rolling + .10 * recoil;
+      A.handL.set(.25 + .06 * wave * rolling, .62 - .08 * dip * rolling, .38 + .05 * rolling);
+      A.handR.set(-.24 - .16 * draw * (1 - aim), .60 - .38 * draw * (1 - aim) + .16 * recoil,
+        .38 + .52 * aim - .22 * recoil - .08 * settle);
       A.poleL.set(.85, -.2, -.65); A.poleR.set(-.85, -.2, -.65);
-      A.swordF.set(0, .1, 1); A.swordUp.set(0, 1, 0);
-      feet(A, [.23, .22, .1], [-.24, -.23, -.3]);
+      A.swordF.set(0, .1 + .3 * recoil, 1).normalize(); A.swordUp.set(0, 1, 0);
+      const stepL = Math.max(0, wave) * rolling, stepR = Math.max(0, -wave) * rolling;
+      feet(A, [.23 + .06 * rolling, .22 + .12 * stepL, .1 + .12 * wave * rolling],
+        [-.24 - .06 * rolling, -.23 + .12 * stepR, -.3 + .12 * wave * rolling]);
+      A.footL.lift = .10 * stepL; A.footR.lift = .10 * stepR;
+      A.footL.pitch = -.14 * stepL; A.footR.pitch = -.14 * stepR;
       break;
     }
 

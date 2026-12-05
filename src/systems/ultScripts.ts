@@ -1027,31 +1027,77 @@ function boxerGun(c: UltCtx): THREE.Object3D {
   if (existing) return existing;
   const gun = new THREE.Group();
   gun.name = 'boxer-ultimate-pistol';
-  const metal = new THREE.MeshStandardMaterial({ color: 0x30343b, roughness: .38, metalness: .72 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0x707985, roughness: .48, metalness: .42 });
   const grip = new THREE.MeshStandardMaterial({ color: 0x704329, roughness: .7 });
   const part = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material): void => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     mesh.position.set(x,y,z); mesh.castShadow = true; gun.add(mesh);
   };
-  // The grip starts inside the glove; the slide and barrel extend beyond the fist.
-  part(.10,.19,.10,0,-.06,.18,grip);
-  part(.13,.13,.25,0,.055,.29,metal);
-  part(.09,.08,.08,0,.045,.43,metal);
-  const muzzle = new THREE.Object3D(); muzzle.name = 'boxer-pistol-muzzle'; muzzle.position.set(0,.05,.47); gun.add(muzzle);
+  // A recognisable revolver silhouette: the grip sits within the glove,
+  // a round cylinder crosses the frame, and the barrel points toward the foe.
+  part(.085,.16,.09,0,-.065,.10,grip);
+  part(.10,.085,.23,0,.11,.29,metal);
+  const cylinder = new THREE.Mesh(new THREE.CylinderGeometry(.076,.076,.13,12), metal);
+  cylinder.name = 'boxer-revolver-cylinder'; cylinder.rotation.z = Math.PI / 2;
+  cylinder.position.set(0,.055,.29); cylinder.castShadow = true; gun.add(cylinder);
+  part(.085,.075,.25,0,.055,.46,metal);
+  part(.045,.03,.035,0,.12,.56,metal);
+  const muzzle = new THREE.Object3D(); muzzle.name = 'boxer-pistol-muzzle'; muzzle.position.set(0,.055,.59); gun.add(muzzle);
   c.hero.weaponSocket.add(gun);
   c.st.boxerGun = gun;
   return gun;
 }
 
+/** Behind the opponent, offset just enough to keep the approaching boxer visible
+ * over the shoulder even as he closes the distance. Works for large foes too. */
+function boxerRollPOV(c: UltCtx): THREE.Vector3 {
+  const back = c.foeR + .65;
+  const distance = Math.max(.75, c.fp.clone().sub(c.hp).dot(c.f));
+  const heroSide = c.hp.clone().sub(c.fp).dot(c.l) * c.sg;
+  const shoulder = Math.max(c.foeR + .35, ((c.foeR + .36) * (distance + back) - heroSide * back) / distance);
+  return c.fp.clone().addScaledVector(c.f, back).addScaledVector(c.l, c.sg * shoulder)
+    .setY(c.fp.y + Math.max(1.25, Math.min(c.foeTop * .70, 4.0)));
+}
+
+/** The prop is created by the draw cue, never by camera evaluation. */
+function boxerGunPoint(c: UltCtx): THREE.Vector3 {
+  const gun = c.st.boxerGun as THREE.Object3D | undefined;
+  if (gun) {
+    gun.updateWorldMatrix(true, false);
+    return gun.localToWorld(new THREE.Vector3(0, .07, .34));
+  }
+  return c.hero.weaponSocket.getWorldPosition(new THREE.Vector3());
+}
+
+/** Aim for the upper body even when the target's bounds include low weapons or limbs. */
+function boxerImpactAim(c: UltCtx): THREE.Vector3 {
+  return c.foeNow.clone().setY(c.fp.y + Math.max(c.foeMid, c.foeTop * .58));
+}
+
+/** The impact is on the side of the target facing the shooter, not at its feet. */
+function boxerShotContact(c: UltCtx): THREE.Vector3 {
+  return boxerImpactAim(c).addScaledVector(c.f, -c.foeR * .65);
+}
+
+/** A front three-quarter portrait of the target, tracking the knockback. */
+function boxerImpactCamera(c: UltCtx, push: number): THREE.Vector3 {
+  const scale = Math.max(1, c.k);
+  return boxerImpactAim(c).addScaledVector(c.f, -(c.foeR + (1.65 - push) * scale))
+    .addScaledVector(c.l, c.sg * 2.5 * scale).addScaledVector(c.up, .12 * scale);
+}
+
 const boxerRoll: UltScript = {
   eye: [.03,.10,.16,.22],
   keys: c => [
-    ...open(c,.05,.12,.19),
-    { u:.21, cut:true, p:()=>c.M_(-Math.max(4,c.dist*.9),1.5,0), l:()=>c.M_(0,1.0,0), fov:48 },
-    { u:.50, p:()=>c.M_(-Math.max(3.5,c.dist*.8),1.35,0), l:()=>c.M_(0,1.0,0), fov:45, e:'lin' },
-    { u:.53, cut:true, p:()=>c.H_(-2.6,1.5,1.1), l:()=>c.H_(0,1.1,.3), fov:39 },
-    { u:.62, p:()=>c.H_(-2.4,1.45,1.3), l:()=>c.M_(0,1.1,0), fov:42 },
-    { u:.64, cut:true, p:()=>c.M_(-Math.max(3.5,c.dist*.7),1.5,0), l:()=>c.F_(0,0,0), fov:46, sh:.025 },
+    ...open(c,.05,.105,.15),
+    // From behind the opponent: the rolling boxer closes straight toward us.
+    { u:.16, cut:true, p:()=>boxerRollPOV(c), l:()=>c.H_(0,1.20,0), fov:48 },
+    { u:.53, p:()=>boxerRollPOV(c), l:()=>c.H_(0,1.20,0), fov:45, e:'lin', sh:.006 },
+    // Reveal the gag prop, then cut to the target BEFORE the shot so the hit reads.
+    { u:.54, cut:true, p:()=>boxerGunPoint(c).addScaledVector(c.l, -c.sg * 1.25).addScaledVector(c.f, .25).addScaledVector(c.up, .28), l:()=>boxerGunPoint(c), fov:32 },
+    { u:.61, p:()=>boxerGunPoint(c).addScaledVector(c.l, -c.sg * 1.15).addScaledVector(c.f, .25).addScaledVector(c.up, .25), l:()=>boxerGunPoint(c), fov:30, e:'lin', sh:.008 },
+    { u:.615, cut:true, p:()=>boxerImpactCamera(c, 0), l:()=>boxerImpactAim(c), fov:39 },
+    { u:.675, p:()=>boxerImpactCamera(c, .28), l:()=>boxerImpactAim(c), fov:37, e:'lin', sh:.008 },
     // The camera is in front of him for the fourth-wall punchline.
     { u:.68, cut:true, p:()=>c.H_(1.9,1.65,1.05), l:()=>c.H_(0,1.55,0), fov:30 },
     { u:.91, p:()=>c.H_(1.65,1.65,.95), l:()=>c.H_(0,1.55,0), fov:28, e:'lin' },
@@ -1060,7 +1106,7 @@ const boxerRoll: UltScript = {
   cues: c => [
     ...eyeCues(c,.04,.12),
     { u:.10, fn:()=>{ c.sound.voices?.boxerUltimate('roll'); CineOverlay.say('Awa lang ka, boanga ka!', 4300); } },
-    ...[.23,.30,.37,.44].map(u=>({u,fn:()=>c.sound.playDodgeWhoosh()})),
+    ...[.23,.30,.37,.44].map(u=>({u,fn:()=>{ c.sound.playDodgeWhoosh(); c.vfx.spawnFootstepDust(c.hero.root.position, false); }})),
     { u:.55, fn:()=>{ boxerGun(c); c.sound.playEquip(); } },
     { u:.69, fn:()=>{ c.sound.voices?.boxerUltimate('punchline'); CineOverlay.say('Hahaha, ede tipaklong!', 4300); } },
   ],
@@ -1068,18 +1114,22 @@ const boxerRoll: UltScript = {
     const gun = boxerGun(c);
     gun.updateWorldMatrix(true,true);
     const muzzle = gun.getObjectByName('boxer-pistol-muzzle')!.getWorldPosition(new THREE.Vector3());
-    c.vfx.spawnMuzzleFlashAndTracer(muzzle, c.foeNow.clone(), true);
-    c.vfx.spawnImpactSparks(c.E, true); c.vfx.spawnImpactPop(c.E, c.color, true);
+    const contact = boxerShotContact(c);
+    // These two VFX APIs add 1.2m internally; compensate so the burst lands on the body.
+    const impactBase = contact.clone().addScaledVector(c.up, -1.2);
+    c.vfx.spawnMuzzleFlashAndTracer(muzzle, contact, false, 0xffd27a);
+    c.vfx.spawnImpactSparks(impactBase, true); c.vfx.spawnImpactPop(impactBase, 0xffb65b, true);
     c.sound.playGunshot(true); c.sound.playHit(true);
-    c.fx.bloom(muzzle, 0xffd27a, .8, .2); c.flash(0xffe2a0, 220, .5);
-    c.frame(3, 'gun', 0); c.react('blown', .6); c.shake(.55,.35); c.stop(90);
+    c.fx.bloom(muzzle, 0xffd27a, .65, .16); c.fx.glint(contact, 0xffe5a3, .65 * Math.min(c.k, 2), .3);
+    c.flash(0xffe2a0, 110, .28);
+    c.frame(2, 'gun', 0); c.react('blown', .85); c.shake(.42,.28); c.stop(100);
   },
   tick: (c,u) => {
     const yaw = Math.atan2(c.f.x,c.f.z);
     const advance = smooth(seg(u,.16,.50));
     const back = smooth(seg(u,.90,.99));
     const swayEnvelope = smooth(seg(u,.16,.20)) * (1 - smooth(seg(u,.47,.51)));
-    const sway = Math.sin(seg(u,.16,.50) * Math.PI * 8) * .42 * swayEnvelope;
+    const sway = Math.sin(seg(u,.16,.50) * Math.PI * 8) * .52 * swayEnvelope;
     const distance = Math.max(0,c.dist - c.foeR - 1.15);
     const pos = c.H.clone().addScaledVector(c.f,distance * advance * (1-back)).addScaledVector(c.l,sway);
     c.placeHeroSafe(pos,yaw);

@@ -119,10 +119,19 @@ export function awning(c: Ctx, x: number, y: number, z: number, w: number, depth
 
 export function lanternPost(c: Ctx, x: number, z: number, hgt = 3.2): void {
   const k = c.kit;
-  c.b.cyl(0.09, 0.13, hgt, 6, k.trim, x, hgt / 2, z);
-  c.b.box(0.5, 0.08, 0.5, k.trim, x, hgt + 0.02, z);
-  c.fire.box(0.32, 0.4, 0.32, k.glow, x, hgt - 0.22, z);
-  c.b.cone(0.34, 0.26, 4, k.trim, x, hgt + 0.2, z, { ry: P / 4 });
+  // A foot, collars and framed glass give the lamp a readable silhouette even in daylight.
+  c.b.cyl(0.25, 0.34, 0.22, 8, k.base, x, 0.11, z);
+  c.b.cyl(0.13, 0.19, 0.5, 8, k.trim, x, 0.45, z);
+  c.b.cyl(0.09, 0.13, hgt - 0.5, 8, k.trim, x, (hgt + 0.5) / 2, z);
+  for (const y of [0.72, hgt - 0.65]) c.b.cyl(0.16, 0.16, 0.09, 8, k.accent2, x, y, z);
+  c.b.box(0.56, 0.1, 0.56, k.trim, x, hgt - 0.48, z);
+  c.fire.box(0.38, 0.44, 0.38, k.glow, x, hgt - 0.22, z);
+  for (const dx of [-0.23, 0.23]) for (const dz of [-0.23, 0.23]) {
+    c.b.box(0.06, 0.48, 0.06, k.trim, x + dx, hgt - 0.22, z + dz);
+  }
+  c.b.box(0.55, 0.08, 0.55, k.trim, x, hgt + 0.02, z);
+  c.b.cone(0.43, 0.3, 4, k.trim, x, hgt + 0.2, z, { ry: P / 4 });
+  c.b.sph(0.09, k.accent2, x, hgt + 0.4, z, {}, 6, 4);
   c.lamp(x, hgt - 0.2, z, k.glow, 6, 13);
 }
 

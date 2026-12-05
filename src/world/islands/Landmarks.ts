@@ -187,9 +187,36 @@ function gateway(env: BiomeEnv, rnd: () => number): void {
     s.box(w, hh, d, col, 8.1, hh / 2, 0);
   };
   switch (env.island) {
-    case 0:
-      s.geo(new THREE.TorusGeometry(9.2, 1.35, 16, 36, P), pal.rockColor, 0, 0, 0, { sy: 0.88, sz: 0.68 });
+    case 0: {
+      // A weathered, continuous stone span, with irregular facets and broken shoulders.
+      const span = new THREE.TorusGeometry(8.6, 1.7, 8, 32, P);
+      const vertices = span.attributes.position;
+      for (let i = 0; i < vertices.count; i++) {
+        const x = vertices.getX(i), y = vertices.getY(i), z = vertices.getZ(i);
+        const rough = 1 + 0.07 * Math.sin(x * 1.13 + y * 1.7) + 0.055 * Math.cos(x * 2.1 - y * 0.9 + z);
+        vertices.setXYZ(i, x * rough, y * rough, z * (0.86 + 0.18 * Math.sin(x * 0.7 + y)));
+      }
+      span.computeVertexNormals();
+      s.geo(span, pal.rockColor, 0, 0, 0, { sy: 1.02 });
+      span.dispose();
+      const stone = new THREE.IcosahedronGeometry(1, 1);
+      const hues = [pal.rockColor, 0x777d70, 0x818475];
+      for (let i = 0; i < 15; i++) {
+        const a = (0.08 + rnd() * 0.84) * P;
+        const radius = 8.6 + (rnd() - 0.5) * 1.5;
+        s.geo(stone, hues[i % hues.length], Math.cos(a) * radius, Math.sin(a) * radius, (rnd() - 0.5) * 1.4,
+          { sx: 0.9 + rnd() * 0.8, sy: 0.9 + rnd() * 0.7, sz: 1 + rnd() * 0.65, ry: rnd() * P, rz: rnd() * P });
+      }
+      for (const side of [-1, 1]) {
+        for (let j = 0; j < 4; j++) {
+          s.geo(stone, hues[(j + 1) % hues.length], side * (8.8 + j * 0.35), 0.6 + j * 0.85, (j % 2 ? 1 : -1) * 0.9,
+            { sx: 1.5, sy: 1.1, sz: 1.35, ry: rnd() * P, rz: side * 0.2 });
+        }
+        s.sph(1.0, pal.hillColor, side * 9.25, 3.4, 0.55, { sx: 1.1, sy: 0.16, sz: 0.85 }, 7, 5);
+      }
+      stone.dispose();
       break;
+    }
     case 1:
       s.geo(new THREE.TorusGeometry(9.2, 1.7, 12, 30, P), 0xd9a366, 0, 0, 0, { sy: 0.9, sz: 0.75 });
       s.geo(new THREE.TorusGeometry(9.2, 1.1, 12, 30, P), 0xc4864a, 0, 0, 0.3, { sy: 0.9, sz: 0.8 });

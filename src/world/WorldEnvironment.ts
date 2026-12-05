@@ -1,4 +1,4 @@
-import { WORLD_SIZE, WORLD_BOUND, LAIR_PATH } from '../data/worldLayout';
+import { WORLD_SIZE, WORLD_BOUND, LAIR_PATH, COLOSSEUM } from '../data/worldLayout';
 import * as THREE from 'three';
 
 import { LootRarity } from '../core/types';
@@ -196,7 +196,16 @@ export class WorldEnvironment {
   }
 
   public getTerrainHeight(x: number, z: number): number {
-    return this.terrain.height(x, z);
+    const ground = this.terrain.height(x, z);
+    if (Math.hypot(x - COLOSSEUM.x, z - COLOSSEUM.z) <= COLOSSEUM.floorRadius) {
+      return Math.max(ground, this.terrain.height(COLOSSEUM.x, COLOSSEUM.z) + COLOSSEUM.floorHeight);
+    }
+    return ground;
+  }
+
+  /** Liquid lake sites only; no fishing interaction or catch rules are implied yet. */
+  public getFishableWaterSites(): ReadonlyArray<Readonly<import('./islands/Terrain').LakeSite>> {
+    return this.terrain.lakes.filter((lake) => lake.waterId !== undefined);
   }
 
   public setSky(zenith: THREE.Color, horizon: THREE.Color, dir: THREE.Vector3, col: THREE.Color, intensity: number): void {
@@ -1541,15 +1550,15 @@ export class WorldEnvironment {
       roughness: 0.4,
     });
 
-    // 1. Grand Gladiator Colosseum Ring at (24, -8)
-    const cx = 24;
-    const cz = -8;
-    const cy = this.getTerrainHeight(cx, cz);
+    // 1. Grand Gladiator Colosseum, outside the village.
+    const cx = COLOSSEUM.x;
+    const cz = COLOSSEUM.z;
+    const cy = this.terrain.height(cx, cz);
     const colosseum = new THREE.Group();
     colosseum.position.set(cx, cy, cz);
 
-    const arenaFloor = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 7.2, 0.32, 40), stoneMat);
-    arenaFloor.position.y = 0.16;
+    const arenaFloor = new THREE.Mesh(new THREE.CylinderGeometry(COLOSSEUM.floorRadius, 7.2, COLOSSEUM.floorHeight, 40), stoneMat);
+    arenaFloor.position.y = COLOSSEUM.floorHeight / 2;
     arenaFloor.receiveShadow = true;
     const goldRim = new THREE.Mesh(new THREE.TorusGeometry(6.85, 0.14, 16, 48), goldMat);
     goldRim.rotation.x = Math.PI / 2;
@@ -1558,7 +1567,7 @@ export class WorldEnvironment {
 
     for (let i = 0; i < 8; i++) {
       const ang = (i / 8) * Math.PI * 2;
-      if (Math.abs(Math.cos(ang) + 1) < 0.25) continue;
+      if (Math.abs(Math.cos(ang) - 1) < 0.25) continue; // entrance faces the village
       const px = Math.cos(ang) * 6.4;
       const pz = Math.sin(ang) * 6.4;
       const col = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 3.6, 20), stoneMat);
@@ -1584,7 +1593,7 @@ export class WorldEnvironment {
       rarity: 'Mythic',
       name: 'Grand Gladiator Colosseum',
       promptText: '⚔️ Enter Gladiator Gauntlet (3-Wave Arena Challenge!) [E]',
-      position: new THREE.Vector3(cx, cy, cz),
+      position: new THREE.Vector3(cx, cy + COLOSSEUM.floorHeight, cz),
       radius: 4.4,
       meshGroup: colosseum,
     });

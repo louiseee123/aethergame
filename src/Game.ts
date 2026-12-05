@@ -1,4 +1,5 @@
 import { TimeScale } from './core/TimeScale';
+import { COLOSSEUM } from './data/worldLayout';
 import { TitleAttract } from './world/TitleAttract';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -854,6 +855,7 @@ export class Game {
       return;
     }
     this.player.setMounted(true, this.companions.getMountSaddleHeight());
+    if (this.stats.heroClass === 'boxer') this.voices.hero('boxer_mount', { force: true });
     this.sound.playMountSummon();
     this.vfx.spawnAuraRing(this.player.position, 0x2dd4bf);
     this.ui.showToast(this.companions.activeCompanion.nickname, 1500, 'horse');
@@ -2155,8 +2157,8 @@ export class Game {
       instanceId: `colosseum_wave_${Date.now()}`,
       definitionId: defId,
       waypoints: [
-        [25.5, -8],
-        [26, -8],
+        [COLOSSEUM.x + 1.5, COLOSSEUM.z],
+        [COLOSSEUM.x + 2, COLOSSEUM.z],
       ],
       detectionRadius: 18,
     };

@@ -5,6 +5,8 @@
 import * as THREE from 'three';
 import type { UltDef } from '../world/ronin/ultBeats';
 import type { ComboSpec, Cue, Ease, Key, UltCtx, UltScript } from './ultTypes';
+import type { BoxerComboLine } from '../core/VoiceBank';
+import { CineOverlay } from '../ui/CineOverlay';
 
 const TAU = Math.PI * 2;
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
@@ -212,7 +214,15 @@ function shot(keys: Key[], u0: number, u1: number, p0: P3, l0: P3, f0: number, p
 }
 
 /** hero pose: the sword's, or the gun's */
-const act = (c: UltCtx, blade: string, gun: string, dur: number): void => c.hero.playActionAnimation((c.gun ? gun : blade) as never, dur);
+const BOXER_ACTIONS: Record<string, string> = {
+  windup: 'boxer_guard', cast: 'boxer_guard', guard: 'boxer_guard',
+  slash: 'boxer_jab', slash_h: 'boxer_hook', slash_up: 'boxer_cross', heavy_slash: 'boxer_hook',
+  spin_slash: 'boxer_flurry', rapid: 'boxer_flurry', thrust: 'boxer_cross', jump_slash: 'boxer_combo',
+};
+const act = (c: UltCtx, blade: string, gun: string, dur: number): void => {
+  const action = c.hero.heroClass === 'boxer' ? (BOXER_ACTIONS[blade] ?? blade) : (c.gun ? gun : blade);
+  c.hero.playActionAnimation(action as never, dur);
+};
 
 function beastAct(c: UltCtx, kind: Parameters<NonNullable<UltCtx['beast']>['playAction']>[0], dur: number): void {
   c.beast?.playAction(kind, dur);
@@ -220,7 +230,11 @@ function beastAct(c: UltCtx, kind: Parameters<NonNullable<UltCtx['beast']>['play
 
 /** the hero's cut (a blade) or burst of shots (a gun) at the foe */
 function heroStrike(c: UltCtx, angle: number, power = 1): void {
-  if (c.gun) {
+  if (c.hero.heroClass === 'boxer') {
+    const impact = c.foeNow.clone().addScaledVector(c.up, -1.2);
+    c.vfx.spawnImpactPop(impact, c.color, power > 1.1);
+    c.fx.glint(c.foeNow, 0xffe6ab, 0.8 * power, 0.25);
+  } else if (c.gun) {
     c.fx.bloom(c.muzzle, c.color, 0.7 * power, 0.12);
     c.fx.beam(c.muzzle, c.foeNow, 0.035 * power, c.color, 0.12, 0.02);
     c.fx.glint(c.foeNow, 0xffffff, 0.8 * power, 0.25);
@@ -991,4 +1005,61 @@ export function makeTrioCombo(primary: ComboDef, partner: import('../world/Anima
     },
   };
   return { ...primary, def: { id: 'combo_trio', action: 'none', dur: 6.6, impacts: [0.42, 0.53, 0.62, 0.77], name: 'Trinity Assault', tag: 'Hero + Two Companions' }, script: spec, shares: [0.2, 0.2, 0.2, 0.4] };
+}
+
+
+/** Boxer-specific camera, punch choreography and voice cues, layered over each beast's own film. */
+export function makeBoxerCombo(primary: ComboDef, trio = false, partner?: THREE.Object3D): ComboDef {
+  const base = primary.script;
+  const themes: Record<string, BoxerComboLine> = {
+    wolf: 'hunt', serpent: 'hunt', hawk: 'sky', manta: 'sky', lynx: 'flame', dragon: 'flame',
+    bear: 'crush', angler: 'crush', stag: 'aether', koi: 'aether',
+  };
+  const theme: BoxerComboLine = trio ? 'trio' : (themes[primary.species] ?? 'aether');
+  const finish = primary.def.impacts[primary.def.impacts.length - 1];
+  const script: UltScript = {
+    eye: base.eye,
+    keys(c) {
+      // Calling the original first initializes the beast's existing routes and camera state.
+      const original = base.keys(c);
+      const d = dims(c), out: Key[] = [];
+      const trioCentre: P3 = () => tv().copy(c.hp).add(c.bp).add(partner!.getWorldPosition(new THREE.Vector3())).multiplyScalar(1 / 3);
+      const trioCam = (back: number, y: number): P3 => () => trioCentre().addScaledVector(c.f, -back).addScaledVector(c.l, c.sg * .7).setY(c.hp.y + y);
+      const trioLook: P3 = () => trioCentre().addScaledVector(c.f, 1.8).setY(c.hp.y + 1.05);
+      const hasTrio = trio && !!partner;
+      shot(out, 0, .10, hasTrio ? trioCam(5.6, 1.65) : TEAM(c, 3.9, 1.5, 1.25), hasTrio ? trioLook : TLOOK(c, 1.6, 1.05), hasTrio ? 52 : 45,
+        hasTrio ? trioCam(4.8, 1.7) : TEAM(c, 3.3, 1.1, 1.4), hasTrio ? trioLook : TLOOK(c, 2.0, 1.15), hasTrio ? 48 : 40, { e: 'lin' });
+      // Keep each species' chase/dive/run, but give their joint final hit a readable flank view.
+      for (const key of original) if (key.u >= .12 && !(key.u >= finish - .075 && key.u <= finish + .045)) out.push(key);
+      const teamImpact: P3 = () => {
+        const aim = tv().copy(c.foeNow).multiplyScalar(hasTrio ? .4 : .45)
+          .addScaledVector(c.chest, .25).addScaledVector(c.bp, hasTrio ? .2 : .30).addScaledVector(c.up, .24);
+        if (hasTrio) aim.addScaledVector(partner!.getWorldPosition(new THREE.Vector3()), .15);
+        return aim;
+      };
+      shot(out, finish - .075, finish + .045, P(c, -1.2, d.ring + 3.3 * d.ks, 2.2 * d.ks), teamImpact, 52,
+        P(c, -.9, d.ring + 2.8 * d.ks, 2.3 * d.ks), teamImpact, 48, { e: 'lin', sh: .04 });
+      return out.sort((a, b) => a.u - b.u);
+    },
+    cues(c) {
+      return [
+        ...base.cues(c),
+        { u: .015, fn: () => {
+          const line = c.sound.voices?.boxerCombo(theme);
+          if (line) CineOverlay.say(line, 4200);
+          c.vfx.spawnAuraRing(c.hp, c.color); c.vfx.spawnAuraRing(c.bp, c.color);
+        } },
+        { u: .57, fn: () => {
+          const line = c.sound.voices?.boxerCombo('finish');
+          if (line) CineOverlay.say(line, 3900);
+        } },
+        { u: finish - .045, fn: () => { c.hero.playActionAnimation('boxer_combo', .9); c.sound.playDodgeWhoosh(); } },
+      ];
+    },
+    tick: (c, u, dt) => base.tick?.(c, u, dt),
+    hit: (c, i, n) => base.hit(c, i, n),
+    end: c => { base.end?.(c); c.sound.voices?.stop(); },
+  };
+  // Long enough for both new lines, including the slowest selectable hero voice.
+  return { ...primary, def: { ...primary.def, dur: 12, tag: trio ? 'Boxer + Two Companions' : 'Boxer + Companion' }, script };
 }

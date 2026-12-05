@@ -1,4 +1,4 @@
-import { WORLD_SIZE, WORLD_BOUND } from '../../data/worldLayout';
+import { WORLD_SIZE, WORLD_BOUND, COLOSSEUM } from '../../data/worldLayout';
 // Biome engine: scatters each island's own flora, rocks and minerals as GPU instances, and builds its ground water /
 // lava / ice, floating things and weather particles. Landmarks live in Landmarks.ts.
 import * as THREE from 'three';
@@ -502,7 +502,25 @@ function surfaces(env: BiomeEnv, rnd: () => number): void {
         m.receiveShadow = true;
         m.renderOrder = 2;
         g.add(m);
-        rimStones(l.x, l.z, l.r * 0.9, isl === 1 ? 0xc99a62 : 0x6f7a70, 12);
+        rimStones(l.x, l.z, l.r * 0.9, isl === 1 ? 0xc99a62 : 0x6f7a70, 16);
+        // Small reed clusters at the water's edge; decorative, not collision barriers.
+        if (isl !== 1) {
+          const reeds = T.reed(1200 + Math.round(l.x), { stem: 0x617e49, tip: 0x8b6542 });
+          for (const [geometry, material] of [[reeds.solid, env.mats.solid], [reeds.glow, env.mats.glow]] as const) {
+            if (!geometry) continue;
+            const clusters = new THREE.InstancedMesh(geometry, material, 8);
+            const o = new THREE.Object3D();
+            for (let i = 0; i < 8; i++) {
+              const a = i * P * 2 / 8 + 0.2;
+              const x = l.x + Math.cos(a) * l.r * 0.87, z = l.z + Math.sin(a) * l.r * 0.87;
+              o.position.set(x, env.h(x, z), z);
+              o.rotation.y = a;
+              o.scale.setScalar(0.7 + (i % 3) * 0.12);
+              o.updateMatrix(); clusters.setMatrixAt(i, o.matrix);
+            }
+            g.add(clusters);
+          }
+        }
         // a few lily pads drifting on the surface
         const pad = T.lilyPad(900 + Math.round(l.x));
         if (pad.solid) {
@@ -512,7 +530,13 @@ function surfaces(env: BiomeEnv, rnd: () => number): void {
           for (let i = 0; i < n; i++) {
             const a = rnd() * P * 2;
             const d = (0.15 + rnd() * 0.5) * l.r;
-            o.position.set(l.x + Math.cos(a) * d, level + 0.015, l.z + Math.sin(a) * d);
+            let px = l.x + Math.cos(a) * d, pz = l.z + Math.sin(a) * d;
+            // Keep floating foliage off the Moon Pond's dry islet.
+            if (l.islet && Math.hypot(px - l.islet.x, pz - l.islet.z) < l.islet.r * 1.4) {
+              const away = Math.atan2(l.z - l.islet.z, l.x - l.islet.x);
+              px = l.x + Math.cos(away) * l.r * 0.62; pz = l.z + Math.sin(away) * l.r * 0.62;
+            }
+            o.position.set(px, level + 0.015, pz);
             o.rotation.set(0, rnd() * P * 2, 0);
             o.scale.setScalar(0.7 + rnd() * 0.6);
             o.updateMatrix();
@@ -568,7 +592,7 @@ function surfaces(env: BiomeEnv, rnd: () => number): void {
       const o = new THREE.Object3D();
       const k: { l: number; a: number; r: number; sp: number }[] = [];
       for (let i = 0; i < 12; i++) {
-        k.push({ l: i % lakes.length, a: rnd() * 6, r: 1.5 + rnd() * (lakes[0].r - 3), sp: 0.3 + rnd() * 0.4 });
+        k.push({ l: i % lakes.length, a: rnd() * 6, r: 1.5 + rnd() * (lakes[i % lakes.length].r - 3), sp: 0.3 + rnd() * 0.4 });
         koi.setColorAt(i, new THREE.Color(cols[i % cols.length]));
       }
       env.animators.push((t) => {
@@ -577,7 +601,9 @@ function surfaces(env: BiomeEnv, rnd: () => number): void {
           const a = q.a + t * q.sp;
           o.position.set(l.x + Math.cos(a) * q.r, (l.level ?? env.h(l.x, l.z)) - 0.1, l.z + Math.sin(a) * q.r);
           o.rotation.y = -a;
-          o.scale.set(2.2, 0.5, 0.8);
+          // Don't draw a swimming fish through a dry island or bank.
+          if (env.h(o.position.x, o.position.z) >= (l.level ?? 0) - 0.12) o.scale.setScalar(0);
+          else o.scale.set(2.2, 0.5, 0.8);
           o.updateMatrix();
           koi.setMatrixAt(i, o.matrix);
         });
@@ -818,7 +844,7 @@ export function makeFree(taken: BiomeEnv['taken'], obstacles: BiomeEnv['obstacle
     if (Math.abs(x) > WORLD_BOUND - 8 || Math.abs(z) > WORLD_BOUND - 8) return false;
     if (Math.hypot(x, z - 6) < 29 + r) return false;
     if (roadDistance(x, z) < 5.5 + r) return false;
-    if (Math.hypot(x - 24, z + 8) < 14 + r) return false;
+    if (Math.hypot(x - COLOSSEUM.x, z - COLOSSEUM.z) < 14 + r) return false;
     if (Math.hypot(x, z + 92) < 26 + r) return false;
     for (const t of taken) if (Math.hypot(x - t.x, z - t.z) < t.r + r) return false;
     for (const o of obstacles) if (x > o.minX - r && x < o.maxX + r && z > o.minZ - r && z < o.maxZ + r) return false;
