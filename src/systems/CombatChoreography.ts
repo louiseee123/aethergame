@@ -152,7 +152,7 @@ export class CombatChoreography {
   public chooseStrike(a: Combatant, weapon: WeaponDefinition, skill: SkillDefinition | undefined, variant: number): Strike {
     if (a.beast) return a.beast.attackAction(!!skill);
     const t = skill?.animationType;
-    if (weapon.subType === 'Staff') {
+    if (weapon.subType === 'Staff' || weapon.subType === 'Light') {
       // the staff casts instead of aiming
       switch (t) {
         case 'rapid_shoot':
@@ -347,7 +347,7 @@ export class CombatChoreography {
         }
 
         // blade ribbon + swoosh as the swing begins
-        if (!trailStarted && attacker.human && !spec.ranged && u > 0.05) {
+        if (!trailStarted && attacker.human && !spec.ranged && u >= Math.max(0.04, spec.impacts[0] - 0.22)) {
           trailStarted = true;
           this.vfx.startBladeTrail(attacker.human.muzzlePoint, attacker.human.trailBase ?? attacker.human.weaponSocket, h.color, dur * 0.62);
         }
@@ -361,6 +361,9 @@ export class CombatChoreography {
           const d = spec.dash;
           const f = ease(seg(u, d.inA, d.inB)) - ease(seg(u, d.outA, d.outB));
           attacker.root.position.lerpVectors(home, strikePos, f);
+          // A small weight shift before launch gives the lunge a readable anticipation beat.
+          const coil = Math.sin(Math.PI * seg(u, 0, d.inB)) * (1 - ease(seg(u, d.inA, d.inB)));
+          attacker.root.position.addScaledVector(dirV, -coil * (h.heavy ? 0.16 : 0.08));
           if (f > 0.05 && prev.distanceTo(attacker.root.position) > 0.35) {
             this.vfx.spawnDashTrail(prev, attacker.root.position, h.color);
             prev.copy(attacker.root.position);
@@ -504,13 +507,16 @@ export class CombatChoreography {
       // melee / beast: crescent + sparks at the target, plus a ground shock for leaps and slams
       if (connects) {
         const spinTilt = strike === 'spin_slash' ? (index - 1) * 0.5 : 0;
-        this.vfx.spawnSlashArc(tp.clone().addScaledVector(side, spinTilt), h.color, h.heavy || strike === 'jump_slash');
+        this.vfx.spawnSlashArc(tp.clone().addScaledVector(side, spinTilt), h.color, h.heavy || strike === 'jump_slash', attacker.root.position, CUT_TILT[strike] ?? 0.5);
         this.vfx.spawnImpactSparks(tp, h.crit && lastHit);
         this.vfx.spawnImpactPop(tp, h.color, h.crit || h.heavy);
         this.sound.playHit(h.crit && lastHit);
         if (!late) TimeScale.hitStop(h.crit ? 120 : count > 1 ? 36 : h.heavy ? 95 : 62);
         if (lastHit && !late && reaction !== 'guard') this.cutFrame(attacker, target, strike, count, h);
       } else {
+        // The swing remains visible on a miss, but no hit flash or contact sparks are shown.
+        const whiff = tp.clone().addScaledVector(side, 0.8);
+        this.vfx.spawnSlashArc(whiff, h.color, false, attacker.root.position, CUT_TILT[strike] ?? 0.5);
         this.sound.playMiss();
       }
       if (spec.shock && index === 0) {

@@ -67,6 +67,8 @@ export function weaponIconFilter(w: WeaponDefinition): string {
 /** colour of bolts / arcs / bursts of a class weapon (a rune's glow overrides it) */
 export function classWeaponColor(w: WeaponDefinition): number | null {
   switch (w.subType) {
+    case 'Light':
+      return 0xffd77a;
     case 'Staff':
     case 'Gauntlet':
       return 0xa78bfa;

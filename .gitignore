@@ -7,3 +7,6 @@ dist/
 # raw TTS takes (the cut clips in src/assets/voice are the tracked ones; archive takes as .flac if needed)
 voice_raw/*.wav
 __pycache__/
+
+# Local Blender Python environment (not an asset)
+.venv/

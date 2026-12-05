@@ -801,4 +801,33 @@ const judge: UltScript = {
   },
 };
 
-export const SCRIPTS: Record<UltId, UltScript> = { iaido, quickdraw, snipe, barrage, blast, slam, reap, whirl, flurry, judge };
+// Celestial's light is a descending constellation, not the mage's cannon blast.
+const radiance: UltScript = {
+  eye: [.04, .16, .35, .46],
+  keys: c => [
+    ...open(c, .05, .14, .21),
+    { u:.32, p:()=>c.H_(-3.5,.7,2.5), l:()=>c.CHEST_(0,.4,0), fov:48, e:'io' },
+    { u:.49, p:()=>c.H_(2.8,2.1,3), l:()=>c.CHEST_(0,.3,0), fov:45, e:'lin' },
+    { u:.51, cut:true, p:()=>c.E_(2.4,3.5,-2), l:()=>c.F_(0,0,0), fov:52 },
+    { u:.72, p:()=>c.E_(-2.5,4,-2), l:()=>c.F_(0,0,0), fov:48, e:'lin', sh:.014 },
+    { u:.75, cut:true, p:()=>c.M_(-c.dist*.95,4,-c.dist*.15), l:()=>c.F_(0,.5,0), fov:52, sh:.035 },
+    { u:1, p:()=>c.M_(-c.dist*.95,2,-c.dist*.25), l:()=>c.M_(0,1,0), fov:50, e:'out' },
+  ],
+  cues: c => [
+    ...eyeCues(c,.06,.15),
+    {u:.21,fn:()=>{ c.sound.playUltIgnite(); c.fx.pillar(c.H, 5, .36, c.color, 1.1); c.vfx.spawnShockwave(c.H,c.color,.8); }},
+    {u:.36,fn:()=>{ c.sound.playUltTick(1.4); c.fx.converge(c.hero.muzzlePoint, 0xffe8aa, 1.0, 24, 1.2); }},
+    {u:.44,fn:()=>{ c.fx.glint(c.chest, 0xffffff, 1.2, .6); c.sound.playUltTick(2); }},
+  ],
+  hit: (c,i) => {
+    const at = c.E.clone().addScaledVector(c.l, i === 0 ? -c.foeR*.45 : i === 1 ? c.foeR*.45 : 0);
+    c.fx.pillar(at, Math.max(7,c.foeTop+5), (i===2 ? .8 : .38)*Math.min(c.k,2), i===2 ? 0xffe5a0 : c.color, .9);
+    c.vfx.spawnShockwave(at, c.color, i===2 ? 2.2 : 1.0);
+    c.vfx.spawnImpactPop(at,c.color,true); c.sound.playHit(true);
+    c.shake(i===2 ? .85 : .3,.4); c.stop(i===2 ? 160 : 70);
+    if(i===2){ c.flash(0xfff1c6,350,.75); c.fx.burst(c.E,0xffe5a0,Math.min(c.k,2)); c.frame(3,'gun',0); c.react('launch',.8); c.slow(.45,500); c.sound.playFinisher(); }
+    else c.react('stagger',.35);
+  },
+};
+
+export const SCRIPTS: Record<UltId, UltScript> = { iaido, quickdraw, snipe, barrage, blast, slam, reap, whirl, flurry, judge, radiance };

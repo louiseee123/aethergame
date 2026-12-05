@@ -111,3 +111,13 @@
   .tut-remember { flex: 1 1 100%; order: 3; }
   .tut-btn { min-width: 78px; padding: 9px 14px; }
 }
+@media (pointer: coarse), (max-width: 700px) {
+  .tut-x { width: 44px; height: 44px; }
+  .tut-btn { min-height: 44px; }
+  .tut-step { min-height: 0; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+  .tut-dots { gap: 0; margin: 4px 0; }
+  .tut-dots button { width: 32px; height: 32px; background: transparent; display: grid; place-items: center; }
+  .tut-dots button::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,.3); }
+  .tut-dots button.on { width: 32px; background: transparent; }
+  .tut-dots button.on::after { width: 20px; border-radius: 5px; background: var(--acc); }
+}

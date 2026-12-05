@@ -179,6 +179,26 @@ export class AnimalRig {
       this.hoverHeight = 0;
       centerY = this.quad.centerY;
     }
+    if (def.id === 'fire_lion') {
+      // A sculpted flame crest and growing mane move with the existing animated head.
+      const red = new THREE.MeshStandardMaterial({ color: 0xc62b16, roughness: 0.72 });
+      const gold = new THREE.MeshStandardMaterial({ color: 0xf6b72c, roughness: 0.66 });
+      const stage = def.stage ?? 0;
+      const flame = (x: number, y: number, z: number, size: number, angle: number, mat: THREE.Material) => {
+        const m = new THREE.Mesh(new THREE.ConeGeometry(size * 0.38, size, 7), mat);
+        m.position.set(x, y, z); m.rotation.z = angle; m.castShadow = true;
+        this.headGroup.add(m);
+      };
+      flame(0, 0.19, 0.03, 0.31 + stage * 0.06, 0.12, red);
+      flame(0, 0.22, 0.045, 0.21 + stage * 0.05, -0.18, gold);
+      if (stage > 0) for (let side of [-1, 1]) {
+        flame(side * 0.15, 0.07, -0.05, 0.29 + stage * 0.08, -side * 0.9, red);
+        if (stage > 1) {
+          flame(side * 0.21, -0.07, -0.07, 0.38, -side * 1.35, red);
+          flame(side * 0.18, -0.13, 0.0, 0.28, -side * 1.0, gold);
+        }
+      }
+    }
     this.root.add(this.bodyPivot);
     if (this.stage > 0) {
       this.aura = new EvolutionAura(def.visual.eyeOrGlowColor, this.stage, centerY, this.headGroup, this.root);

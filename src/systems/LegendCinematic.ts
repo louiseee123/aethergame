@@ -106,6 +106,8 @@ export class LegendCinematic {
   private beastPitch = 0;
   private beastRoll = 0;
   private lastCrack = 0;
+  private eggCracks: THREE.Mesh[] = [];
+  private shell: { mesh: THREE.Mesh; velocity: THREE.Vector3; spin: THREE.Vector3 }[] = [];
   private readonly tA = new THREE.Vector3();
   private readonly tB = new THREE.Vector3();
 
@@ -131,6 +133,9 @@ export class LegendCinematic {
     this.t = 0;
     this.progress = 0;
     this.cues.clear();
+    this.lastCrack = 0;
+    this.eggCracks = [];
+    this.shell = [];
     this.active = true;
     this.color = def.visual.eyeOrGlowColor;
     this.H.copy(hero.position);
@@ -220,12 +225,20 @@ export class LegendCinematic {
         const egg = new THREE.Mesh(new THREE.SphereGeometry(0.5, 28, 20), m);
         egg.scale.set(0.78, 1.08, 0.78);
         g.add(egg);
-        const crackM = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.8, 0.8, 0.2), toneMapped: false });
-        for (let i = 0; i < 4; i++) {
-          const r = new THREE.Mesh(new THREE.TorusGeometry(0.4 - i * 0.03, 0.012, 6, 28), crackM);
-          r.rotation.set(0.5 + i * 0.9, i * 0.8, i * 1.3);
-          r.scale.set(0.8, 1.1, 0.8);
-          g.add(r);
+        // Jagged luminous seams appear in stages rather than encircling an intact egg.
+        for (let i = 0; i < 8; i++) {
+          const angle = i * TAU / 8;
+          const points: THREE.Vector3[] = [];
+          for (let j = 0; j < 7; j++) {
+            const y = -0.32 + j * 0.105;
+            const a = angle + (j % 2 ? 0.12 : -0.08);
+            const radius = 0.39 * Math.sqrt(Math.max(0.05, 1 - (y / 0.55) ** 2)) + 0.009;
+            points.push(new THREE.Vector3(Math.cos(a) * radius, y, Math.sin(a) * radius));
+          }
+          const seam = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 20, 0.009, 4, false),
+            new THREE.MeshBasicMaterial({ color: sec, toneMapped: false }));
+          seam.visible = false;
+          this.eggCracks.push(seam); g.add(seam);
         }
         for (let i = 0; i < 6; i++) {
           const sp = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.28, 5), new THREE.MeshStandardMaterial({ color: 0x3a2630, roughness: 0.4, metalness: 0.4 }));
@@ -426,6 +439,7 @@ export class LegendCinematic {
         relic.position.z += Math.cos(t * 71) * 0.04 * shake;
         relic.rotation.y += dt * (1.2 + 9 * shake * shake);
         relic.rotation.z = Math.sin(t * 40) * 0.09 * shake;
+        this.eggCracks.forEach((seam, i) => { seam.visible = t > 1.3 + i * 0.21; });
         if (this.relicMat) this.relicMat.emissiveIntensity = 0.8 + 3.0 * (t / T_BURST) * (t / T_BURST) + 0.5 * Math.sin(t * (7 + t * 5));
         if (this.halo) {
           const m = this.halo.material as THREE.SpriteMaterial;
@@ -475,6 +489,16 @@ export class LegendCinematic {
 
     // ---- the burst ----
     this.cue('burst', T_BURST, () => this.burst());
+
+    // Shell fragments keep moving after the egg splits, then fade before the bonding shot.
+    for (const shard of this.shell) {
+      shard.mesh.position.addScaledVector(shard.velocity, dt);
+      shard.velocity.y -= 4 * dt;
+      shard.mesh.rotation.x += shard.spin.x * dt;
+      shard.mesh.rotation.y += shard.spin.y * dt;
+      const mat = shard.mesh.material as THREE.MeshStandardMaterial;
+      mat.opacity = 1 - clamp01((t - T_BURST - 1.2) / 1.0);
+    }
 
     // ---- the beast ----
     const rig = this.rig;
@@ -531,6 +555,17 @@ export class LegendCinematic {
 
   private burst(): void {
     const col = this.color;
+    if (this.style.relic === 'egg' && this.relic) {
+      for (let i = 0; i < 14; i++) {
+        const a = i * TAU / 14;
+        const material = new THREE.MeshStandardMaterial({ color: 0x3a2630, roughness: 0.5, metalness: 0.25, transparent: true, side: THREE.DoubleSide });
+        const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.2 + (i % 3) * 0.045, 0), material);
+        mesh.scale.set(1.2, 0.6, 0.28);
+        mesh.position.copy(this.relic.position).add(new THREE.Vector3(Math.cos(a) * 0.3, (i % 3 - 1) * 0.2, Math.sin(a) * 0.3));
+        this.scene.add(mesh);
+        this.shell.push({ mesh, velocity: new THREE.Vector3(Math.cos(a) * (1.5 + i % 3 * 0.4), 2 + i % 4 * 0.45, Math.sin(a) * (1.5 + i % 3 * 0.4)), spin: new THREE.Vector3(2 + i % 3, 3 + i % 4, 0) });
+      }
+    }
     CineOverlay.flash(0xffffff, 300, 0.8);
     this.sound.playGuardBreak();
     this.sound.playSlamBoom();
@@ -632,6 +667,13 @@ export class LegendCinematic {
       });
       this.relic = null;
     }
+    for (const shard of this.shell) {
+      this.scene.remove(shard.mesh);
+      shard.mesh.geometry.dispose();
+      (shard.mesh.material as THREE.Material).dispose();
+    }
+    this.shell = [];
+    this.eggCracks = [];
     for (const r of this.ripple) {
       this.scene.remove(r);
       r.geometry.dispose();

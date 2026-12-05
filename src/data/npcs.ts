@@ -53,10 +53,10 @@ export const ROLE_META: Record<NpcRole, RoleMeta> = {
   smith: { kind: 'smith', type: 'npc_blacksmith', id: 'npc_blacksmith', at: [7.4, 5.5], faces: [6.1, 6.5], prop: 'hammer', idle: 'mine', voice: 0.14, radius: 3.2, marker: true },
   herbalist: { kind: 'herbalist', type: 'npc_apothecary', id: 'npc_apothecary', at: [-8.6, 1.2], faces: [0, 5], prop: 'basket', idle: 'forage', voice: 0.78, radius: 3.2, marker: true },
   beastmaster: { kind: 'ranger', type: 'npc_beastmaster', id: 'npc_beastmaster', at: [4.8, 12.0], faces: [0, 5], prop: 'none', idle: 'wave', voice: 0.4, radius: 3.2, marker: true },
-  elder: { kind: 'elder', type: 'npc_elder', id: 'npc_elder', at: [-5.6, 5.4], faces: [0, 5], prop: 'staff', voice: 0.24, radius: 2.8, marker: false },
-  merchant: { kind: 'merchant', type: 'npc_merchant', id: 'npc_merchant', at: [5.6, 1.9], faces: [0, 4], prop: 'none', idle: 'wave', voice: 0.68, radius: 2.8, marker: false },
-  villager1: { kind: 'villager', type: 'npc_villager', id: 'npc_villager_a', at: [2.9, 8.2], faces: [0, 5], prop: 'none', voice: 0.86, radius: 2.5, marker: false },
-  villager2: { kind: 'villager', type: 'npc_villager', id: 'npc_villager_b', at: [-2.2, -2.4], faces: [0, 5], prop: 'none', voice: 0.46, radius: 2.5, marker: false },
+  elder: { kind: 'elder', type: 'npc_elder', id: 'npc_elder', at: [-9.2, 18.4], faces: [0, 5], prop: 'staff', voice: 0.24, radius: 2.8, marker: false },
+  merchant: { kind: 'merchant', type: 'npc_merchant', id: 'npc_merchant', at: [12.9, -3.1], faces: [0, 4], prop: 'none', idle: 'wave', voice: 0.68, radius: 2.8, marker: false },
+  villager1: { kind: 'villager', type: 'npc_villager', id: 'npc_villager_a', at: [15.8, 16.2], faces: [0, 5], prop: 'none', voice: 0.86, radius: 2.5, marker: false },
+  villager2: { kind: 'villager', type: 'npc_villager', id: 'npc_villager_b', at: [-18.5, 3.2], faces: [0, 5], prop: 'none', voice: 0.46, radius: 2.5, marker: false },
 };
 
 export const ROLE_ORDER: NpcRole[] = ['captain', 'smith', 'herbalist', 'beastmaster', 'elder', 'merchant', 'villager1', 'villager2'];
@@ -183,7 +183,7 @@ export const CAST: Record<NpcRole, Person>[] = [
 // ================================================================================================================
 // conversations
 // ================================================================================================================
-export type DlgAct = 'heal' | 'forge' | 'shop' | 'beasts' | 'gift' | 'end';
+export type DlgAct = 'heal' | 'forge' | 'shop' | 'beasts' | 'gift' | 'accept_side_quest' | 'end';
 
 export interface DlgOption {
   label: string;
@@ -283,7 +283,7 @@ export function buildNpcDialogue(role: NpcRole, p: Person, c: DlgCtx): DlgScript
   // a returning hero: greetings in turn, after dark a night line, now and then a word about his class
   const greeting =
     c.visit % 4 === 3
-      ? pool.cls[c.cls]
+      ? (pool.cls[c.cls] ?? pool.cls.mage ?? pick(pool.back, seed + c.visit))
       : c.night && c.visit % 2 === 1
       ? pick(pool.night, seed + c.visit)
       : pick(pool.back, seed + c.visit * 3);

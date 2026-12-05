@@ -1,3 +1,5 @@
+import { effectiveCritChance, effectiveCritDamage } from '../systems/DamageCalculator';
+import { TALENT_TREES } from '../data/talents';
 // The one menu box: a centred overlay with picture tiles for everything the hero owns.
 //   Pack   - every weapon / hat / armour / consumable / material as an icon tile (filter + sort, hover for the numbers)
 //   Runes, Beasts, Forge, Shop, Realms, Waygates, Stats - the same tile language, almost no sentences.
@@ -23,9 +25,10 @@ import { glyph } from './glyphs';
 import { beastIcon, gearIcon, iconImg, itemIcon, runeIcon, weaponIcon } from './icons/ItemIcons';
 import type { IconSpec } from './icons/ItemIcons';
 import { tooltip } from './Tooltip';
+import { CharacterPreview } from './CharacterPreview';
 
-export type LegacyTab = 'weapons' | 'wardrobe' | 'enchant' | 'companions' | 'realms' | 'waygates' | 'items' | 'stats' | 'forge' | 'shop';
-type Tab = 'pack' | 'runes' | 'beasts' | 'forge' | 'shop' | 'realms' | 'gates' | 'stats';
+export type LegacyTab = 'weapons' | 'wardrobe' | 'enchant' | 'companions' | 'realms' | 'waygates' | 'items' | 'stats' | 'skills' | 'forge' | 'shop';
+type Tab = 'pack' | 'runes' | 'beasts' | 'forge' | 'shop' | 'realms' | 'gates' | 'stats' | 'skills';
 type Cat = 'all' | 'weapon' | 'gear' | 'item' | 'mat';
 type Sort = 'rarity' | 'name' | 'power' | 'new';
 type SfxKind = 'tick' | 'tab' | 'select' | 'buy' | 'deny' | 'open' | 'close' | 'equip';
@@ -39,7 +42,9 @@ export interface OverlayDeps {
   getIslandProgress: () => { currentIslandIndex: number; unlockedIslandIndex: number };
   /** lair runes found so far */
   getKnownRunes: () => ReadonlySet<string>;
+  onTalentChanged: () => void;
   onSelectActiveCompanion: (index: number) => void;
+  onSelectSecondCompanion: (index: number) => void;
   /** the beast is ready to evolve: the game pays for it and plays the film */
   onEvolveCompanion?: (index: number) => void;
   /** a pat on the head for the beast that is out */
@@ -115,8 +120,8 @@ const STAT_ROWS: { key: UpgradableStat; short: string; icon: string; gain: strin
   { key: 'defense', short: 'DEF', icon: 'shield', gain: '+3 DEF' },
   { key: 'speed', short: 'SPD', icon: 'bolt', gain: '+2 SPD' },
   { key: 'accuracy', short: 'ACC', icon: 'target', gain: '+3% ACC' },
-  { key: 'critChance', short: 'CRIT', icon: 'crit', gain: '+3% CRIT' },
-  { key: 'critDamage', short: 'CRIT DMG', icon: 'flash', gain: '+10% CRIT DMG' },
+  { key: 'critChance', short: 'CRIT', icon: 'crit', gain: '+0.5% raw CRIT (diminishing returns above 30%)' },
+  { key: 'critDamage', short: 'CRIT DMG', icon: 'flash', gain: '+5% raw CRIT DMG (diminishing returns above 180%)' },
 ];
 
 const rc = (r: LootRarity): string => RARITY_CONFIG[r]?.cssColor ?? '#cbd5e1';
@@ -147,6 +152,9 @@ export class MenuOverlay {
   private target: { kind: 'weapon' | 'head' | 'body'; idx: number } = { kind: 'weapon', idx: 0 };
   private forgeIdx = 0;
   private beastIdx = 0;
+  private preview: CharacterPreview | null = null;
+  private search = '';
+  private selectedTalent: string | null = null;
   private tips = new Map<string, { html: string; rc: string }>();
   private touchKey: string | null = null;
   private hoverKey: string | null = null;
@@ -155,6 +163,17 @@ export class MenuOverlay {
 
   constructor(private host: HTMLElement, private d: OverlayDeps) {
     host.addEventListener('click', (e) => this.onClick(e));
+    host.addEventListener('input', (e) => {
+      const input = e.target as HTMLInputElement;
+      if (!input.matches('.pk-search')) return;
+      const start = input.selectionStart, end = input.selectionEnd;
+      this.search = input.value;
+      this.render();
+      const replacement = this.host.querySelector<HTMLInputElement>('.pk-search');
+      replacement?.focus();
+      if (start !== null && end !== null) replacement?.setSelectionRange(start, end);
+    });
+    host.addEventListener('scroll', () => { this.touchKey = null; tooltip().hide(); }, true);
     host.addEventListener('pointerover', (e) => this.onOver(e as PointerEvent));
     host.addEventListener('pointermove', (e) => {
       const pe = e as PointerEvent;
@@ -214,6 +233,8 @@ export class MenuOverlay {
 
   close(): void {
     this.isOpen = false;
+    this.preview?.dispose();
+    this.preview = null;
     tooltip().hide();
     this.hoverKey = null;
     this.touchKey = null;
@@ -221,7 +242,7 @@ export class MenuOverlay {
 
   render(): void {
     if (!this.isOpen) return;
-    const grid = this.host.querySelector('.pk-grid, .tl-scroll') as HTMLElement | null;
+    const grid = this.host.querySelector('.pk-grid, .tl-scroll, .skill-tree-scroll') as HTMLElement | null;
     const keepScroll = grid ? grid.scrollTop : 0;
     this.tips.clear();
     const d = this.d;
@@ -235,6 +256,7 @@ export class MenuOverlay {
 
     const tabs: { id: Tab; label: string; icon: string; key?: string }[] = [
       { id: 'pack', label: 'Pack', icon: 'bag', key: 'I' },
+      { id: 'skills', label: 'Skills', icon: 'spark', key: 'K' },
       { id: 'runes', label: 'Runes', icon: 'rune', key: 'U' },
       { id: 'beasts', label: 'Beasts', icon: 'paw', key: 'B' },
       { id: 'forge', label: 'Forge', icon: 'hammer' },
@@ -248,9 +270,11 @@ export class MenuOverlay {
     const tabsHtml = tabs
       .map(
         (t) =>
-          `<button class="ov-tab ${this.tab === t.id ? 'on' : ''}" data-act="tab" data-tab="${t.id}">${glyph(t.icon, 18)}<span>${t.label}</span>${
+          `<button class="ov-tab ${this.tab === t.id ? 'on' : ''}" data-act="tab" data-tab="${t.id}" title="${t.label}" aria-label="${t.label}">${glyph(t.icon, 18)}<span>${t.label}</span>${
             t.id === 'stats' && pts > 0
               ? `<em class="pip">${pts}</em>`
+              : t.id === 'skills' && d.stats.talentPoints > 0
+                ? `<em class="pip">${d.stats.talentPoints}</em>`
               : t.id === 'beasts' && d.companions.anyEvolutionReady(shards)
                 ? `<em class="pip evo">${glyph('spark', 11)}</em>`
                 : ''
@@ -281,6 +305,9 @@ export class MenuOverlay {
       case 'gates':
         body = this.renderGates();
         break;
+      case 'skills':
+        body = this.renderSkillTree();
+        break;
       case 'stats':
         body = this.renderStats();
         break;
@@ -301,8 +328,29 @@ export class MenuOverlay {
         <div class="ov-body">${body}</div>
       </div>`;
     this.tip('w:gold', '<div class="tn">Crowns</div>', '#fad673');
+    const previewMount = this.host.querySelector<HTMLElement>('.character-preview-mount');
+    if (previewMount) {
+      try {
+        this.preview ??= new CharacterPreview(d.stats);
+        this.preview.attach(previewMount);
+        this.preview.sync(d.stats, d.weapons.equippedWeapon, d.equipment.equippedHat, d.equipment.equippedArmor);
+      } catch (error) {
+        console.warn('Character preview unavailable', error);
+        this.preview?.dispose();
+        this.preview = null;
+        previewMount.textContent = '3D preview unavailable on this device';
+      }
+    }
 
-    const g2 = this.host.querySelector('.pk-grid, .tl-scroll') as HTMLElement | null;
+    // Reveal the active tab inside the horizontal strip, without moving the page or losing the body scroll.
+    const tabStrip = this.host.querySelector<HTMLElement>('.ov-tabs');
+    const activeTab = tabStrip?.querySelector<HTMLElement>('.ov-tab.on');
+    if (tabStrip && activeTab && tabStrip.scrollWidth > tabStrip.clientWidth) {
+      const strip = tabStrip.getBoundingClientRect(), active = activeTab.getBoundingClientRect();
+      tabStrip.scrollLeft += active.left - strip.left - (strip.width - active.width) / 2;
+    }
+
+    const g2 = this.host.querySelector('.pk-grid, .tl-scroll, .skill-tree-scroll') as HTMLElement | null;
     if (g2) g2.scrollTop = keepScroll;
 
     // re-open the tooltip of whatever the cursor is still resting on
@@ -367,7 +415,7 @@ export class MenuOverlay {
     return `<div class="tn">${w.name}${w.upgradeLevel > 0 ? `<span class="plus">+${w.upgradeLevel}</span>` : ''}</div>
       <div class="tt">${w.subType} · <span style="color:${rc(w.rarity)}">${this.stars(w.rarity)} ${w.rarity}</span></div>
       <div class="tg">${row('sword', String(dmg), delta(dd))}${row('target', `${w.accuracy}%`, delta(da))}${row('crit', `${crit}%`, delta(dc))}${row('bolt', signed(w.speedModifier), delta(ds))}</div>
-      ${this.runeLine(w.enchantmentId)}${skills ? `<div class="tk">${skills}</div>` : ''}
+      ${w.resonanceLevel ? `<div class="tt">Resonance ${w.resonanceLevel}/5 · +${w.resonanceLevel * 8}% weapon power</div>` : ''}${this.runeLine(w.enchantmentId)}${skills ? `<div class="tk">${skills}</div>` : ''}
       <div class="th">${hint}</div>`;
   }
 
@@ -481,7 +529,8 @@ export class MenuOverlay {
     const all = this.packEntries();
     const inCat = (e: PackEntry): boolean =>
       this.cat === 'all' ? true : this.cat === 'weapon' ? e.kind === 'weapon' : this.cat === 'gear' ? e.kind === 'hat' || e.kind === 'armor' : this.cat === 'item' ? e.kind === 'item' : e.kind === 'mat';
-    const list = all.filter(inCat);
+    const query = this.search.trim().toLocaleLowerCase();
+    const list = all.filter((e) => inCat(e) && (!query || e.name.toLocaleLowerCase().includes(query)));
     const rank = (r: LootRarity): number => RARITY_ORDER.indexOf(r);
     list.sort((a, b) => {
       let c = 0;
@@ -537,7 +586,12 @@ export class MenuOverlay {
       return `<div class="st" data-tip="st:${key}">${glyph(icon, 16)}<b>${val}</b></div>`;
     };
     const side = `
-      <div class="side-title">${glyph('check', 12)}<span>Equipped</span></div>
+      <div class="side-title">${glyph('check', 12)}<span>Character · Equipped</span></div>
+      <div class="character-preview-mount"></div>
+      <div class="preview-controls" aria-label="Character view controls">
+        <button data-act="preview-front">Front</button><button data-act="preview-back">Back</button><button data-act="preview-reset">Reset</button>
+      </div>
+      <div class="preview-hint">Drag to rotate · scroll or pinch to zoom</div>
       <div class="eq-slots">
         ${this.tile({ key: 'eq:w', icon: weaponIcon(wq), rar: wq.rarity, size: 'lg', badge: wq.upgradeLevel > 0 ? `+${wq.upgradeLevel}` : undefined, rune: wq.enchantmentId ? ENCHANTMENTS_DB[wq.enchantmentId]?.glowColor : undefined, cls: 'slot' })}
         ${slotTile(hat, 'hat', 'hat')}
@@ -548,14 +602,14 @@ export class MenuOverlay {
         ${stat('sword', b.attack + bonus.bonusAttack, 'atk', 'Attack', `Base ${b.attack} · Gear ${signed(bonus.bonusAttack)}`)}
         ${stat('shield', b.defense + bonus.bonusDefense, 'def', 'Defense', `Base ${b.defense} · Gear ${signed(bonus.bonusDefense)}`)}
         ${stat('bolt', b.speed + bonus.bonusSpeed, 'spd', 'Speed', `Base ${b.speed} · Gear ${signed(bonus.bonusSpeed)}`)}
-        ${stat('crit', `${b.critChance + bonus.bonusCritChance}%`, 'crit', 'Crit chance', `Base ${b.critChance}% · Gear ${signed(bonus.bonusCritChance)}%`)}
+        ${stat('crit', `${effectiveCritChance(b.critChance + bonus.bonusCritChance).toFixed(1)}%`, 'crit', 'Crit chance', `Base ${b.critChance}% · Gear ${signed(bonus.bonusCritChance)}% raw; weapon and skills apply in battle. Diminishing returns above 30%.`)}
         ${stat('target', `${b.accuracy}%`, 'acc', 'Accuracy', '')}
       </div>`;
 
     return `<div class="pk">
       <div class="pk-rail">${rail}</div>
       <div class="pk-main">
-        <div class="pk-bar"><div class="seg">${seg}</div></div>
+        <div class="pk-bar"><input class="pk-search" type="search" aria-label="Search inventory" placeholder="Search pack" value="${this.search.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}"><div class="seg">${seg}</div></div>
         <div class="pk-grid">${tiles || '<div class="empty-note">Nothing here yet</div>'}</div>
       </div>
       <div class="pk-side">${side}</div>
@@ -668,6 +722,7 @@ export class MenuOverlay {
     }
     this.beastIdx = Math.max(0, Math.min(this.beastIdx, roster.length - 1));
     const active = d.companions.getActiveIndex();
+    const second = d.companions.second?.getActiveIndex() ?? -1;
     const tiles = roster
       .map((c, i) => {
         const def = d.companions.definitionOf(c) ?? COMPANIONS_DB[c.speciesId];
@@ -676,12 +731,13 @@ export class MenuOverlay {
         const hp = Math.round((c.hp / c.maxHp) * 100);
         const st = d.companions.evolutionStatus(i, shards);
         const extra = `${this.stagePips(st?.stage ?? 0, st?.maxStage ?? 0)}${st?.ready ? `<u class="evo-dot" title="Ready to evolve">${glyph('spark', 12)}</u>` : ''}`;
-        return `<div class="bcell">${this.tile({ key, icon: beastIcon(def), rar: def.rarity, act: 'bsel', data: { idx: i }, sel: i === this.beastIdx, eq: i === active, badge: `Lv${c.level}`, size: 'lg', extra })}<div class="hpbar"><i style="width:${hp}%"></i></div></div>`;
+        return `<div class="bcell">${this.tile({ key, icon: beastIcon(def), rar: def.rarity, act: 'bsel', data: { idx: i }, sel: i === this.beastIdx, eq: i === active || i === second, badge: `Lv${c.level}`, size: 'lg', extra })}<div class="hpbar"><i style="width:${hp}%"></i></div></div>`;
       })
       .join('');
     const c = roster[this.beastIdx];
     const def = d.companions.definitionOf(c) ?? COMPANIONS_DB[c.speciesId];
     const isActive = this.beastIdx === active;
+    const isSecond = this.beastIdx === second;
     const treats = d.inventory.getCount('beast_treat');
     const st = d.companions.evolutionStatus(this.beastIdx, shards);
     const stage = st?.stage ?? 0;
@@ -733,6 +789,7 @@ export class MenuOverlay {
         </div>
         <div class="bs-actions">
           <button class="abtn ${isActive ? '' : 'go'}" data-act="bsummon" data-idx="${this.beastIdx}">${glyph(isActive ? 'close' : 'paw', 16)}<span>${isActive ? 'Dismiss' : 'Summon'}</span></button>
+          ${!isActive ? `<button class="abtn ${isSecond ? '' : 'go'}" data-act="bsummon2" data-idx="${this.beastIdx}">${glyph('paw', 16)}<span>${isSecond ? 'Dismiss companion 2' : 'Set companion 2'}</span></button>` : ''}
           ${isActive && !def.visual.flies ? `<button class="abtn go" data-act="bride" data-idx="${this.beastIdx}">${glyph('horse', 16)}<span>Ride</span></button>` : ''}
           <button class="abtn" data-act="bfeed" data-idx="${this.beastIdx}" ${treats <= 0 ? 'disabled' : ''}>${iconImg(itemIcon('beast_treat'), 'ic mini')}<span>Feed ${treats}</span></button>
           ${isActive ? `<button class="abtn" data-act="bpet" data-idx="${this.beastIdx}">${glyph('heart', 16)}<span>Pet <kbd>H</kbd></span></button>` : ''}
@@ -772,21 +829,34 @@ export class MenuOverlay {
     const curRank = Math.max(0, RARITY_ORDER.indexOf(w.rarity));
     const ascShards = 1 + Math.floor(curRank / 2);
     const ascGold = 90 + curRank * 75;
-    const canAscend = asc.canAscend && d.inventory.gold >= ascGold && shards >= ascShards;
+    const cores = d.inventory.getCount('astral_core');
+    const requiresCore = asc.nextRarity === 'Ascendant';
+    const canAscend = asc.canAscend && d.inventory.gold >= ascGold && shards >= ascShards && (!requiresCore || cores >= 1);
+    const resonance = w.resonanceLevel ?? 0;
+    const resonanceGold = 250 + resonance * 150;
+    const resonanceShards = 3 + resonance;
+    const canResonate = maxed && resonance < 5 && cores >= 1 && gears >= 2 && shards >= resonanceShards && d.inventory.gold >= resonanceGold;
+    const resonanceDamage = getEffectiveWeaponDamage({ ...w, resonanceLevel: Math.min(5, resonance + 1) });
     const pips = Array.from({ length: 5 }, (_, i) => `<i class="${i < w.upgradeLevel ? 'on' : ''}"></i>`).join('');
-    const chip = (icon: string, n: number, ok: boolean): string => `<span class="cost ${ok ? '' : 'low'}">${glyph(icon, 13)}${n}</span>`;
+    const chip = (icon: string, n: number, ok: boolean): string => {
+      const label: Record<string, string> = { coin: 'Crowns', gem: 'Raw Aether Crystals', gear: 'Tempered Brass Gears', rune: 'Astral Cores' };
+      return `<span class="cost ${ok ? '' : 'low'}" title="${n} ${label[icon] ?? icon}" aria-label="${n} ${label[icon] ?? icon}">${glyph(icon, 13)}${n}</span>`;
+    };
     return `<div class="fg-wrap">
       <div class="fg-pick"><div class="side-title">${glyph('sword', 12)}<span>Weapon</span></div><div class="pick-grid tl-scroll">${tiles}</div></div>
       <div class="fg-main">
         <div class="fg-hero">${this.tile({ icon: weaponIcon(w), rar: w.rarity, size: 'lg', cls: 'static', rune: w.enchantmentId ? ENCHANTMENTS_DB[w.enchantmentId]?.glowColor : undefined })}
           <div class="fg-info"><b style="color:${rc(w.rarity)}">${w.name}</b><div class="pips">${pips}</div>
-          <div class="fg-dmg">${glyph('sword', 18)}<b>${dmg}</b>${maxed ? '' : `<span class="arrow">→</span><b class="up">${nextDmg}</b>`}</div></div>
+          <div class="fg-dmg">${glyph('sword', 18)}<b>${dmg}</b>${maxed ? '' : `<span class="arrow">→</span><b class="up">${nextDmg}</b>`}</div>
+          <small>Resonance ${resonance}/5 · +${resonance * 8}% weapon power</small></div>
         </div>
         <div class="fg-actions">
           <button class="abtn big go" data-act="temper" ${canTemper ? '' : 'disabled'}>${glyph('hammer', 20)}<span>${maxed ? 'Max' : 'Temper'}</span>${maxed ? '' : `<div class="costs">${chip('coin', costGold, d.inventory.gold >= costGold)}${chip('gear', 1, gears >= 1)}</div>`}</button>
-          <button class="abtn big ${asc.canAscend ? 'gem' : ''}" data-act="ascend" ${canAscend ? '' : 'disabled'}>${glyph('star', 20)}<span>${asc.canAscend ? `<em style="color:${rc(asc.nextRarity as LootRarity)}">${asc.nextRarity}</em>` : 'Mythic'}</span>${asc.canAscend ? `<div class="costs">${chip('coin', ascGold, d.inventory.gold >= ascGold)}${chip('gem', ascShards, shards >= ascShards)}</div>` : ''}</button>
+          <button class="abtn big ${asc.canAscend ? 'gem' : ''}" data-act="ascend" ${canAscend ? '' : 'disabled'}>${glyph('star', 20)}<span>${asc.canAscend ? `<em style="color:${rc(asc.nextRarity as LootRarity)}">${asc.nextRarity}</em>` : w.rarity === 'Mythic' ? 'Requires +5' : 'Ascendant'}</span>${asc.canAscend ? `<div class="costs">${chip('coin', ascGold, d.inventory.gold >= ascGold)}${chip('gem', ascShards, shards >= ascShards)}${requiresCore ? chip('rune', 1, cores >= 1) : ''}</div>` : ''}</button>
+          <button class="abtn big" data-act="resonate" ${canResonate ? '' : 'disabled'}>${glyph('rune', 20)}<span>${resonance >= 5 ? 'Resonance max' : `Resonate ${resonance + 1}/5`}</span><small>${!maxed ? 'Requires temper +5' : resonance >= 5 ? 'Fully resonant' : `${dmg} to ${resonanceDamage} damage`}</small>${resonance < 5 ? `<div class="costs">${chip('coin', resonanceGold, d.inventory.gold >= resonanceGold)}${chip('gem', resonanceShards, shards >= resonanceShards)}${chip('gear', 2, gears >= 2)}${chip('rune', 1, cores >= 1)}</div>` : ''}</button>
           <button class="abtn" data-act="refine" ${shards > 0 ? '' : 'disabled'}>${iconImg(itemIcon('aether_shard'), 'ic mini')}<span>Sell ${shards}</span><div class="costs"><span class="cost">${glyph('coin', 13)}+${shards * 55}</span></div></button>
         </div>
+        <p class="fg-note">Astral Cores: ${cores}. Find them in distant frontier caches and monster hoards. Resonance adds 8% weapon power per rank after +5; runes and rarity still apply.</p>
       </div>
     </div>`;
   }
@@ -893,6 +963,59 @@ export class MenuOverlay {
     return `<div class="gt-wrap">${tiles}</div>`;
   }
 
+  private renderSkillTree(): string {
+    const s = this.d.stats;
+    const nodes = TALENT_TREES[s.heroClass] ?? [];
+    const branches = Array.from({ length: 6 }, (_, i) => nodes.slice(i * 3, i * 3 + 3));
+    // A selection is local to the menu, not the save; class changes and resets cannot leave it pointing at a foreign art.
+    const selected = nodes.find(n => n.id === this.selectedTalent) ?? nodes[0];
+    if (!selected) return '<div class="skill-tree-scroll">No class arts available.</div>';
+    this.selectedTalent = selected.id;
+    const activeBranch = branches.find(branch => branch.some(n => n.id === selected.id))!;
+    const owned = (id: string): boolean => s.talentUnlocked.includes(id);
+    const state = (n: typeof selected): string => {
+      if (owned(n.id)) return 'Learned';
+      const reasons: string[] = [];
+      if (s.level < n.level) reasons.push(`Reach level ${n.level}`);
+      if (n.prerequisite && !owned(n.prerequisite)) reasons.push(`Learn ${nodes.find(p => p.id === n.prerequisite)?.skill.name ?? 'previous rank'}`);
+      if (s.talentPoints < 1) reasons.push('Need 1 skill point');
+      return reasons.length ? reasons.join(' · ') : 'Ready to learn';
+    };
+    const ready = !owned(selected.id) && s.level >= selected.level && (!selected.prerequisite || owned(selected.prerequisite)) && s.talentPoints > 0;
+    const slots = s.talentSlots.map((id, i) => {
+      const art = nodes.find(n => n.id === id);
+      return `<div class="skill-slot"><kbd>${i + 1}</kbd><span><small>Battle slot ${i + 1}</small><b>${art ? art.skill.name : 'Weapon art'}</b></span></div>`;
+    }).join('');
+    const nav = branches.map(branch => {
+      if (!branch.length) return '';
+      const count = branch.filter(n => owned(n.id)).length;
+      const active = branch === activeBranch;
+      return `<button type="button" class="skill-branch-choice ${active ? 'on' : ''}" data-act="talent-branch" data-id="${branch[0].id}" aria-pressed="${active}"><span class="skill-branch-icon">${glyph('spark', 17)}</span><span><b>${branch[0].branch}</b><small>${count} of 3 learned</small></span><span class="skill-progress" aria-hidden="true">${branch.map(n => `<i class="${owned(n.id) ? 'filled' : ''}"></i>`).join('')}</span></button>`;
+    }).join('');
+    const ranks = activeBranch.map(n => {
+      const on = n.id === selected.id;
+      const status = owned(n.id) ? 'Learned' : s.level < n.level ? `Level ${n.level}` : n.prerequisite && !owned(n.prerequisite) ? 'Previous rank' : s.talentPoints < 1 ? 'Needs a point' : 'Available';
+      return `<button type="button" class="skill-rank ${owned(n.id) ? 'learned' : ''} ${on ? 'on' : ''}" data-act="talent-select" data-id="${n.id}" aria-pressed="${on}"><span class="skill-rank-number">${owned(n.id) ? '✓' : n.rank}</span><span class="skill-rank-copy"><small>${n.rank === 3 ? 'Mastery' : `Rank ${n.rank}`}</small><b>${n.skill.name}</b><em>${status}</em></span></button>`;
+    }).join('');
+    const art = selected.skill;
+    const cd = art.cooldown === 0 ? 'None' : `${art.cooldown} turn${art.cooldown === 1 ? '' : 's'}`;
+    const accuracy = art.accuracy >= 999 ? 'Guaranteed' : `${art.accuracy}%`;
+    const stats = art.powerMultiplier > 0
+      ? `<span><small>Power</small><b>${Math.round(art.powerMultiplier * 100)}%</b></span><span><small>Base accuracy</small><b>${accuracy}</b></span>`
+      : '<span><small>Type</small><b>Support</b></span>';
+    const extras = [art.priority ? `Priority ${signed(art.priority)}` : '', art.critBonus ? `Crit ${signed(art.critBonus, '%')}` : ''].filter(Boolean);
+    const assigned = s.talentSlots.indexOf(selected.id);
+    const action = owned(selected.id)
+      ? `<div class="skill-slot-actions"><div><b>${assigned >= 0 ? `Equipped in slot ${assigned + 1}` : 'Choose a battle slot'}</b><small>${assigned >= 0 ? 'Select the same slot to clear it, or another to move it.' : 'Selecting an occupied slot replaces or swaps its art.'}</small></div><div class="skill-assign">${[0, 1, 2, 3].map(i => `<button type="button" data-act="talent-slot" data-id="${selected.id}" data-slot="${i}" class="${s.talentSlots[i] === selected.id ? 'on' : ''}" aria-label="${s.talentSlots[i] === selected.id ? 'Clear' : 'Assign'} ${selected.skill.name} ${s.talentSlots[i] === selected.id ? 'from' : 'to'} slot ${i + 1}" aria-pressed="${s.talentSlots[i] === selected.id}">${i + 1}</button>`).join('')}</div></div>`
+      : `<div class="skill-learn-actions"><span>${state(selected)}</span><button type="button" class="skill-learn" data-act="talent-learn" data-id="${selected.id}" ${ready ? '' : 'disabled'}>Learn · 1 point</button></div>`;
+    return `<div class="skill-tree-scroll"><div class="skill-tree-intro"><div><span class="skill-eyebrow">CLASS ARTS · LEVEL ${s.level}</span><h2>${classDef(s.heroClass).name} Skill Tree</h2><p>Learn an art to fill an empty slot automatically; you can change it anytime.</p></div><div class="skill-points"><div><b>${s.talentPoints}</b><span>skill point${s.talentPoints === 1 ? '' : 's'}<small>available</small></span></div><button type="button" data-act="talent-reset" ${s.talentUnlocked.length ? '' : 'disabled'}>Reset tree</button></div></div>
+      <div class="skill-section-heading"><b>Quick arts · battle Skills menu</b><span>Empty slots use weapon arts</span></div><div class="skill-slots">${slots}</div>
+      <div class="skill-workspace"><div class="skill-paths"><div class="skill-section-heading"><b>Choose a path</b><span>6 paths</span></div><div class="skill-branch-list">${nav}</div></div>
+      <section class="skill-detail"><div class="skill-detail-title"><div><span class="skill-eyebrow">${selected.branch} PATH</span><h3>${selected.branch}</h3></div><span class="skill-path-count">${activeBranch.filter(n => owned(n.id)).length} / 3 learned</span></div><div class="skill-rank-list">${ranks}</div>
+        <article class="skill-focus"><div class="skill-focus-title"><div><span class="skill-eyebrow">${selected.rank === 3 ? 'MASTERY' : `RANK ${selected.rank}`} · LEVEL ${selected.level}</span><h4>${art.name}</h4></div><span class="skill-state ${owned(selected.id) ? 'learned' : ready ? 'ready' : ''}">${owned(selected.id) ? 'Learned' : ready ? 'Available' : 'Locked'}</span></div><p>${art.description}</p><div class="skill-metrics">${stats}<span><small>Cooldown</small><b>${cd}</b></span>${extras.map(e => `<span><small>Bonus</small><b>${e}</b></span>`).join('')}</div>${action}</article>
+      </section></div><p class="skill-footnote">Earn 1 skill point at level 1, then every 2 levels (up to 18). Rank 2 unlocks at level 4; mastery at level 9. Learn each rank in order. Accuracy is a base value; equipment, stats and effects change the final hit chance.</p></div>`;
+  }
+
   private renderStats(): string {
     const d = this.d;
     const s = d.stats;
@@ -903,8 +1026,8 @@ export class MenuOverlay {
       defense: `${b.defense}`,
       speed: `${b.speed}`,
       accuracy: `${b.accuracy}%`,
-      critChance: `${b.critChance}%`,
-      critDamage: `${Math.round(b.critDamage * 100)}%`,
+      critChance: `${effectiveCritChance(b.critChance).toFixed(1)}%`,
+      critDamage: `${Math.round(effectiveCritDamage(b.critDamage) * 100)}%`,
     };
     const xp = Math.min(100, Math.round((s.xp / s.xpToNext) * 100));
     const rows = STAT_ROWS.map((r) => {
@@ -950,13 +1073,14 @@ export class MenuOverlay {
       return;
     }
     const el = target.closest?.('[data-act]') as HTMLElement | null;
-    if (!el || !this.host.contains(el)) return;
+    if (!el || !this.host.contains(el)) { this.touchKey = null; tooltip().hide(); return; }
     // touch: first tap previews the tile, second tap performs the action
     const isTouch = !matchMedia('(hover: hover)').matches;
     const key = el.dataset.tip;
     if (isTouch && key && el.classList.contains('tile') && this.touchKey !== key && this.tips.has(key)) {
       this.touchKey = key;
-      this.showTipFor(el, true);
+      const tip = this.tips.get(key)!;
+      tooltip().showAt(`${tip.html}<div class="th">Tap again to select</div>`, tip.rc, el);
       this.d.sfx('tick');
       return;
     }
@@ -970,6 +1094,9 @@ export class MenuOverlay {
     const ds = el.dataset;
     const n = (v: string | undefined): number => Number(v ?? 0);
     switch (name) {
+      case 'preview-front': this.preview?.front(); return;
+      case 'preview-back': this.preview?.back(); return;
+      case 'preview-reset': this.preview?.reset(); return;
       case 'close':
         d.close();
         return;
@@ -1010,6 +1137,12 @@ export class MenuOverlay {
         d.sfx('select');
         break;
       }
+      case 'bsummon2': {
+        const idx = n(ds.idx);
+        d.onSelectSecondCompanion(idx === d.companions.second?.getActiveIndex() ? -1 : idx);
+        d.sfx('select');
+        break;
+      }
       case 'bride':
         d.close();
         d.onToggleMount();
@@ -1047,6 +1180,9 @@ export class MenuOverlay {
         break;
       case 'ascend':
         this.actAscend();
+        break;
+      case 'resonate':
+        this.actResonate();
         break;
       case 'refine': {
         const q = d.inventory.getCount('aether_shard');
@@ -1102,12 +1238,41 @@ export class MenuOverlay {
         d.close();
         d.onFastTravelTo(Number(ds.x), Number(ds.z), ds.name ?? 'Waygate');
         return;
+      case 'talent-branch':
+      case 'talent-select':
+        if ((TALENT_TREES[d.stats.heroClass] ?? []).some(node => node.id === ds.id)) { this.selectedTalent = ds.id ?? null; d.sfx('tick'); }
+        break;
+      case 'talent-learn':
+        if (d.stats.learnTalent(ds.id ?? '')) { d.sfx('select'); d.onTalentChanged(); }
+        else d.sfx('deny');
+        break;
+      case 'talent-slot':
+        if (d.stats.assignTalent(ds.id ?? '', Number(ds.slot))) { d.sfx('equip'); d.onTalentChanged(); }
+        else d.sfx('deny');
+        break;
+      case 'talent-reset':
+        if (d.stats.talentUnlocked.length && window.confirm('Reset this skill tree? All class skill points will be returned.')) {
+          d.stats.resetTalents(); d.sfx('select'); d.onTalentChanged();
+        }
+        break;
       case 'invest':
         if (d.stats.investStatPoint(ds.stat as UpgradableStat)) d.sfx('select');
         else d.sfx('deny');
         break;
     }
     this.render();
+    if (name === 'talent-branch' || name === 'talent-select') {
+      // Rendering replaces the buttons. Restore keyboard focus and bring the selected path into view on phones.
+      const selected = this.host.querySelector<HTMLElement>(`[data-act="${name}"][data-id="${ds.id}"]`);
+      selected?.focus({ preventScroll: true });
+      if (name === 'talent-branch' && matchMedia('(max-width: 700px)').matches) {
+        this.host.querySelector('.skill-detail')?.scrollIntoView({ block: 'start', behavior: 'auto' });
+      }
+    } else if (name === 'talent-learn') {
+      this.host.querySelector<HTMLElement>('.skill-assign button')?.focus({ preventScroll: true });
+    } else if (name === 'talent-slot') {
+      this.host.querySelector<HTMLElement>(`[data-act="talent-slot"][data-slot="${ds.slot}"]`)?.focus({ preventScroll: true });
+    }
   }
 
   private actPack(kind: string, idx: number, id: string): void {
@@ -1188,6 +1353,7 @@ export class MenuOverlay {
     if (d.inventory.getCount('aether_gear') >= 1 && d.inventory.spendGold(costGold)) {
       d.inventory.removeItem('aether_gear', 1);
       d.weapons.upgradeWeapon(this.forgeIdx);
+      d.onTalentChanged();
       d.toast(`${w.name} +${w.upgradeLevel}`, 1600);
       d.sfx('buy');
     } else d.sfx('deny');
@@ -1201,11 +1367,32 @@ export class MenuOverlay {
     const curRank = Math.max(0, RARITY_ORDER.indexOf(w.rarity));
     const shards = 1 + Math.floor(curRank / 2);
     const gold = 90 + curRank * 75;
-    if (d.inventory.getCount('aether_shard') >= shards && d.inventory.spendGold(gold)) {
+    const core = asc.nextRarity === 'Ascendant';
+    if (d.inventory.getCount('aether_shard') >= shards && (!core || d.inventory.getCount('astral_core') >= 1) && d.inventory.spendGold(gold)) {
       d.inventory.removeItem('aether_shard', shards);
+      if (core) d.inventory.removeItem('astral_core', 1);
       d.weapons.ascendWeaponRarity(this.forgeIdx);
+      d.onTalentChanged();
       d.lootFeed(w.name, `Ascended`, w.rarity);
       d.sfx('buy');
     } else d.sfx('deny');
   }
+  private actResonate(): void {
+    const d = this.d;
+    const w = d.weapons.weapons[this.forgeIdx];
+    if (!w || w.upgradeLevel < 5 || (w.resonanceLevel ?? 0) >= 5) return;
+    const rank = w.resonanceLevel ?? 0;
+    const gold = 250 + rank * 150, shards = 3 + rank;
+    if (d.inventory.getCount('astral_core') < 1 || d.inventory.getCount('aether_gear') < 2 ||
+        d.inventory.getCount('aether_shard') < shards || d.inventory.gold < gold) { d.sfx('deny'); return; }
+    d.inventory.spendGold(gold);
+    d.inventory.removeItem('astral_core', 1);
+    d.inventory.removeItem('aether_gear', 2);
+    d.inventory.removeItem('aether_shard', shards);
+    d.weapons.resonateWeapon(this.forgeIdx);
+    d.onTalentChanged();
+    d.toast(`${w.name} · Resonance ${w.resonanceLevel}`, 1800);
+    d.sfx('buy');
+  }
+
 }

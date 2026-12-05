@@ -52,6 +52,8 @@ export class ThirdPersonCameraController {
 
   private shakeIntensity: number = 0;
   private shakeTimer: number = 0;
+  private shakeDuration: number = 0;
+  private shakePhase: number = 0;
   private isDraggingMouse: boolean = false;
   private raycaster: THREE.Raycaster = new THREE.Raycaster();
 
@@ -85,69 +87,46 @@ export class ThirdPersonCameraController {
       this.applyLookDelta(e.movementX, e.movementY);
     });
 
-    // Mobile & Tablet Touch Drag Orbit + 2-Finger Pinch Zoom!
-    domElement.addEventListener(
-      'touchstart',
-      (e) => {
-        if (e.touches.length === 2) {
-          const dx = e.touches[0].clientX - e.touches[1].clientX;
-          const dy = e.touches[0].clientY - e.touches[1].clientY;
-          this.pinchStartDist = Math.hypot(dx, dy);
-          this.pinchStartCamDist = this.distance;
-          return;
-        }
-        for (let i = 0; i < e.changedTouches.length; i++) {
-          const t = e.changedTouches[i];
-          if (this.activeCameraTouchId === null) {
-            this.activeCameraTouchId = t.identifier;
-            this.lastTouchX = t.clientX;
-            this.lastTouchY = t.clientY;
-            break;
-          }
-        }
-      },
-      { passive: true }
-    );
-
-    domElement.addEventListener(
-      'touchmove',
-      (e) => {
-        if (e.touches.length === 2 && this.pinchStartDist && this.mode === 'exploration') {
-          const dx = e.touches[0].clientX - e.touches[1].clientX;
-          const dy = e.touches[0].clientY - e.touches[1].clientY;
-          const curDist = Math.hypot(dx, dy);
-          const scale = this.pinchStartDist / Math.max(20, curDist);
-          this.distance = Math.max(3.6, Math.min(10.5, this.pinchStartCamDist * scale));
-          return;
-        }
-
-        for (let i = 0; i < e.changedTouches.length; i++) {
-          const t = e.changedTouches[i];
-          if (t.identifier === this.activeCameraTouchId) {
-            const dx = t.clientX - this.lastTouchX;
-            const dy = t.clientY - this.lastTouchY;
-            this.lastTouchX = t.clientX;
-            this.lastTouchY = t.clientY;
-            this.applyLookDelta(dx * 1.25, dy * 1.25);
-            break;
-          }
-        }
-      },
-      { passive: true }
-    );
-
-    const endTouch = (e: TouchEvent) => {
-      if (e.touches.length < 2) {
-        this.pinchStartDist = null;
+    // Only touches that began on the camera canvas count. A finger on the movement stick must not trigger pinch zoom.
+    const cameraTouches = (e: TouchEvent): TouchList => e.targetTouches;
+    domElement.addEventListener('touchstart', (e) => {
+      const touches = cameraTouches(e);
+      if (touches.length >= 2) {
+        this.pinchStartDist = Math.hypot(touches[0].clientX-touches[1].clientX, touches[0].clientY-touches[1].clientY);
+        this.pinchStartCamDist = this.distance;
+      } else if (touches.length === 1) {
+        this.activeCameraTouchId = touches[0].identifier;
+        this.lastTouchX = touches[0].clientX; this.lastTouchY = touches[0].clientY;
       }
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        if (e.changedTouches[i].identifier === this.activeCameraTouchId) {
-          this.activeCameraTouchId = null;
-        }
+    }, { passive: true });
+    domElement.addEventListener('touchmove', (e) => {
+      const touches = cameraTouches(e);
+      if (touches.length >= 2 && this.pinchStartDist && this.mode === 'exploration') {
+        const distance = Math.hypot(touches[0].clientX-touches[1].clientX, touches[0].clientY-touches[1].clientY);
+        this.distance = Math.max(3.6, Math.min(10.5, this.pinchStartCamDist * this.pinchStartDist / Math.max(20,distance)));
+        return;
       }
+      for (let i=0; i<touches.length; i++) {
+        const t = touches[i];
+        if (t.identifier !== this.activeCameraTouchId) continue;
+        const dx=t.clientX-this.lastTouchX, dy=t.clientY-this.lastTouchY;
+        this.lastTouchX=t.clientX; this.lastTouchY=t.clientY;
+        this.applyLookDelta(dx*1.25,dy*1.25);
+        break;
+      }
+    }, { passive: true });
+    const endTouch = (e: TouchEvent): void => {
+      const touches = cameraTouches(e);
+      if (touches.length < 2) this.pinchStartDist = null;
+      if (touches.length === 1) {
+        // Continue smoothly with whichever camera finger remains after a pinch.
+        this.activeCameraTouchId=touches[0].identifier;
+        this.lastTouchX=touches[0].clientX; this.lastTouchY=touches[0].clientY;
+      } else if (!touches.length) this.activeCameraTouchId=null;
     };
-    domElement.addEventListener('touchend', endTouch, { passive: true });
-    domElement.addEventListener('touchcancel', endTouch, { passive: true });
+    domElement.addEventListener('touchend',endTouch,{passive:true});
+    domElement.addEventListener('touchcancel',endTouch,{passive:true});
+    window.addEventListener('blur', () => { this.activeCameraTouchId=null; this.pinchStartDist=null; });
 
     domElement.addEventListener(
       'wheel',
@@ -502,8 +481,12 @@ export class ThirdPersonCameraController {
   }
 
   public triggerShake(intensity = 0.25, duration = 0.25): void {
-    this.shakeIntensity = intensity;
-    this.shakeTimer = duration;
+    if (intensity <= 0 || duration <= 0) return;
+    // Keep a strong impact from being replaced by a weaker multi-hit pulse.
+    const current = this.shakeDuration > 0 ? this.shakeIntensity * this.shakeTimer / this.shakeDuration : 0;
+    this.shakeIntensity = Math.max(current, intensity);
+    this.shakeDuration = Math.max(this.shakeTimer, duration);
+    this.shakeTimer = this.shakeDuration;
   }
 
   /** Widen the lens for a moment (dash, leap): it eases back to the normal field of view by itself. */
@@ -512,14 +495,17 @@ export class ThirdPersonCameraController {
   }
 
   public update(dt: number, playerPos: THREE.Vector3, _playerFacingYaw: number): void {
+    this.shakePhase += dt;
+    this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+    const decay = this.shakeDuration > 0 ? this.shakeTimer / this.shakeDuration : 0;
+    const impactShake = this.shakeIntensity * decay * decay;
     if (this.cine) {
       const P = this.cinePose;
       P.shake = 0;
       P.roll = 0;
       this.cine.fn(Math.min(1, Math.max(0, this.cine.progress())), P);
       this.camera.position.copy(P.pos);
-      const amp = P.shake + (this.shakeTimer > 0 ? this.shakeIntensity * 0.6 : 0);
-      if (this.shakeTimer > 0) this.shakeTimer -= dt;
+      const amp = P.shake + impactShake * 0.6;
       if (amp > 0) {
         const t = performance.now() * 0.001;
         this.camera.position.x += (Math.sin(t * 61.7) + Math.sin(t * 37.1)) * 0.5 * amp;
@@ -635,10 +621,11 @@ export class ThirdPersonCameraController {
     }
 
     this.camera.position.copy(this.currentPos);
-    if (this.shakeTimer > 0) {
-      this.shakeTimer -= dt;
-      this.camera.position.x += (Math.random() - 0.5) * this.shakeIntensity;
-      this.camera.position.y += (Math.random() - 0.5) * this.shakeIntensity;
+    if (impactShake > 0) {
+      // Continuous, damped motion rather than independent random jumps each frame.
+      const t = this.shakePhase;
+      this.camera.position.x += (Math.sin(t * 41) + Math.sin(t * 27)) * 0.25 * impactShake;
+      this.camera.position.y += (Math.sin(t * 35 + 1.2) + Math.sin(t * 23)) * 0.25 * impactShake;
     }
     this.camera.lookAt(this.currentLookAt);
   }

@@ -49,6 +49,7 @@ export const HELM_NAMES: Record<HeroClassId, [string, string, string]> = {
   marksman: ['Hat', 'Hood', 'Plume'],
   cavalier: ['Flame', 'Horned', 'Ridge'],
   mage: ['Peak', 'Short', 'Halo'],
+  celestial: ['Crown', 'Laurel', 'Diadem'],
   assassin: ['Wraith', 'Hooded', 'Horned'],
 };
 

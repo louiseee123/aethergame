@@ -1,3 +1,4 @@
+import { DEN_X, DEN_Z } from '../data/worldLayout';
 /**
  * Day / night cycle for the frontier.
  *
@@ -284,7 +285,7 @@ export class DayNightCycle {
   }
 
   /** half-size (metres) of the square of ground the shadow map covers around the hero */
-  private static readonly SHADOW_HALF = 64;
+  private static readonly SHADOW_HALF = 48;
 
   /**
    * Centre the shadow box on `focus`, snapped to whole shadow-map texels in the light's own frame: the shadows of
@@ -444,6 +445,9 @@ export class DayNightCycle {
     this.night = snap ? nightK : damp(this.night, nightK, 6, dt);
     const dawn = this.hour < 12;
     const dark = this.darkIsland;
+    // The monster's blight is local, smoothly fading back to the island's authored sky
+    // and weather as the player leaves; cinematic stage lighting always takes priority.
+    const gloom = !this.stageDark && playerPos ? 1 - sstep(42, 86, Math.hypot(playerPos.x - DEN_X, playerPos.z - DEN_Z)) : 0;
 
     // ---- sky colours ---------------------------------------------------------------------------------
     const horizonDay = this.cHorizonDay.set(this.pal.skyColor);
@@ -460,6 +464,8 @@ export class DayNightCycle {
     // mood tint (storm green, crimson sunset, starlit blue...)
     horizon.lerp(this.moodTint, m.tintAmt * 0.62);
     zenith.lerp(this.moodTint, m.tintAmt * 0.45);
+    horizon.lerp(this.cTmp.set(0x343a43), gloom * 0.72);
+    zenith.lerp(this.cTmp.set(0x1c202b), gloom * 0.72);
     const ground = this.cGround.copy(horizon).multiplyScalar(0.86);
 
     // ---- key light -----------------------------------------------------------------------------------
@@ -473,14 +479,14 @@ export class DayNightCycle {
     const dir = useSun ? this.sunDir : this.moonDir;
     this.placeShadowBox(playerPos ?? this.camera.position, dir);
     this.sun.color.copy(useSun ? sunCol : this.cMoon);
-    this.sun.intensity = useSun ? sunI : moonI;
+    this.sun.intensity = (useSun ? sunI : moonI) * (1 - 0.48 * gloom);
     // the world's water mirrors this sky
     this.world?.setSky(zenith, horizon, dir, useSun ? sunCol : this.cMoon, useSun ? sunI : moonI);
 
     // ---- ambient -------------------------------------------------------------------------------------
     const dayHemi = Math.max(0.4, Math.min(0.8, this.pal.sunIntensity * 0.5));
     const hemiI = (0.27 + (dayHemi - 0.27) * dayK + 0.07 * twi) * m.hemiMul;
-    this.hemi.intensity = hemiI;
+    this.hemi.intensity = hemiI * (1 - 0.28 * gloom);
     this.hemi.color.set(0x2e4378).lerp(this.cTmp.set(0xeef6ff), dayK).lerp(this.cTmp.set(0xd9b4c4), twi * 0.45);
     this.hemi.groundColor.set(0x0c1020).lerp(this.cTmp.set(0x55493a), dayK);
     this.scene.environmentIntensity = 0.16 + (0.5 - 0.16) * dayK + 0.06 * twi;
@@ -499,7 +505,7 @@ export class DayNightCycle {
     } else {
       if (fog) {
         fog.color.copy(horizon);
-        fog.density = this.pal.fogDensity * m.fogMul * (1 + 0.28 * twi + 0.3 * this.night);
+        fog.density = this.pal.fogDensity * m.fogMul * (1 + 0.28 * twi + 0.3 * this.night) + 0.009 * gloom;
       }
       if (this.scene.background instanceof THREE.Color) this.scene.background.copy(horizon);
     }
@@ -511,11 +517,11 @@ export class DayNightCycle {
     (u.uZenith.value as THREE.Color).copy(zenith);
     (u.uGround.value as THREE.Color).copy(ground);
     (u.uSunCol.value as THREE.Color).copy(sunWarm);
-    u.uSunVis.value = sstep(-0.12, 0.02, e) * (1 - 0.7 * Math.min(1, m.clouds * m.clouds * 0.8));
+    u.uSunVis.value = sstep(-0.12, 0.02, e) * (1 - 0.7 * Math.min(1, m.clouds * m.clouds * 0.8)) * (1 - 0.82 * gloom);
     u.uGlow.value = 0.35 + 0.65 * (twi * 0.9 + dayK * 0.5) * (1 - 0.3 * this.darkIsland);
     u.uMoonVis.value = sstep(0.1, -0.08, e) * (1 - 0.65 * Math.max(0, m.clouds - 0.6));
     u.uStars.value = Math.max(this.night, this.darkIsland * 0.85) * m.stars * (1 - 0.8 * Math.max(0, m.clouds - 0.7));
-    u.uCloud.value = m.clouds;
+    u.uCloud.value = THREE.MathUtils.lerp(m.clouds, 0.92, gloom);
     (u.uCloudLit.value as THREE.Color).set(0xffffff).lerp(sunCol, 0.35 + 0.4 * twi).multiplyScalar(0.12 + 0.88 * dayK + 0.12 * twi);
     (u.uCloudShade.value as THREE.Color).copy(horizon).multiplyScalar(0.62).lerp(this.cTmp.set(0x1a2236), nightK * 0.7);
     u.uTime.value = this.t;

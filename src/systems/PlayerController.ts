@@ -231,9 +231,20 @@ export class PlayerController {
     this.rig.root.rotation.y = yaw;
   }
 
+  /** Skipping the opening must never leave the hero suspended in the air. */
+  public finishSkyfall(): void {
+    if (!this.skyfall) return;
+    this.skyfall = false;
+    this.position.y = this.world.getTerrainHeight(this.position.x, this.position.z);
+    this.velocityY = 0;
+    this.isGrounded = true;
+    this.rig.root.position.copy(this.position);
+  }
+
   public setControlsEnabled(enabled: boolean): void {
     this.controlsEnabled = enabled;
     if (!enabled) {
+      this.touchMoveX = this.touchMoveZ = 0;
       this.locomotionMode = 'idle';
       this.lastAnimRatio = 0;
     }

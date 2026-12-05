@@ -37,6 +37,7 @@ export interface CreatorHooks {
   preview(s: CreatorState): void;
   begin(s: CreatorState): void;
   cont(): void;
+  back(): void;
   pose(kind: StagePose): void;
   voice(rate: number): void;
   stage?: StageControl;
@@ -138,7 +139,7 @@ export class CreatorPanel {
     const ic = (id: string, g: string, title: string): string => `<button type="button" class="sb-btn" id="${id}" title="${title}">${glyph(g, 20)}</button>`;
     return `
       <div class="brass-card cr-card">
-        <h1 class="game-title">Chronicles of Iron &amp; Aether</h1>
+        <div class="cr-heading"><button id="btn-creator-back" class="cr-back" type="button" aria-label="Back to home">${glyph('chev_l', 14)}<span>Home</span></button><h1 class="game-title"><svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 2 32 7v11c0 9-5 15-12 20C13 33 8 27 8 18V7z" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M20 7v22m-5-7h10m-8 3 3 5 3-5M16 13l4-5 4 5-4 3zM11 9l4 2M29 9l-4 2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg><span>Chronicles of <strong>Iron &amp; Aether</strong></span></h1></div>
         <div class="game-subtitle" id="cls-sub"></div>
         <div class="ornate-divider"></div>
         <nav class="cr-tabs" role="tablist">${tab('hero', 'cls_samurai', 'Hero', true)}${tab('color', 'palette', 'Colour')}${tab('style', 'hat', 'Style')}</nav>
@@ -420,6 +421,7 @@ export class CreatorPanel {
       this.afterChange(false);
     });
     // begin / continue
+    this.q('#btn-creator-back').addEventListener('click', () => this.hooks.back());
     this.q('#btn-begin-adventure').addEventListener('click', () => {
       this.state.name = this.state.name.trim() || HERO_NAMES[0];
       this.remember();

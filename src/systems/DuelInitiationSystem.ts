@@ -260,7 +260,7 @@ export class DuelInitiationSystem {
     this.challengeTimer = isAmbush ? 1.15 : 1.65;
     this.callbacks.onAlertStatusChanged(null, 'none');
     this.stateManager.transitionTo(GameState.DuelInitiation);
-    if (!isAmbush && (enemy.isMonster || (enemy.def.isBoss && enemy.def.bossIsland !== undefined))) {
+    if (enemy.isMonster || (enemy.def.isBoss && enemy.def.bossIsland !== undefined)) {
       // a colossus / a Sovereign: the camera shows how big and how dangerous it is (in full the first time, short afterwards)
       const first = !this.seen.has(enemy.instanceId);
       this.seen.add(enemy.instanceId);

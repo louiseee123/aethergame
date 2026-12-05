@@ -154,6 +154,10 @@ export class NpcActor {
   private alarm: THREE.Group | null = null;
   private bubble: THREE.Sprite | null = null;
   private bubbleT = 0;
+  private panicT = 0;
+  private panicDuration = 0;
+  private panicDirection = new THREE.Vector3();
+  private intro: { start: THREE.Vector3; end: THREE.Vector3; elapsed: number; delay: number; line: string; started: boolean; ground: (x: number, z: number) => number } | null = null;
 
   constructor(public readonly person: Person, public readonly meta: RoleMeta, region: number, x: number, y: number, z: number) {
     this.rig = buildNpcRig(person.look, meta, region);
@@ -212,14 +216,99 @@ export class NpcActor {
     if (this.rig.currentAction === 'none') this.rig.playActionAnimation('wave', 1.1);
   }
 
+  /** Startled villagers retreat a short distance, but their interaction anchor never moves. */
+  public panic(from: THREE.Vector3, line: string, duration = 12): void {
+    this.panicDuration = duration;
+    this.panicT = duration;
+    this.panicDirection.set(this.root.position.x - from.x, 0, this.root.position.z - from.z);
+    if (this.panicDirection.lengthSq() < 0.01) this.panicDirection.set(Math.sin(this.home), 0, Math.cos(this.home));
+    this.panicDirection.normalize();
+    this.cheerT = 0;
+    this.rig.playActionAnimation('hit', 0.6);
+    this.shout(line, 3.5);
+  }
+
+  /** Keep interaction anchors fixed while a cinematic-only crowd flees across the square. */
+  public prepareIntro(index: number, ground: (x: number, z: number) => number): void {
+    const side = index % 2 ? 1 : -1;
+    const row = Math.floor(index / 2);
+    // Cross the hero's eyeline at street level before scattering toward the side lanes.
+    // The anchored NPCs remain in place; only their visible rigs take this cinematic path.
+    const start = new THREE.Vector3(side * (1.6 + (row % 3) * 1.15), 0, -3.2 + row * 1.9);
+    const end = new THREE.Vector3(side * (20 + row * 1.1), 0, 2.5 + row * 2.3);
+    this.intro = { start, end, elapsed: -1, delay: row * 0.22 + (index % 2) * 0.1, line: ['Run!', 'A monster!', 'Take cover!', 'Help us!'][index % 4], started: false, ground };
+    this.rig.root.visible = false;
+    if (this.marker) this.marker.visible = false;
+    if (this.alarm) this.alarm.visible = false;
+    if (this.bubble) this.bubble.visible = false;
+  }
+
+  public cueIntroCrowd(): void {
+    if (this.intro) this.intro.elapsed = 0;
+  }
+
+  public restoreAfterIntro(): void {
+    if (!this.intro) return;
+    this.intro = null;
+    this.panicT = 0;
+    this.panicDuration = 0;
+    this.rig.root.position.set(0, 0, 0);
+    this.rig.root.rotation.y = this.home;
+    this.yaw = this.home;
+    this.rig.root.visible = true;
+    this.root.visible = true;
+    this.rig.stopActionAnimation();
+    if (this.marker) this.marker.visible = true;
+    if (this.alarm) this.alarm.visible = false;
+    if (this.bubble) { this.bubble.visible = false; this.bubble.position.set(0, 2.95, 0); }
+    this.bubbleT = 0;
+  }
+
+  private updateIntro(dt: number): void {
+    const intro = this.intro!;
+    if (intro.elapsed < 0) return;
+    intro.elapsed += dt;
+    const travel = Math.max(0, intro.elapsed - intro.delay);
+    if (travel <= 0) return;
+    if (!intro.started) {
+      intro.started = true;
+      this.rig.root.visible = true;
+      this.shout(intro.line, 4.2);
+      this.rig.stopActionAnimation(); // locomotion rather than a stationary waving pose
+    }
+    const u = Math.min(1, travel / 8.2);
+    const pos = intro.start.clone().lerp(intro.end, u);
+    this.rig.root.position.set(pos.x - this.root.position.x, intro.ground(pos.x, pos.z) - this.root.position.y, pos.z - this.root.position.z);
+    this.rig.root.rotation.y = Math.atan2(intro.end.x - intro.start.x, intro.end.z - intro.start.z);
+    this.rig.updateLocomotion(dt, u < 1 ? 1.15 : 0, false, false, 'melee');
+    if (this.bubble) {
+      this.bubble.position.set(this.rig.root.position.x, this.rig.root.position.y + 2.95, this.rig.root.position.z);
+      this.bubbleT -= dt;
+      if (this.bubbleT <= 0) this.bubble.visible = false;
+    }
+  }
+
   /** the danger is over: a few joyful waves */
   public cheer(): void {
+    this.panicT = 0;
     this.cheerT = 7;
     this.idleT = Math.random() * 1.2;
     this.threat = null;
   }
 
   public update(dt: number, player: THREE.Vector3 | undefined, t: number): void {
+    if (this.intro) {
+      this.root.visible = true;
+      this.updateIntro(dt);
+      return;
+    }
+    this.panicT = Math.max(0, this.panicT - dt);
+    const elapsed = this.panicDuration - this.panicT;
+    // A quick recoil followed by a bounded retreat and a gradual return, keeping all quest anchors usable.
+    const retreat = this.panicT > 0 ? Math.min(1, Math.max(0, (elapsed - 0.45) / 1.4), this.panicT / 2.8) : 0;
+    const move = 1 - Math.exp(-dt * 3.5);
+    this.rig.root.position.x += (this.panicDirection.x * retreat * 0.9 - this.rig.root.position.x) * move;
+    this.rig.root.position.z += (this.panicDirection.z * retreat * 0.9 - this.rig.root.position.z) * move;
     const dx = player ? player.x - this.root.position.x : 0;
     const dz = player ? player.z - this.root.position.z : 0;
     const dist = player ? Math.hypot(dx, dz) : 999;
@@ -228,9 +317,10 @@ export class NpcActor {
     if (!near) return;
 
     // face the player when close, otherwise watch the monster (if there is one), otherwise drift back to the resting direction
-    const alarmed = this.threat !== null && this.cheerT <= 0;
+    const alarmed = (this.threat !== null || this.panicT > 0) && this.cheerT <= 0;
     const watch = this.threat ? Math.atan2(this.threat.x - this.root.position.x, this.threat.z - this.root.position.z) : this.home;
-    const want = dist < 9 ? Math.atan2(dx, dz) : watch;
+    const fleeing = this.panicT > 0 && elapsed > 0.45 && elapsed < 2.2;
+    const want = fleeing ? Math.atan2(this.panicDirection.x, this.panicDirection.z) : this.panicT > 0 ? watch : dist < 9 ? Math.atan2(dx, dz) : watch;
     let d = want - this.yaw;
     d = Math.atan2(Math.sin(d), Math.cos(d));
     this.yaw += d * Math.min(1, dt * (dist < 9 ? 3.2 : 1.4));
@@ -259,7 +349,7 @@ export class NpcActor {
           this.idleT = 2 + Math.random() * 3;
         }
       }
-      this.rig.updateLocomotion(dt, 0, false, false, 'melee');
+      this.rig.updateLocomotion(dt, fleeing ? 0.65 : 0, false, false, 'melee');
     }
     // the red alarm mark over the head of a frightened citizen
     if (alarmed && !this.alarm) {

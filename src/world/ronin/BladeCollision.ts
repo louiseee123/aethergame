@@ -81,7 +81,7 @@ export class BladeGuard {
   public trace: number[] = [];
 
   /** Start a frame: which static boxes are within reach of this character. */
-  public begin(root: THREE.Object3D, reach: number): void {
+  public begin(root: THREE.Object3D, reach: number, includeWorld = true): void {
     root.updateWorldMatrix(true, false);
     const m = this.rootWorld.copy(root.matrixWorld);
     this.scale = Math.hypot(m.elements[0], m.elements[1], m.elements[2]) || 1;
@@ -94,7 +94,7 @@ export class BladeGuard {
     this.nSolid = 0;
     this.near.length = 0;
     this.trace.length = 0;
-    this.world = worldObstacles.length > 0 || groundFn !== null;
+    this.world = includeWorld && (worldObstacles.length > 0 || groundFn !== null);
     if (!this.world) return;
     const r = reach * this.scale;
     for (const o of worldObstacles) {

@@ -1,6 +1,9 @@
+import '@fontsource-variable/cormorant-garamond';
+import '@fontsource-variable/source-sans-3';
 import './style.css';
 import './ui/ui.css';
 import './ui/creator.css';
+import './ui/home.css';
 import './ui/tutorial.css';
 import { Game } from './Game';
 
