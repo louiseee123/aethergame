@@ -1083,6 +1083,11 @@ const boxerRoll: UltScript = {
     const distance = Math.max(0,c.dist - c.foeR - 1.15);
     const pos = c.H.clone().addScaledVector(c.f,distance * advance * (1-back)).addScaledVector(c.l,sway);
     c.placeHeroSafe(pos,yaw);
+    if (u >= .16 && u < .50 && (c.st.boxerGhostAt === undefined || u - (c.st.boxerGhostAt as number) >= .016)) {
+      c.st.boxerGhostAt = u;
+      const cancel = c.vfx.spawnPoseAfterimage(c.hero.root, 0xffd36b);
+      if (cancel) ((c.st.boxerGhosts ??= []) as (() => void)[]).push(cancel);
+    }
     if (u >= .54) boxerGun(c);
     if (u >= .68 && u < .91) {
       c.hero.headGroup.updateWorldMatrix(true,false);
@@ -1090,6 +1095,8 @@ const boxerRoll: UltScript = {
     }
   },
   end: c => {
+    for (const cancel of (c.st.boxerGhosts as (() => void)[] | undefined) ?? []) cancel();
+    delete c.st.boxerGhosts;
     const gun = c.st.boxerGun as THREE.Object3D | undefined;
     if (gun) {
       gun.removeFromParent();

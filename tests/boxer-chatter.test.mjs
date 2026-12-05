@@ -45,3 +45,31 @@ test('duel entry triggers one Boxer reaction and lets the foe answer afterward, 
     assert.deepEqual(foes,[['engage',cls==='boxer'?3.25:0.5]]);
   }
 });
+
+test('Boxer parries use five distinct lines and preserve other classes parries', async () => {
+  const {parryBark,parryRiposteStrike}=await vite.ssrLoadModule('/src/systems/CombatManager.ts');
+  assert.equal(parryBark('boxer'),'boxer_parry');assert.equal(parryBark('samurai'),'parry');assert.equal(parryBark('mage'),'parry');
+  assert.equal(parryRiposteStrike('boxer','Gauntlet','melee'),'boxer_cross');assert.equal(parryRiposteStrike('mage','Gauntlet','melee'),'slash_h');assert.equal(parryRiposteStrike('celestial','Light','magic'),'light_palm');assert.equal(parryRiposteStrike('samurai','Pistol','firearm'),'shoot');
+  const list=BOXER_BARKS.boxer_parry;assert.equal(list.length,5);
+  for(const clip of list) {assert.ok(clip.d>0);await access(new URL(`../src/assets/voice/${clip.f}`,import.meta.url));}
+  const bank=Object.create(VoiceBank.prototype), played=[];
+  Object.assign(bank,{enabled:true,man:null,lastPick:new Map(),heroFree:0,heroRate:.8,cur:null,play:(clip,priority,delay,gain,rate)=>{played.push({clip,priority,delay,rate});return clip.d/rate}});
+  bank.hero('boxer_parry',{force:true,delay:.1});bank.hero('boxer_parry',{force:true,delay:.1});
+  assert.notEqual(played[0].clip.f,played[1].clip.f);assert.equal(played[0].priority,2);assert.equal(played[0].delay,.1);assert.equal(played[0].rate,.8);
+  bank.enabled=false;bank.hero('boxer_parry',{force:true});assert.equal(played.length,2);
+});
+
+test('pose afterimages freeze visible rig parts, fade and release only their own material', async () => {
+  const THREE=await import('three');const {CombatVFX}=await vite.ssrLoadModule('/src/world/CombatVFX.ts');
+  const scene=new THREE.Scene(),vfx=new CombatVFX(scene),root=new THREE.Group();scene.add(root);
+  const geometry=new THREE.BoxGeometry(),originalMaterial=new THREE.MeshBasicMaterial();let geometryDisposed=0,originalDisposed=0;
+  geometry.addEventListener('dispose',()=>geometryDisposed++);originalMaterial.addEventListener('dispose',()=>originalDisposed++);
+  const body=new THREE.Mesh(geometry,originalMaterial),hidden=new THREE.Mesh(geometry,originalMaterial);hidden.visible=false;body.position.x=1;root.add(body,hidden);root.position.set(2,0,0);
+  const cancel=vfx.spawnPoseAfterimage(root);const ghost=scene.children[0].children[0];assert.equal(ghost.name,'pose-afterimage');assert.equal(ghost.children.length,1);
+  ghost.updateWorldMatrix(true,true);const saved=ghost.children[0].getWorldPosition(new THREE.Vector3());assert.equal(saved.x,3);
+  root.position.x=9;body.position.x=5;ghost.updateWorldMatrix(true,true);assert.equal(ghost.children[0].getWorldPosition(new THREE.Vector3()).x,3);
+  const mat=ghost.children[0].material;let ghostDisposed=0;mat.addEventListener('dispose',()=>ghostDisposed++);const initial=mat.opacity;
+  vfx.update(.34);assert.ok(mat.opacity<initial && mat.opacity>0);vfx.update(.35);assert.equal(ghost.parent,null);assert.equal(ghostDisposed,1);assert.equal(geometryDisposed,0);assert.equal(originalDisposed,0);
+  cancel();assert.equal(ghostDisposed,1);
+  const cancel2=vfx.spawnPoseAfterimage(root),ghost2=scene.children[0].children[0];const material2=ghost2.children[0].material;let cleaned=0;material2.addEventListener('dispose',()=>cleaned++);cancel2();cancel2();assert.equal(cleaned,1);assert.equal(ghost2.parent,null);assert.equal(geometryDisposed,0);
+});

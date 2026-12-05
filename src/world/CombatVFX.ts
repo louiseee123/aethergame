@@ -23,6 +23,8 @@ export interface ActiveVfx {
   dispose?: boolean;
   /** Captured once so translucent effects fade from their authored opacity. */
   baseOpacity?: number;
+  /** Cleanup for effects that share geometry with a live model. */
+  onExpire?: () => void;
 }
 
 export class CombatVFX {
@@ -512,6 +514,41 @@ export class CombatVFX {
     }
   }
 
+  /** A frozen copy of the visible pose, sharing live rig geometry but owning its fading material. */
+  public spawnPoseAfterimage(root: THREE.Object3D, color = 0xffd36b): () => void {
+    root.updateWorldMatrix(true, true);
+    this.group.updateWorldMatrix(true, false);
+    const intoGroup = new THREE.Matrix4().copy(this.group.matrixWorld).invert();
+    const ghost = new THREE.Group(); ghost.name = 'pose-afterimage';
+    const material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .34, depthWrite: false, side: THREE.DoubleSide });
+    const collect = (node: THREE.Object3D): void => {
+      if (!node.visible) return;
+      if (node instanceof THREE.Mesh && !(node instanceof THREE.SkinnedMesh)) {
+        const part = new THREE.Mesh(node.geometry, material);
+        part.matrixAutoUpdate = false;
+        part.matrix.multiplyMatrices(intoGroup, node.matrixWorld);
+        part.frustumCulled = false;
+        ghost.add(part);
+      }
+      for (const child of node.children) collect(child);
+    };
+    collect(root);
+    let disposed = false;
+    const release = (): void => {
+      if (disposed) return;
+      disposed = true;
+      ghost.removeFromParent();
+      material.dispose(); // the model still owns all shared geometries
+    };
+    const fx: ActiveVfx = { mesh: ghost, life: .68, maxLife: .68, tick: (_dt, k) => { material.opacity = .34 * k; }, onExpire: release };
+    this.addEffect(fx);
+    return () => {
+      release();
+      const index = this.effects.indexOf(fx);
+      if (index >= 0) this.effects.splice(index, 1);
+    };
+  }
+
   public spawnDashAfterimage(pos: THREE.Vector3, yaw: number, colorHex = 0x38bdf8): void {
     // Sleek Aether-Step silhouette trail + wind ring!
     const ghost = new THREE.Mesh(
@@ -709,6 +746,7 @@ export class CombatVFX {
             else mat?.dispose();
           });
         }
+        fx.onExpire?.();
         this.effects.splice(i, 1);
         continue;
       }

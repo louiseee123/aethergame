@@ -843,13 +843,14 @@ test('Boxer Dempsey fake-out weaves toward the foe, draws a temporary gun and cl
   assert.equal(ultFor('Gauntlet','melee','boxer'),'boxer_roll');assert.equal(ultFor('Gauntlet','melee','mage'),'flurry');
   assert.equal(ultFor('Spear','melee','boxer'),'whirl');assert.deepEqual(ULT.boxer_roll.impacts,[.63]);
   const H=new THREE.Vector3(),E=new THREE.Vector3(0,0,5),f=new THREE.Vector3(0,0,1),l=new THREE.Vector3(1,0,0),cam=new THREE.PerspectiveCamera();cam.position.set(2,1.6,4);
-  const c={hero:rig,H,E,f,l,cam,dist:5,foeR:.4,st:{},sound:{voices:{stop(){}}},placeHeroSafe:(p,y)=>{rig.root.position.copy(p);rig.root.rotation.y=y}};
+  let ghosts=0,cleaned=0;
+  const c={hero:rig,H,E,f,l,cam,dist:5,foeR:.4,st:{},vfx:{spawnPoseAfterimage:()=>{ghosts++;return ()=>cleaned++}},sound:{voices:{stop(){}}},placeHeroSafe:(p,y)=>{rig.root.position.copy(p);rig.root.rotation.y=y}};
   const script=SCRIPTS.boxer_roll;
   script.tick(c,.25,0);const first=rig.root.position.clone();assert.equal(rig.root.getObjectByName('boxer-ultimate-pistol'),undefined);
   script.tick(c,.29,0);const second=rig.root.position.clone();assert.ok(first.x*second.x<0,'weave moves to opposite sides');assert.ok(second.z>first.z,'he advances');
   script.tick(c,.56,0);const gun=rig.root.getObjectByName('boxer-ultimate-pistol');assert.ok(gun);assert.equal(gun.parent,rig.weaponSocket);
   assert.ok(gun.getObjectByName('boxer-pistol-muzzle'));assert.ok(rig.weaponModel.visible);
-  script.tick(c,.75,0);finiteRig(rig.root);script.end(c);assert.equal(gun.parent,null);assert.equal(rig.root.getObjectByName('boxer-ultimate-pistol'),undefined);assert.ok(rig.weaponModel.visible);
+  script.tick(c,.75,0);finiteRig(rig.root);script.end(c);assert.equal(gun.parent,null);assert.equal(rig.root.getObjectByName('boxer-ultimate-pistol'),undefined);assert.ok(rig.weaponModel.visible);assert.equal(ghosts,2);assert.equal(cleaned,2);
   rig.playActionAnimation('ult_boxer_roll',2);
   for(let i=0;i<115;i++){rig.updateLocomotion(1/60,0,false,true,'melee');if(i%10===0)finiteRig(rig.root);}
   rig.stopActionAnimation();

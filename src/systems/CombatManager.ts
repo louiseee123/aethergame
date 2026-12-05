@@ -50,6 +50,15 @@ export function boxerAttackBark(heroClass: string, actionType: string, weaponSub
   return heroClass === 'boxer' && actionType === 'attack' && weaponSubType === 'Gauntlet' ? 'boxer_punch' : null;
 }
 
+export function parryBark(heroClass: string): string {
+  return heroClass === 'boxer' ? 'boxer_parry' : 'parry';
+}
+
+export function parryRiposteStrike(heroClass: string, subType: string, category: string): 'boxer_cross' | 'light_palm' | 'cast' | 'shoot' | 'slash_h' {
+  if (heroClass === 'boxer' && subType === 'Gauntlet') return 'boxer_cross';
+  return subType === 'Light' ? 'light_palm' : subType === 'Staff' ? 'cast' : category === 'firearm' ? 'shoot' : 'slash_h';
+}
+
 export interface BattleRewardSummary {
   enemyName: string;
   enemyArchetype: string;
@@ -952,7 +961,7 @@ export class CombatManager {
           finalDmg = Math.max(0, Math.round(finalDmg * 0.2)); // 80% Perfect Parry Reduction!
           this.vfx.spawnParryClashBurst(targetPos);
           this.sound.playParry();
-          this.sound.voices?.hero('parry', { force: true, delay: 0.1 });
+          this.sound.voices?.hero(parryBark(this.stats.heroClass), { force: true, delay: 0.1 });
           this.foeBark('parried', { delay: 0.3 });
           this.bossLine('foiled', 0.5, 0.6);
           this.playerOverdrive = Math.min(100, this.playerOverdrive + 28);
@@ -1107,7 +1116,7 @@ export class CombatManager {
     if (!isPlayer && (parryResult as string) === 'parry' && this.stats.base.hp > 0 && this.enemyCtrl.def.attributes.hp > 0) {
       await delay(180);
       const riposteDmg = this.outgoingDamage(Math.max(12, this.stats.base.attack * 1.15));
-      const riposteStrike = this.weapons.equippedWeapon.subType === 'Light' ? 'light_palm' : this.weapons.equippedWeapon.subType === 'Staff' ? 'cast' : this.weapons.equippedWeapon.category === 'firearm' ? 'shoot' : 'slash_h';
+      const riposteStrike = parryRiposteStrike(this.stats.heroClass, this.weapons.equippedWeapon.subType, this.weapons.equippedWeapon.category);
       await this.choreo.attack(this.combatantOf('player'), this.combatantOf('enemy'), riposteStrike, {
         connects: true,
         reaction: 'hit',
