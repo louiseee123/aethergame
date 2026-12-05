@@ -64,6 +64,7 @@ export type RoninAction =
   | 'ult_whirl'
   | 'ult_flurry'
   | 'search'
+  | 'ult_boxer_roll'
   | 'ult_horizon'
   | 'ult_daggers'
   | 'ult_judge'

@@ -835,3 +835,51 @@ test('Boxer punch animations keep both gloves attached and animate alternating h
     rig.stopActionAnimation();
   }
 });
+
+test('Boxer Dempsey fake-out weaves toward the foe, draws a temporary gun and cleans up', async () => {
+  const THREE=await import('three');const {SCRIPTS}=await vite.ssrLoadModule('/src/systems/ultScripts.ts');
+  const d=classDef('boxer'),rig=new CharacterRig({archetype:'ronin',coatColor:d.swatches[0],trimColor:d.glow});
+  rig.setHeroClass('boxer',d.swatches[0],d.glow);const w=cloneWeapon(d.equip);rig.equipWeaponModel(w);
+  assert.equal(ultFor('Gauntlet','melee','boxer'),'boxer_roll');assert.equal(ultFor('Gauntlet','melee','mage'),'flurry');
+  assert.equal(ultFor('Spear','melee','boxer'),'whirl');assert.deepEqual(ULT.boxer_roll.impacts,[.63]);
+  const H=new THREE.Vector3(),E=new THREE.Vector3(0,0,5),f=new THREE.Vector3(0,0,1),l=new THREE.Vector3(1,0,0),cam=new THREE.PerspectiveCamera();cam.position.set(2,1.6,4);
+  const c={hero:rig,H,E,f,l,cam,dist:5,foeR:.4,st:{},sound:{voices:{stop(){}}},placeHeroSafe:(p,y)=>{rig.root.position.copy(p);rig.root.rotation.y=y}};
+  const script=SCRIPTS.boxer_roll;
+  script.tick(c,.25,0);const first=rig.root.position.clone();assert.equal(rig.root.getObjectByName('boxer-ultimate-pistol'),undefined);
+  script.tick(c,.29,0);const second=rig.root.position.clone();assert.ok(first.x*second.x<0,'weave moves to opposite sides');assert.ok(second.z>first.z,'he advances');
+  script.tick(c,.56,0);const gun=rig.root.getObjectByName('boxer-ultimate-pistol');assert.ok(gun);assert.equal(gun.parent,rig.weaponSocket);
+  assert.ok(gun.getObjectByName('boxer-pistol-muzzle'));assert.ok(rig.weaponModel.visible);
+  script.tick(c,.75,0);finiteRig(rig.root);script.end(c);assert.equal(gun.parent,null);assert.equal(rig.root.getObjectByName('boxer-ultimate-pistol'),undefined);assert.ok(rig.weaponModel.visible);
+  rig.playActionAnimation('ult_boxer_roll',2);
+  for(let i=0;i<115;i++){rig.updateLocomotion(1/60,0,false,true,'melee');if(i%10===0)finiteRig(rig.root);}
+  rig.stopActionAnimation();
+});
+
+test('Boxer fake-out director plays both lines, shoots once, and restores state if interrupted', async () => {
+  const THREE=await import('three');const {UltimateDirector}=await vite.ssrLoadModule('/src/systems/UltimateDirector.ts');
+  const {CineOverlay}=await vite.ssrLoadModule('/src/ui/CineOverlay.ts');const {CineGrade}=await vite.ssrLoadModule('/src/world/CineGrade.ts');
+  const {ImpactFx}=await vite.ssrLoadModule('/src/world/ImpactFrames.ts');const {TimeScale}=await vite.ssrLoadModule('/src/core/TimeScale.ts');
+  const d=classDef('boxer'),rig=new CharacterRig({archetype:'ronin',coatColor:d.swatches[0],trimColor:d.glow});rig.setHeroClass('boxer',d.swatches[0],d.glow);const w=cloneWeapon(d.equip);rig.equipWeaponModel(w);
+  const scene=new THREE.Group();scene.add(rig.root);const foe=new THREE.Group();foe.position.z=5;foe.add(new THREE.Mesh(new THREE.BoxGeometry(1,2,1),new THREE.MeshBasicMaterial()));scene.add(foe);
+  const names=['begin','flash','hit','speed','scope','end','say'],old=Object.fromEntries(names.map(k=>[k,CineOverlay[k]]));
+  const punch=CineGrade.punch,trigger=ImpactFx.trigger,raf=globalThis.requestAnimationFrame,warn=console.warn,stop=TimeScale.hitStop,slow=TimeScale.slowMo;
+  const lines=[],hits=[],errors=[],subtitles=[];let prepares=0,shots=0,sawGun=false,sawWeave=false;
+  try {
+    for(const k of names)CineOverlay[k]=()=>{};CineOverlay.say=t=>subtitles.push(t);CineGrade.punch=()=>{};ImpactFx.trigger=()=>{};TimeScale.hitStop=()=>{};TimeScale.slowMo=()=>{};console.warn=(...v)=>errors.push(v.join(' '));
+    const ctl={collectProps:()=>[],freeDistance:()=>Infinity,startCinematic:()=>{},endCinematic:()=>{},triggerShake:()=>{}};
+    const vfx=new Proxy({spawnMuzzleFlashAndTracer:()=>shots++},{get:(o,k)=>o[k]??(()=>{})});
+    const voices={prepareBoxerUltimate:()=>prepares++,boxerUltimate:k=>lines.push(k),stop:()=>{}};
+    const sound=new Proxy({voices},{get:(o,k)=>o[k]??(()=>{})});
+    globalThis.requestAnimationFrame=cb=>setImmediate(()=>{rig.actionPoseTimer-=.12;rig.updateLocomotion(.001,0,false,true,w.category);sawGun ||= !!rig.root.getObjectByName('boxer-ultimate-pistol');sawWeave ||= Math.abs(rig.root.position.x)>.15;cb(performance.now());});
+    const director=new UltimateDirector(new THREE.PerspectiveCamera(),ctl,vfx,sound);director.fx=new Proxy({}, {get:()=>()=>{}});
+    const home=rig.root.position.clone(),enemyHome=foe.position.clone();
+    const opts={player:{root:rig.root,human:rig,beast:null,home},enemy:{root:foe,human:null,beast:null,home:enemyHome},weapon:w,color:0xffd36b,lethal:false,onHit:(i,n)=>hits.push([i,n])};
+    await director.play(opts);
+    assert.equal(prepares,1);assert.deepEqual(lines,['roll','punchline']);assert.deepEqual(subtitles,['Awa lang ka, boanga ka!','Hahaha, ede tipaklong!']);
+    assert.deepEqual(hits,[[0,1]]);assert.equal(shots,1);assert.ok(sawGun&&sawWeave);assert.ok(!rig.root.getObjectByName('boxer-ultimate-pistol'));assert.ok(rig.root.position.distanceTo(home)<1e-6);assert.equal(director.active,false);assert.deepEqual(errors,[]);
+    let drawn=false;const interrupted=[];
+    globalThis.requestAnimationFrame=cb=>setImmediate(()=>{if(drawn)rig.actionPoseTimer=0;else rig.actionPoseTimer-=.12;rig.updateLocomotion(.001,0,false,true,w.category);cb(performance.now());drawn ||= !!rig.root.getObjectByName('boxer-ultimate-pistol');});
+    await director.play({...opts,onHit:(i,n)=>interrupted.push([i,n])});
+    assert.equal(drawn,true);assert.deepEqual(interrupted,[[0,1]]);assert.ok(!rig.root.getObjectByName('boxer-ultimate-pistol'));assert.ok(rig.weaponModel.visible);assert.ok(rig.root.position.distanceTo(home)<1e-6);assert.equal(director.active,false);
+  } finally {Object.assign(CineOverlay,old);CineGrade.punch=punch;ImpactFx.trigger=trigger;globalThis.requestAnimationFrame=raf;console.warn=warn;TimeScale.hitStop=stop;TimeScale.slowMo=slow;}
+});

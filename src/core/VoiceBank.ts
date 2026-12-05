@@ -132,6 +132,7 @@ export class VoiceBank {
       if (!this.man) return;
       for (const list of Object.values(this.man.hero)) for (const c of list) void this.bytes(c.f).catch(() => undefined);
       for (const list of Object.values(BOXER_BARKS)) for (const c of list) void this.bytes(c.f).catch(() => undefined);
+      for (const name of ['roll', 'punchline']) void this.bytes(`boxer/ultimate_${name}.mp3`).catch(() => undefined);
       for (const name of ['veil', 'strike', 'finale']) void this.bytes(`assassin/${name}.mp3`).catch(() => undefined);
       for (const name of ['ultimate_throw', 'ultimate_reveal', 'ultimate_flurry']) void this.bytes(`cavalier/${name}.mp3`).catch(() => undefined);
       for (const name of ['justice_charge', 'justice_fire', 'justice_end']) void this.bytes(`celestial/${name}.mp3`).catch(() => undefined);
@@ -164,6 +165,16 @@ export class VoiceBank {
     if (!this.enabled) return;
     const lengths = { arrival: 4.248, roar: 7.896 };
     this.play({ f: `boxer/${kind}.mp3`, d: lengths[kind] }, 4, 0, 1, this.heroRate);
+  }
+
+  public prepareBoxerUltimate(): void {
+    for (const name of ['roll', 'punchline']) void this.buffer(`boxer/ultimate_${name}.mp3`);
+  }
+
+  public boxerUltimate(kind: 'roll' | 'punchline'): void {
+    if (!this.enabled) return;
+    const lengths = { roll: 3.024, punchline: 2.976 };
+    this.play({ f: `boxer/ultimate_${kind}.mp3`, d: lengths[kind] }, 9, 0, 1, this.heroRate);
   }
 
   /** Predecode the Assassin's authored ultimate lines after the audio context is unlocked. */

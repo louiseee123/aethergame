@@ -390,6 +390,25 @@ export function ultPose(id: UltId, u: number, A: UltPoseTarget, t: number, X: Ul
     }
 
     // ---------------------------------------------------------------------------------------------------------------
+    case 'boxer_roll': {
+      // A low, figure-eight head weave, then an unmistakable draw and aim.
+      const rolling = ease(seg(u, .14, .19)) * (1 - ease(seg(u, .49, .55)));
+      const wave = Math.sin(seg(u, .16, .50) * Math.PI * 8);
+      const draw = ease(seg(u, .51, .57));
+      const aim = ease(seg(u, .56, .615));
+      const recoil = kick(u, .63, .035);
+      A.pelvisX = .13 * wave * rolling; A.pelvisY = -.16 - .15 * rolling - .05 * (1 - wave * wave) * rolling;
+      A.pelvisYaw = -.1 + .22 * wave * rolling;
+      A.chestYaw = -.12 + .38 * wave * rolling; A.chestRoll = -.27 * wave * rolling;
+      A.chestPitch = .08 + .25 * rolling - .13 * recoil;
+      A.headYaw = -A.chestYaw * .6; A.headRoll = .17 * wave * rolling; A.headPitch = -.12 * rolling;
+      A.handL.set(.25, .62, .38); A.handR.set(-.24 - .12 * draw * (1 - aim), .60 - .35 * draw * (1 - aim), .38 + .48 * aim);
+      A.poleL.set(.85, -.2, -.65); A.poleR.set(-.85, -.2, -.65);
+      A.swordF.set(0, .1, 1); A.swordUp.set(0, 1, 0);
+      feet(A, [.23, .22, .1], [-.24, -.23, -.3]);
+      break;
+    }
+
     case 'horizon': {
       // Wind up and release, empty-handed blink, catch, then five precise thrusts.
       const wind = ease(seg(u, .22, .31)) * (1 - ease(seg(u, .32, .37)));

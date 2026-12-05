@@ -60,3 +60,15 @@ test('Boxer flurry strikes four times without blade arcs or steel swooshes', asy
     assert.deepEqual(attacker.root.position.toArray(),attacker.home.toArray());
   } finally {globalThis.requestAnimationFrame=old;TimeScale.frameDt=oldDt;}
 });
+
+test('Boxer ultimate voices are bundled, predecoded and respect mute and selected pitch', async () => {
+  const bank=Object.create(VoiceBank.prototype),decoded=[],played=[];
+  Object.assign(bank,{enabled:true,heroRate:.7,buffer:f=>{decoded.push(f);return Promise.resolve(null)},play:(...args)=>played.push(args)});
+  bank.prepareBoxerUltimate();assert.deepEqual(decoded,['boxer/ultimate_roll.mp3','boxer/ultimate_punchline.mp3']);
+  for(const f of decoded)await access(new URL(`../src/assets/voice/${f}`,import.meta.url));
+  bank.boxerUltimate('roll');bank.boxerUltimate('punchline');assert.deepEqual(played.map(a=>a[0].f),decoded);
+  assert.equal(played[0][4],.7);assert.equal(played[1][4],.7);
+  const {ULT}=await vite.ssrLoadModule('/src/world/ronin/ultBeats.ts');
+  assert.ok(.69*ULT.boxer_roll.dur+played[1][0].d/.7 < ULT.boxer_roll.dur, 'punchline finishes even at the lowest pitch');
+  bank.enabled=false;bank.boxerUltimate('roll');assert.equal(played.length,2);
+});

@@ -2,7 +2,7 @@
 // effect cues (UltimateDirector) are all functions of the SAME action progress u (0..1), so they stay in sync whatever
 // hit-stop or slow-motion does to the clock.
 
-export type UltId = 'iaido' | 'quickdraw' | 'snipe' | 'barrage' | 'blast' | 'slam' | 'reap' | 'whirl' | 'flurry' | 'judge' | 'radiance' | 'daggers' | 'horizon';
+export type UltId = 'iaido' | 'quickdraw' | 'snipe' | 'barrage' | 'blast' | 'slam' | 'reap' | 'whirl' | 'flurry' | 'judge' | 'radiance' | 'daggers' | 'horizon' | 'boxer_roll';
 
 export interface UltDef {
   id: string;
@@ -17,6 +17,7 @@ export interface UltDef {
 }
 
 export const ULT: Record<UltId, UltDef> = {
+  boxer_roll: { id: 'boxer_roll', action: 'ult_boxer_roll', dur: 15.5, impacts: [.63], name: 'Dempsey Fake-Out', tag: 'Bisaya Boxer · Overdrive' },
   horizon: { id: 'horizon', action: 'ult_horizon', dur: 13, impacts: [.64, .69, .74, .79, .84], name: 'Horizon Spear', tag: 'Cavalier · Overdrive' },
   daggers: { id: 'daggers', action: 'ult_daggers', dur: 12, impacts: [0.78, 0.84], name: 'Veil of Twin Fangs', tag: 'Assassin · Overdrive' },
   radiance: { id: 'radiance', action: 'ult_radiance', dur: 14, impacts: [0.60, 0.63, 0.66, 0.69, 0.72, 0.75, 0.78, 0.81, 0.84], name: 'Justice Blast', tag: 'Celestial · Overdrive' },
@@ -34,6 +35,7 @@ export const ULT: Record<UltId, UltDef> = {
 
 /** which ultimate a weapon performs */
 export function ultFor(subType: string, category: string, heroClass?: string): UltId {
+  if (heroClass === 'boxer' && subType === 'Gauntlet') return 'boxer_roll';
   if (heroClass === 'cavalier' && subType === 'Spear') return 'horizon';
   if (heroClass === 'assassin' && (subType === 'Wraith Blades' || subType === 'Dual Blades')) return 'daggers';
   switch (subType) {

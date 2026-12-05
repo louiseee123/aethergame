@@ -1021,4 +1021,85 @@ const radiance: UltScript = {
   end: c => { c.sound.voices?.stop(); },
 };
 
-export const SCRIPTS: Record<UltId, UltScript> = { iaido, quickdraw, snipe, barrage, blast, slam, reap, whirl, flurry, judge, radiance, daggers, horizon };
+/** A short-lived gag prop, attached to the glove rather than replacing the equipped weapon. */
+function boxerGun(c: UltCtx): THREE.Object3D {
+  const existing = c.st.boxerGun as THREE.Object3D | undefined;
+  if (existing) return existing;
+  const gun = new THREE.Group();
+  gun.name = 'boxer-ultimate-pistol';
+  const metal = new THREE.MeshStandardMaterial({ color: 0x30343b, roughness: .38, metalness: .72 });
+  const grip = new THREE.MeshStandardMaterial({ color: 0x704329, roughness: .7 });
+  const part = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material): void => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    mesh.position.set(x,y,z); mesh.castShadow = true; gun.add(mesh);
+  };
+  // The grip starts inside the glove; the slide and barrel extend beyond the fist.
+  part(.10,.19,.10,0,-.06,.18,grip);
+  part(.13,.13,.25,0,.055,.29,metal);
+  part(.09,.08,.08,0,.045,.43,metal);
+  const muzzle = new THREE.Object3D(); muzzle.name = 'boxer-pistol-muzzle'; muzzle.position.set(0,.05,.47); gun.add(muzzle);
+  c.hero.weaponSocket.add(gun);
+  c.st.boxerGun = gun;
+  return gun;
+}
+
+const boxerRoll: UltScript = {
+  eye: [.03,.10,.16,.22],
+  keys: c => [
+    ...open(c,.05,.12,.19),
+    { u:.21, cut:true, p:()=>c.M_(-Math.max(4,c.dist*.9),1.5,0), l:()=>c.M_(0,1.0,0), fov:48 },
+    { u:.50, p:()=>c.M_(-Math.max(3.5,c.dist*.8),1.35,0), l:()=>c.M_(0,1.0,0), fov:45, e:'lin' },
+    { u:.53, cut:true, p:()=>c.H_(-2.6,1.5,1.1), l:()=>c.H_(0,1.1,.3), fov:39 },
+    { u:.62, p:()=>c.H_(-2.4,1.45,1.3), l:()=>c.M_(0,1.1,0), fov:42 },
+    { u:.64, cut:true, p:()=>c.M_(-Math.max(3.5,c.dist*.7),1.5,0), l:()=>c.F_(0,0,0), fov:46, sh:.025 },
+    // The camera is in front of him for the fourth-wall punchline.
+    { u:.68, cut:true, p:()=>c.H_(1.9,1.65,1.05), l:()=>c.H_(0,1.55,0), fov:30 },
+    { u:.91, p:()=>c.H_(1.65,1.65,.95), l:()=>c.H_(0,1.55,0), fov:28, e:'lin' },
+    { u:1, p:()=>c.M_(-Math.max(4,c.dist*.8),1.7,-.8), l:()=>c.M_(0,1.1,0), fov:48, e:'io' },
+  ],
+  cues: c => [
+    ...eyeCues(c,.04,.12),
+    { u:.10, fn:()=>{ c.sound.voices?.boxerUltimate('roll'); CineOverlay.say('Awa lang ka, boanga ka!', 4300); } },
+    ...[.23,.30,.37,.44].map(u=>({u,fn:()=>c.sound.playDodgeWhoosh()})),
+    { u:.55, fn:()=>{ boxerGun(c); c.sound.playEquip(); } },
+    { u:.69, fn:()=>{ c.sound.voices?.boxerUltimate('punchline'); CineOverlay.say('Hahaha, ede tipaklong!', 4300); } },
+  ],
+  hit: c => {
+    const gun = boxerGun(c);
+    gun.updateWorldMatrix(true,true);
+    const muzzle = gun.getObjectByName('boxer-pistol-muzzle')!.getWorldPosition(new THREE.Vector3());
+    c.vfx.spawnMuzzleFlashAndTracer(muzzle, c.foeNow.clone(), true);
+    c.vfx.spawnImpactSparks(c.E, true); c.vfx.spawnImpactPop(c.E, c.color, true);
+    c.sound.playGunshot(true); c.sound.playHit(true);
+    c.fx.bloom(muzzle, 0xffd27a, .8, .2); c.flash(0xffe2a0, 220, .5);
+    c.frame(3, 'gun', 0); c.react('blown', .6); c.shake(.55,.35); c.stop(90);
+  },
+  tick: (c,u) => {
+    const yaw = Math.atan2(c.f.x,c.f.z);
+    const advance = smooth(seg(u,.16,.50));
+    const back = smooth(seg(u,.90,.99));
+    const swayEnvelope = smooth(seg(u,.16,.20)) * (1 - smooth(seg(u,.47,.51)));
+    const sway = Math.sin(seg(u,.16,.50) * Math.PI * 8) * .42 * swayEnvelope;
+    const distance = Math.max(0,c.dist - c.foeR - 1.15);
+    const pos = c.H.clone().addScaledVector(c.f,distance * advance * (1-back)).addScaledVector(c.l,sway);
+    c.placeHeroSafe(pos,yaw);
+    if (u >= .54) boxerGun(c);
+    if (u >= .68 && u < .91) {
+      c.hero.headGroup.updateWorldMatrix(true,false);
+      c.hero.headGroup.lookAt(c.cam.position);
+    }
+  },
+  end: c => {
+    const gun = c.st.boxerGun as THREE.Object3D | undefined;
+    if (gun) {
+      gun.removeFromParent();
+      const materials = new Set<THREE.Material>();
+      gun.traverse(part => { if (part instanceof THREE.Mesh) { part.geometry.dispose(); for (const m of Array.isArray(part.material) ? part.material : [part.material]) materials.add(m); } });
+      for (const material of materials) material.dispose();
+      delete c.st.boxerGun;
+    }
+    c.sound.voices?.stop();
+  },
+};
+
+export const SCRIPTS: Record<UltId, UltScript> = { iaido, quickdraw, snipe, barrage, blast, slam, reap, whirl, flurry, judge, radiance, daggers, horizon, boxer_roll: boxerRoll };

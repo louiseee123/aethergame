@@ -86,6 +86,10 @@ export class UltimateDirector {
     const id = ultFor(o.weapon.subType, o.weapon.category, hero.heroClass);
     const def = combo ? combo.def : ULT[id];
     const script: UltScript = combo ? combo.script : SCRIPTS[id];
+    if (!combo && id === 'boxer_roll') {
+      this.sound.voices?.stop();
+      this.sound.voices?.prepareBoxerUltimate();
+    }
     if (!combo && id === 'horizon') {
       this.sound.voices?.stop();
       this.sound.voices?.prepareCavalier();
