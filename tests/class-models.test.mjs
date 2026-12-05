@@ -657,3 +657,36 @@ test('Celestial volley launches from alternating hands and preserves hit and mis
     assert.deepEqual(hits,[[0,1]]);assert.equal(calls.filter(c=>c[0]==='spawnImpactPop').length,0);
   } finally {globalThis.requestAnimationFrame=raf;TimeScale.hitStop=stop;ImpactFx.trigger=trigger;}
 });
+
+test('Celestial hands track the forearms during idle, walking and running, then face forward for casting', async () => {
+  const THREE = await import('three');
+  const d=classDef('celestial'), rig=new CharacterRig({archetype:'ronin',coatColor:d.swatches[0],trimColor:d.glow});
+  rig.setHeroClass('celestial',d.swatches[0],d.glow);const w=cloneWeapon(d.equip);rig.equipWeaponModel(w);
+  const right=rig.root.getObjectByName('casting-open-hand-right'), left=rig.skin.leftHand;
+  const wristAxes=()=>{
+    const l=new THREE.Vector3(0,0,-1).applyQuaternion(left.quaternion);
+    const r=new THREE.Vector3(0,0,-1).applyQuaternion(right.quaternion).applyQuaternion(rig.weaponSocket.quaternion);
+    return {l,r};
+  };
+  for(const [speed,combat] of [[0,false],[0,true],[.57,false],[1,false]]) {
+    for(let i=0;i<240;i++) {
+      rig.root.position.z+=speed*7.4/60;rig.updateLocomotion(1/60,speed,false,combat,w.category);
+      const {l,r}=wristAxes();
+      assert.ok(l.dot(new THREE.Vector3(0,-1,0))>.98,`left wrist follows forearm at ${speed}`);
+      assert.ok(r.dot(new THREE.Vector3(0,-1,0))>.98,`right wrist is independent of socket spring at ${speed}`);
+    }
+  }
+  // The authored hands counter-swing, instead of the old one-sided sword carry.
+  const anim=rig.roninAnim; anim.phase=0;anim.poseGait(anim.pGait,{});
+  const a={l:anim.pGait.handL.z,r:anim.pGait.handR.z};anim.phase=Math.PI;anim.poseGait(anim.pGait,{});
+  assert.ok(a.l<anim.pGait.handL.z && a.r>anim.pGait.handR.z,'arms swing in opposition');
+  for(let i=0;i<120;i++)rig.updateLocomotion(1/60,0,false,true,w.category);
+  rig.playActionAnimation('light_volley',1.4);
+  for(let i=0;i<35;i++)rig.updateLocomotion(1/60,0,false,true,w.category);
+  const lq=rig.leftArm.quaternion.clone().multiply(rig.leftForearm.quaternion).multiply(left.quaternion);
+  const rq=rig.rightArm.quaternion.clone().multiply(rig.rightForearm.quaternion).multiply(rig.weaponSocket.quaternion).multiply(right.quaternion);
+  assert.ok(new THREE.Vector3(0,1,0).applyQuaternion(lq).z>.97,'left palm faces target');
+  assert.ok(new THREE.Vector3(0,1,0).applyQuaternion(rq).z>.97,'right palm faces target');
+  rig.stopActionAnimation();for(let i=0;i<25;i++)rig.updateLocomotion(1/60,0,false,true,w.category);
+  const {l,r}=wristAxes();assert.ok(l.y<-.98 && r.y<-.98,'both return to relaxed wrists after interruption');
+});

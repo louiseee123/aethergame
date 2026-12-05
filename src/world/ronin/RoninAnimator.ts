@@ -391,6 +391,7 @@ export class RoninAnimator {
   /** a staff is a ranged weapon (category firearm) carried like a pole */
   private staff = false;
   private light = false;
+  private celestialWristBlend = 0;
   private sidearm = false;
   /** where the off-hand holds the weapon, in metres along it from the right grip (-0.098: the pommel of a hilt, +: up the shaft of a polearm) */
   private gripSpan = -0.098;
@@ -881,16 +882,18 @@ export class RoninAnimator {
         P.twoHand = 0;
         break;
       case 'celestial': {
-        // A calm archangel: open chest, grounded asymmetry and a protective palm.
-        P.pelvisX = -.045; P.pelvisY = -.045; P.pelvisZ = -.01;
-        P.pelvisYaw = -.12; P.pelvisRoll = -.045; P.pelvisPitch = 0;
-        P.chestYaw = .12; P.chestPitch = -.035 + breathe * .009; P.chestRoll = .035;
-        P.headYaw = -.1; P.headPitch = -.09; P.headRoll = -.02;
-        P.footL.x = .22; P.footL.z = .24; P.footL.yaw = .22;
-        P.footR.x = -.28; P.footR.z = -.16; P.footR.yaw = -.35;
-        P.handR.set(-.43, .14 + breathe * .01, .18);
-        P.handL.set(.42, .48 + breathe * .012, .36);
-        P.swordF.set(-.12, .15, 1); P.swordUp.set(0, 1, 0); P.twoHand = 0;
+        // At ease: shoulders level, weight shared between grounded feet and
+        // hands resting beside the hips, not held up in a perpetual spell.
+        P.pelvisX = -.025; P.pelvisY = -.035; P.pelvisZ = 0;
+        P.pelvisYaw = -.045; P.pelvisRoll = -.025; P.pelvisPitch = 0;
+        P.chestYaw = .045; P.chestPitch = -.015 + breathe * .008; P.chestRoll = .018;
+        P.headYaw = -.035; P.headPitch = -.035; P.headRoll = 0;
+        P.footL.x = .22; P.footL.z = .12; P.footL.yaw = .12;
+        P.footR.x = -.23; P.footR.z = -.10; P.footR.yaw = -.14;
+        P.handR.set(-.43, .075 + breathe * .006, .13);
+        P.handL.set(.43, .09 + breathe * .006, .13);
+        P.poleR.set(-.85, -.25, -.65); P.poleL.set(.85, -.25, -.65);
+        P.swordF.set(0, .12, 1); P.swordUp.set(0, 1, 0); P.twoHand = P.shaft = P.leftOnRope = 0;
         break;
       }
       case 'mage':
@@ -995,13 +998,14 @@ export class RoninAnimator {
         if (this.swordKind !== 'pole') { P.swordF.set(.5,-.22,.82); P.swordUp.set(0,1,0); }
         break;
       case 'celestial':
-        // A forward guarding palm and a reserved hand ready to gather light.
-        P.pelvisY = -.14 + bounce * .007; P.pelvisYaw = -.18; P.chestYaw = .14;
-        P.chestPitch = .04; P.headYaw = -.12; P.headPitch = -.08;
-        P.footL.x = .32; P.footL.z = .30; P.footL.yaw = .22;
-        P.footR.x = -.29; P.footR.z = -.27; P.footR.yaw = -.45;
-        P.handR.set(-.40, .30 + breathe * .012, .12); P.handL.set(.38, .55 - breathe * .014, .53);
-        P.swordF.set(-.12, .18, 1); P.swordUp.set(0, 1, 0); P.twoHand = P.shaft = 0;
+        // A balanced, low guard. Both hands stay below the shoulders.
+        P.pelvisY = -.10 + bounce * .005; P.pelvisYaw = -.10; P.chestYaw = .08;
+        P.chestPitch = .025; P.headYaw = -.06; P.headPitch = -.04;
+        P.footL.x = .26; P.footL.z = .20; P.footL.yaw = .12;
+        P.footR.x = -.26; P.footR.z = -.18; P.footR.yaw = -.20;
+        P.handR.set(-.40, .23 + breathe * .008, .30); P.handL.set(.40, .29 - breathe * .008, .33);
+        P.poleR.set(-.9, -.25, -.7); P.poleL.set(.9, -.25, -.7);
+        P.swordF.set(0, .12, 1); P.swordUp.set(0, 1, 0); P.twoHand = P.shaft = P.leftOnRope = 0;
         break;
     }
   }
@@ -1402,6 +1406,27 @@ export class RoninAnimator {
       // drawn weapon held out in front, point angled to the ground, free hand swinging naturally
       P.handR.set(-0.38, 0.14 - drop, 0.22 + 0.1 * Math.sin(swingR));
       P.swordF.set(-0.08 + 0.1 * Math.sin(ph + 0.6) * (0.4 + s), -0.6 + 0.05 * Math.cos(2 * (ph - Math.PI * g.D) + 0.5), 0.8);
+    }
+
+    if (this.isHero && this.rig.heroClass === 'celestial' && this.light) {
+      // Unarmed/light gait: relaxed arms counter-swing against the opposite
+      // leg, with a little more elbow bend at a run. No sword carry or
+      // one-sided locked wrist. Targets remain outside the breastplate.
+      const run = sstep(.55, .95, this.speedSm);
+      // An upright, measured stride with quieter torso rotation than a
+      // swordsman; feet still use the contact/flight solver and ground lock.
+      P.pelvisYaw *= .8; P.pelvisRoll *= .8;
+      P.chestYaw *= .75; P.chestRoll *= .8; P.chestPitch *= .86;
+      P.headYaw = -P.chestYaw * .7; P.headPitch = -P.chestPitch * .65;
+      P.footL.x += .015; P.footR.x -= .015;
+      const swing = Math.cos(ph - .12);
+      const amplitude = .16 + .10 * run;
+      const height = .08 + .10 * run;
+      P.handL.set(.43, height + .045 * run * Math.max(0, -swing), .10 - amplitude * swing);
+      P.handR.set(-.43, height + .045 * run * Math.max(0, swing), .10 + amplitude * swing);
+      P.poleL.set(.85, -.30, -.7); P.poleR.set(-.85, -.30, -.7);
+      P.swordF.set(0, .12, 1); P.swordUp.set(0, 1, 0);
+      P.carry = 1; P.twoHand = P.shaft = P.leftOnRope = 0;
     }
 
     if (this.swordKind === 'pole') {
@@ -2854,6 +2879,26 @@ export class RoninAnimator {
     const qForeL = _q3.copy(_qU).multiply(_qL); // chest frame
     _q1.copy(qChest).multiply(qForeL).invert().multiply(this.sword.q); // grip orientation in forearm frame
     this.model.leftHand.quaternion.copy(WRIST_FORWARD).slerp(_q1, sstep(0.05, 0.9, grip));
+    if (this.isHero && rig.heroClass === 'celestial' && this.light) {
+      const casting = inp.action.startsWith('light_') || inp.action.startsWith('ult_') || inp.action === 'cast';
+      const desiredWrist = casting && inp.actionU >= 0
+        ? sstep(0, .16, inp.actionU) * (1 - sstep(.86, 1, inp.actionU)) : 0;
+      this.celestialWristBlend = damp(this.celestialWristBlend, desiredWrist, 14, dt);
+      const wristBlend = this.celestialWristBlend;
+      // The fingers extend along local -Z. In neutral follow the forearm;
+      // during a cast rotate the palms toward the target, then ease back.
+      // The right palm lives under the independently springing spell socket.
+      _q1.copy(rig.weaponSocket.quaternion).invert().multiply(CELESTIAL_RELAXED_WRIST);
+      this.model.leftHand.quaternion.copy(CELESTIAL_RELAXED_WRIST);
+      if (wristBlend > .001) {
+        basisQuat(_v3.set(0, -1, 0), _v4.set(0, 0, 1), _q4);
+        _q2.copy(qForeL).invert().multiply(_q4);
+        this.model.leftHand.quaternion.slerp(_q2, wristBlend);
+        _q2.copy(qForeChest).multiply(rig.weaponSocket.quaternion).invert().multiply(_q4);
+        _q1.slerp(_q2, wristBlend);
+      }
+      this.model.setCastingHandRotation?.(_q1);
+    }
     if (this.isHero && (rig.heroClass === 'mage' || rig.heroClass === 'celestial') && this.staff && this.gaitW < 0.12 && (this.combatBlend < 0.3 || rig.heroClass === 'mage') && !inp.mounted && inp.crouchBlend < 0.2 && inp.action === 'none') {
       // Palm faces outward, fingers up. Compute in chest space so it stays attached while the arm breathes.
       basisQuat(_v3.set(0.12, -0.96, 0.26), _v4.set(0, 0, 1), _q4);
@@ -2920,6 +2965,7 @@ export class RoninAnimator {
 }
 
 const WRIST_FORWARD = new THREE.Quaternion().setFromAxisAngle(X_AXIS, 0.55);
+const CELESTIAL_RELAXED_WRIST = new THREE.Quaternion().setFromAxisAngle(X_AXIS, -Math.PI / 2 + .12);
 const _vNegCache = new Map<number, THREE.Vector3>();
 function _vNeg(m: number): THREE.Vector3 {
   let v = _vNegCache.get(-m);

@@ -1128,12 +1128,13 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
       hand.visible = false;
       this.castingHand = hand;
       // Flat palm and spread fingers, extending along the wrist, in the same glove material as the closed fist.
-      mesh(hand, G.box(), m.glove, [0, 0, -0.07], [0.12, 0.045, 0.14]);
+      mesh(hand, G.box(), m.glove, [0, 0, -0.055], k === 'celestial' ? [0.09, 0.04, 0.11] : [0.12, 0.045, 0.14]);
       for (let i = 0; i < 4; i++) {
-        const len = [0.09, 0.12, 0.13, 0.105][i];
-        mesh(hand, G.sphere(7), m.glove, [(i - 1.5) * 0.034, 0, -0.13 - len * 0.43], [0.015, 0.021, len * 0.62]);
+        const len = (k === 'celestial' ? [0.065, 0.08, 0.085, 0.07] : [0.09, 0.12, 0.13, 0.105])[i];
+        const spacing = k === 'celestial' ? .024 : .034;
+        mesh(hand, G.sphere(7), m.glove, [(i - 1.5) * spacing, 0, (k === 'celestial' ? -.10 : -.13) - len * .43], [0.014, 0.019, len * .62]);
       }
-      mesh(hand, G.sphere(7), m.glove, [-0.078, 0, -0.08], [0.045, 0.021, 0.02], [0, -0.55, 0]);
+      mesh(hand, G.sphere(7), m.glove, k === 'celestial' ? [-.055, 0, -.06] : [-.078, 0, -.08], k === 'celestial' ? [.03, .018, .018] : [.045, .021, .02], [0, -.55, 0]);
       if (k === 'celestial') {
         const right = hand.clone(true);
         right.name = 'casting-open-hand-right';
@@ -1145,6 +1146,12 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
         this.fire(fl, [-0.02, 0.07, -0.02], 0.3, 3, 4.2, [-0.3, 0, 0]);
       }
     }
+  }
+
+  /** The right open palm lives under the weapon socket; cancel its sword
+   * spring so the empty hand can follow its own natural wrist orientation. */
+  public setCastingHandRotation(rotation: THREE.Quaternion): void {
+    this.rightCastingHand?.quaternion.copy(rotation);
   }
 
   public setCastingHandOpen(open: boolean): void {

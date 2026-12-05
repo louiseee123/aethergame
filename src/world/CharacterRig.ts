@@ -1378,8 +1378,8 @@ export class CharacterRig {
 
     const light = this.currentWeaponMesh?.getObjectByName('conjured-light');
     if (light) {
-      const casting = this.actionPoseTimer > 0 && (this.actionPoseType === 'cast' || this.actionPoseType.startsWith('ult_'));
-      const target = casting ? 1.65 : 0.65;
+      const casting = this.actionPoseTimer > 0 && (this.actionPoseType === 'cast' || this.actionPoseType.startsWith('light_') || this.actionPoseType.startsWith('ult_'));
+      const target = casting ? 1.4 : (isCombatIdle ? .45 : .28);
       const scale = THREE.MathUtils.lerp(light.scale.x, target, 1 - Math.exp(-dt * 9));
       light.scale.setScalar(scale);
       light.rotation.z += dt * 1.5;
