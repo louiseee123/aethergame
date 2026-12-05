@@ -135,6 +135,8 @@ export interface UltCtx {
   /** put the companion / the hero down (feet position, yaw) */
   placeBeast(pos: THREE.Vector3, yaw: number, pitch?: number, roll?: number): void;
   placeHero(pos: THREE.Vector3, yaw: number): void;
+  /** Place the hero while respecting solid world props, retaining the supplied ground height. */
+  placeHeroSafe(pos: THREE.Vector3, yaw: number): void;
   /** the beast's legs run (ratio of the full gait) or stand (null) */
   gait(v: number | null): void;
 }

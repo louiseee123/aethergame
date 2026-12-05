@@ -52,6 +52,11 @@ export interface UltPlayOpts {
 export class UltimateDirector {
   private readonly fx: UltimateFx;
   private running = false;
+  private collide: ((pos: THREE.Vector3, radius: number) => void) | null = null;
+
+  public setCollisionResolver(fn: (pos: THREE.Vector3, radius: number) => void): void {
+    this.collide = fn;
+  }
 
   constructor(
     private readonly camera: THREE.PerspectiveCamera,
@@ -281,6 +286,13 @@ export class UltimateDirector {
       },
       placeHero: (pos, yw) => {
         hero.root.position.copy(pos);
+        hero.root.rotation.y = yw;
+      },
+      placeHeroSafe: (pos, yw) => {
+        hero.root.position.copy(pos);
+        const y = hero.root.position.y;
+        this.collide?.(hero.root.position, .5);
+        hero.root.position.y = y;
         hero.root.rotation.y = yw;
       },
       gait: (v) => o.gait?.(v),

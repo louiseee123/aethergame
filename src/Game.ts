@@ -2678,10 +2678,11 @@ export class Game {
       }
 
       this.cameraCtrl.update(dt, this.player.position, this.player.facingYaw);
+      const heroVisualPos = inCombatPose ? this.player.rig.root.position : this.player.position;
       this.heroRimLight.position.set(
-        this.player.position.x - Math.sin(this.cameraCtrl.yaw) * 1.4,
-        this.player.position.y + 2.35,
-        this.player.position.z - Math.cos(this.cameraCtrl.yaw) * 1.4
+        heroVisualPos.x - Math.sin(this.cameraCtrl.yaw) * 1.4,
+        heroVisualPos.y + 2.35,
+        heroVisualPos.z - Math.cos(this.cameraCtrl.yaw) * 1.4
       );
       this.updateNearestInteractable();
       this.ui.setTouchSneakState(this.player.isCrouching);
@@ -2738,7 +2739,7 @@ export class Game {
     // soft pools of shade under every character (the sun's shadow map supplies the long shadows)
     this.blobs.begin();
     if (this.gameStarted) {
-      this.blobs.add(this.player.position, this.player.isMounted ? 0.95 : 0.62);
+      if (this.player.rig.root.visible) this.blobs.add(this.player.rig.root.position, this.player.isMounted ? 0.95 : 0.62);
       const cr = this.companions.activeRig;
       if (cr) this.blobs.add(this.companions.worldPosition, this.player.isMounted ? 0 : 0.78);
       for (const e of this.enemies) {

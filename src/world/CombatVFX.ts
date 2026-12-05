@@ -215,6 +215,23 @@ export class CombatVFX {
     this.effects.push({ dispose: true, mesh: streak, life: 0.26, maxLife: 0.26 });
   }
 
+  /** Dark smoke and a thin aether ring where a shadow-step begins or ends. */
+  public spawnShadowBlink(pos: THREE.Vector3, color: number): void {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(.16, .22, 32),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .65, side: THREE.DoubleSide, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.copy(pos).add(new THREE.Vector3(0, .05, 0));
+    this.addEffect({ mesh: ring, life: .42, maxLife: .42, scaleGrow: 3.2, dispose: true });
+    for (let i = 0; i < 12; i++) {
+      const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(.10 + Math.random() * .13, 1),
+        new THREE.MeshBasicMaterial({ color: i % 4 === 0 ? color : 0x171020, transparent: true, opacity: .62, depthWrite: false }));
+      const a = i * Math.PI * 2 / 12;
+      puff.position.copy(pos).add(new THREE.Vector3(Math.cos(a) * .15, .25 + Math.random() * 1.25, Math.sin(a) * .15));
+      this.addEffect({ mesh: puff, life: .45 + Math.random() * .25, maxLife: .7,
+        velocity: new THREE.Vector3(Math.cos(a) * .65, 2.0 + Math.random(), Math.sin(a) * .65), scaleGrow: .6, dispose: true });
+    }
+  }
+
   public spawnParryClashBurst(pos: THREE.Vector3): void {
     // Golden-cyan hexagonal parry shockwave dome + radial sparks!
     const dome = new THREE.Mesh(
@@ -603,6 +620,9 @@ export class CombatVFX {
         tr.base.getWorldPosition(b);
         // the hilt end of the ribbon sits a third of the way up the blade so the sweep reads as a crescent
         b.lerp(a, 0.35);
+        // Root snaps (settling after a lunge or a blink) must not draw a long
+        // ribbon across the arena that looks like a weapon being thrown.
+        if (tr.samples.length && tr.samples[tr.samples.length - 2].distanceTo(a) > 1.1) tr.samples.length = 0;
         tr.samples.push(a.clone(), b.clone());
         if (tr.samples.length > n * 2) tr.samples.splice(0, 2);
       } else {

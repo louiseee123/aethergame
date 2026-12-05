@@ -747,44 +747,76 @@ const flurry: UltScript = {
   },
 };
 
-// The paired daggers have their own fully voiced film, with both weapon sockets
-// visible during the approach and alternating strikes rather than a sword flurry.
+// Veil of Twin Fangs: vanish, leave the enemy searching an empty arena,
+// reappear at their back and deliver two close-range dagger thrusts.
 const daggers: UltScript = {
-  eye: [.04,.14,.30,.39],
+  eye: [.04, .14, .28, .34],
   keys: c => [
-    ...open(c,.08,.16,.26),
-    {u:.32,p:()=>c.H_(-1.4,1.05,2.1),l:()=>c.CHEST_(0,.05,.15),fov:35,e:'io'},
-    {u:.41,p:()=>c.H_(1.35,1.0,2.0),l:()=>c.CHEST_(0,.05,.15),fov:34,e:'lin'},
-    {u:.45,cut:true,p:()=>c.M_(-c.dist*.8,1.25,-1.4),l:()=>c.F_(0,0,0),fov:48},
-    {u:.62,p:()=>c.E_(1.8,1.3,-1.9),l:()=>c.F_(0,0,0),fov:38,e:'lin',sh:.012},
-    {u:.65,cut:true,p:()=>c.H_(1.65,1.25,1.9),l:()=>c.CHEST_(0,0,.2),fov:34},
-    {u:.74,p:()=>c.H_(.8,1.25,1.45),l:()=>c.CHEST_(0,0,.2),fov:27,e:'in'},
-    {u:.76,cut:true,p:()=>c.E_(-1.9,1.4,-1.6),l:()=>c.F_(0,0,0),fov:43},
-    {u:.87,p:()=>c.E_(1.6,1.6,-2),l:()=>c.F_(0,0,0),fov:43,e:'lin',sh:.02},
-    {u:1,p:()=>c.M_(-c.dist*.85,1.8,-c.dist*.3),l:()=>c.M_(0,1.1,0),fov:50,e:'io'},
+    ...open(c, .08, .16, .26),
+    // Pull out in time to actually see the Assassin vanish.
+    { u: .29, cut: true, p: () => c.M_(-c.dist * .8, 1.8, -1.2), l: () => c.M_(0, 1.1, 0), fov: 48 },
+    { u: .32, p: () => c.M_(-c.dist * .7, 1.7, -1.0), l: () => c.M_(0, 1.1, 0), fov: 45, e: 'io' },
+    // Face the searching enemy: nothing stands in the space where the hero was.
+    { u: .34, cut: true, p: () => c.E_(-1.6, 1.35, -2.7), l: () => c.F_(0, .05, 0), fov: 38 },
+    { u: .57, p: () => c.E_(1.5, 1.4, -2.7), l: () => c.F_(0, .05, 0), fov: 36, e: 'io' },
+    // Side-on reveal shows both the foe's back and the assassin's two hands.
+    { u: .64, cut: true, p: () => c.E_(2.9, 1.35, 1.4), l: () => c.E_(0, 1.0, .65), fov: 43 },
+    { u: .74, p: () => c.E_(2.5, 1.2, 1.4), l: () => c.E_(0, .95, .65), fov: 37, e: 'io' },
+    { u: .78, cut: true, p: () => c.E_(-2.1, 1.1, 1.4), l: () => c.E_(0, 1.0, .35), fov: 38, sh: .01 },
+    { u: .87, p: () => c.E_(-2.5, 1.5, 1.5), l: () => c.F_(0, 0, 0), fov: 42, e: 'out', sh: .015 },
+    { u: .91, cut: true, p: () => c.M_(-c.dist * .8, 1.8, -1.2), l: () => c.M_(0, 1.1, 0), fov: 50 },
+    { u: 1, p: () => c.M_(-c.dist * .8, 1.8, -1.2), l: () => c.M_(0, 1.1, 0), fov: 50 },
   ],
   cues: c => [
-    ...eyeCues(c,.06,.15),
-    {u:.025,fn:()=>{c.sound.voices?.assassin('veil'); CineOverlay.say('The shadows do not hide me. They carry me.',3500);}},
-    {u:.34,fn:()=>{c.sound.voices?.assassin('strike'); CineOverlay.say('Two blades. One heartbeat.',3000);}},
-    {u:.42,fn:()=>{c.trail(5);c.sound.playSwordSlash(false);CineOverlay.speed(true);}},
-    {u:.65,fn:()=>CineOverlay.speed(false)},
-    {u:.68,fn:()=>{c.sound.voices?.assassin('finale'); CineOverlay.say('Now, let the dark close in.',3000);}},
+    ...eyeCues(c, .06, .15),
+    { u: .025, fn: () => { c.sound.voices?.assassin('veil'); CineOverlay.say('The shadows do not hide me. They carry me.', 3500); } },
+    { u: .30, fn: () => { c.vfx.spawnShadowBlink(c.H, c.color); c.sound.playDodgeWhoosh(); } },
+    { u: .32, fn: () => { c.foe.human?.playActionAnimation('search', 3.8); } },
+    { u: .34, fn: () => { c.sound.voices?.assassin('strike'); CineOverlay.say('Two blades. One heartbeat.', 3000); } },
+    { u: .66, fn: () => { c.vfx.spawnShadowBlink(c.hero.root.position, c.color); c.sound.playDodgeWhoosh(); } },
+    { u: .68, fn: () => { c.sound.voices?.assassin('finale'); CineOverlay.say('Now, let the dark close in.', 3000); } },
+    { u: .735, fn: () => { c.trail(1.6); c.sound.playSwordSlash(false); } },
+    { u: .90, fn: () => { c.vfx.spawnShadowBlink(c.hero.root.position, c.color); c.sound.playDodgeWhoosh(); } },
+    { u: .95, fn: () => { c.vfx.spawnShadowBlink(c.H, c.color); } },
   ],
-  hit: (c,i,n) => {
-    const last=i===n-1, angle=i%2 ? -.7 : .7;
-    c.line(c.foeNow,angle,last?8:5,.28,last?.8:.45);
-    c.sound.playSwordSlash(last); c.sound.playHit(last); c.vfx.spawnImpactSparks(c.E,last);
-    c.stop(last?150:35); c.shake(last?.7:.22,last?.5:.18);
-    if(last){c.line(c.foeNow,-angle,8,.32,.8);c.frame(3,'slash',.8,'x');c.flash(0xffffff,300,.75);c.fx.burst(c.E,c.color,Math.min(c.k,2));c.react('blown',1);c.sound.playFinisher();}
-    else c.react('shake',.7);
+  hit: (c, i, n) => {
+    const last = i === n - 1;
+    c.sound.playSwordSlash(last); c.sound.playHit(last);
+    c.vfx.spawnImpactSparks(c.E, last);
+    c.line(c.foeNow, last ? -.6 : .6, last ? 3.5 : 2.5, .12, .3);
+    c.stop(last ? 140 : 65); c.shake(last ? .55 : .25, last ? .4 : .16);
+    if (last) { c.frame(3, 'slash', .7, 'x'); c.flash(c.color, 220, .5); c.react('flinch', .8); c.sound.playFinisher(); }
+    else c.react('shake', .5);
   },
-  tick: (c,u) => {
-    const near=c.E.clone().addScaledVector(c.f,-(c.foeR+1.15));
-    const go=smooth(seg(u,.40,.47)), back=smooth(seg(u,.89,.98));
-    c.moveHero(near,go*(1-back));dashFx(c,(u>.4&&u<.48)||(u>.89&&u<.98));
+  tick: (c, u) => {
+    if (c.st.daggerVisible === undefined) c.st.daggerVisible = c.hero.root.visible;
+    const baseYaw = Math.atan2(c.f.x, c.f.z);
+    const hidden = (u >= .30 && u < .66) || (u >= .90 && u < .95);
+    c.hero.root.visible = !!c.st.daggerVisible && !hidden;
+    // Teleport only while hidden, and turn to face the foe's back (+f is
+    // behind the enemy, who normally faces the hero at -f).
+    if (u >= .62 && u < .93) {
+      const behind = c.E.clone().addScaledVector(c.f, c.foeR + .65);
+      c.placeHeroSafe(behind, baseYaw + Math.PI);
+    } else {
+      c.hero.root.position.copy(c.H);
+      c.setHeroYaw(baseYaw);
+    }
+    if (u >= .32 && u < .64) {
+      const look = Math.sin(seg(u, .32, .64) * Math.PI * 3) * Math.sin(seg(u, .32, .64) * Math.PI);
+      c.foe.root.rotation.y = baseYaw + Math.PI + look * .48;
+    } else if (u >= .64 && !c.st.daggerSearchDone) {
+      c.foe.root.rotation.y = baseYaw + Math.PI;
+      if (c.foe.human?.currentAction === 'search') c.foe.human.stopActionAnimation();
+      c.st.daggerSearchDone = true;
+    }
   },
-  end: c => {c.sound.voices?.stop(); CineOverlay.speed(false);},
+  end: c => {
+    if (typeof c.st.daggerVisible === 'boolean') c.hero.root.visible = c.st.daggerVisible;
+    c.foe.root.rotation.y = Math.atan2(c.f.x, c.f.z) + Math.PI;
+    if (c.foe.human?.currentAction === 'search') c.foe.human.stopActionAnimation();
+    c.sound.voices?.stop();
+  },
 };
 
 // =====================================================================================================================

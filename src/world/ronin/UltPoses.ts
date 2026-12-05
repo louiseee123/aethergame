@@ -384,23 +384,25 @@ export function ultPose(id: UltId, u: number, A: UltPoseTarget, t: number, X: Ul
 
     // ---------------------------------------------------------------------------------------------------------------
     case 'daggers': {
-      // Low stalking guard -> opposing paired cuts -> crossed finishing strike.
-      const ready=ease(seg(u,0,.16));
-      const action=seg(u,.42,.65), cuts=Math.sin(action*Math.PI*6);
-      const active=u>=.42 && u<.65 ? 1 : 0;
-      const finish=ease(seg(u,.70,.82)), release=ease(seg(u,.86,1));
-      const k=active*cuts;
-      A.twoHand=0; A.carry=1; A.leftOnRope=0;
-      A.pelvisY=-.22*ready-.07*active-.05*finish*(1-release);
-      A.pelvisYaw=-.20*ready+.28*k;
-      A.chestYaw=-.30*ready+.7*k;
-      A.chestPitch=.18*ready+.10*active+.12*finish;
-      A.chestRoll=.10*k; A.headYaw=-A.chestYaw*.62; A.headPitch=-.12;
-      A.handR.set(-.36+.18*k+.20*finish, .38+.17*k+.14*finish, .30+.16*k+.16*finish);
-      A.handL.set(.38+.18*k-.20*finish, .38-.17*k+.14*finish, .30-.16*k+.16*finish);
-      A.poleR.set(-.8,-.2,-.6); A.poleL.set(.8,-.2,-.6);
-      A.swordF.set(.25+.55*k,-.18+.28*k,.9).normalize(); A.swordUp.set(0,1,0);
-      feet(A,[.29,.23,.18],[-.28,-.20,-.32]);
+      // Crouched stalk -> vanish -> poised behind the target -> close twin stab.
+      const ready = ease(seg(u, 0, .16));
+      const draw = ease(seg(u, .66, .74));
+      const thrust = ease(seg(u, .74, .78));
+      const second = ease(seg(u, .80, .84));
+      const settle = ease(seg(u, .88, 1));
+      A.twoHand = 0; A.carry = 1; A.leftOnRope = 0;
+      A.pelvisY = -.19 * ready - .08 * draw + .16 * settle;
+      A.pelvisYaw = -.18 * ready + .22 * thrust - .28 * second;
+      A.chestYaw = -.26 * ready + .30 * thrust - .45 * second;
+      A.chestPitch = .13 * ready + .22 * thrust - .08 * settle;
+      A.chestRoll = .06 * thrust - .09 * second;
+      A.headYaw = -A.chestYaw * .5; A.headPitch = -.10;
+      A.handR.set(-.38 + .14 * thrust, .35 + .17 * thrust, .03 - .22 * draw + .83 * thrust);
+      A.handL.set(.38 - .12 * second, .34 + .17 * second, .05 - .20 * draw + .81 * second);
+      A.poleR.set(-.85, -.2, -.65); A.poleL.set(.85, -.2, -.65);
+      A.swordF.set(.12 - .12 * thrust, -.18 + .20 * thrust, 1).normalize();
+      A.swordUp.set(0, 1, 0);
+      feet(A, [.29, -.20, .14], [-.28, .23, -.18]);
       break;
     }
 

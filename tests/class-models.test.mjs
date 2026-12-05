@@ -410,7 +410,7 @@ test('Assassin ultimate director plays all voice cues and applies every contact 
   const rig = new CharacterRig({archetype:'ronin',coatColor:0x222222,trimColor:0x888888});
   const def=classDef('assassin'); rig.setHeroClass('assassin',def.swatches[0],def.glow); const w=cloneWeapon(def.equip); rig.equipWeaponModel(w);
   const enemy=new THREE.Group(); enemy.position.z=3; enemy.add(new THREE.Mesh(new THREE.BoxGeometry(1,2,1),new THREE.MeshBasicMaterial()));
-  const lines=[], subtitles=[], hits=[], trails=[], errors=[];
+  const lines=[], subtitles=[], hits=[], trails=[], errors=[], frames=[];
   const methods=['begin','flash','hit','speed','scope','end','say'];
   const originals=Object.fromEntries(methods.map(k=>[k,CineOverlay[k]]));
   const punch=CineGrade.punch, trigger=ImpactFx.trigger, oldRAF=globalThis.requestAnimationFrame, oldWarn=console.warn;
@@ -424,18 +424,110 @@ test('Assassin ultimate director plays all voice cues and applies every contact 
     const vfx=new Proxy({ startBladeTrail:(tip,base)=>trails.push([tip,base]) },{get:(target,key)=>target[key]??(()=>{})});
     const voices={prepareAssassin:()=>{},assassin:k=>lines.push(k),stop:()=>{}};
     const sound=new Proxy({voices},{get:(target,key)=>target[key]??(()=>{})});
-    globalThis.requestAnimationFrame=cb=>setImmediate(()=>{rig.actionPoseTimer-=.25;cb(performance.now());});
+    globalThis.requestAnimationFrame=cb=>setImmediate(()=>{rig.actionPoseTimer-=.25;cb(performance.now()); if(rig.actionProgress >= 0) frames.push({u:rig.actionProgress, visible:rig.root.visible, z:rig.root.position.z, yaw:rig.root.rotation.y, foeYaw:enemy.rotation.y});});
     const director=new UltimateDirector(camera,ctl,vfx,sound);
     director.fx=new Proxy({}, {get:()=>()=>{}});
     const home=rig.root.position.clone(), enemyHome=enemy.position.clone();
     await director.play({player:{root:rig.root,human:rig,beast:null,home},enemy:{root:enemy,human:null,beast:null,home:enemyHome},weapon:w,color:0xa78bfa,lethal:false,onHit:(i,n)=>hits.push([i,n])});
     assert.deepEqual(lines,['veil','strike','finale']); assert.equal(subtitles.length,3);
-    assert.deepEqual(hits,[[0,5],[1,5],[2,5],[3,5],[4,5]]);
+    assert.deepEqual(hits,[[0,2],[1,2]]);
+    const middle = frames.find(x=>x.u>.40 && x.u<.45);
+    assert.equal(middle.visible,false, 'the hero really vanishes');
+    assert.ok(Math.abs(middle.foeYaw-Math.PI)>.05,'the enemy searches');
+    const reveal = frames.find(x=>x.u>.69 && x.u<.72);
+    assert.equal(reveal.visible,true); assert.ok(reveal.z>enemyHome.z,'hero appears behind the foe');
+    assert.ok(Math.abs(reveal.yaw-Math.PI)<.001,'hero faces the enemy back');
+    assert.equal(rig.root.visible,true, 'visibility is restored');
     assert.equal(trails.length,2); assert.equal(trails[1][0],rig.offhandMuzzlePoint);
     assert.deepEqual(errors,[]); assert.equal(director.active,false);
     assert.ok(rig.root.position.distanceTo(home)<1e-6 && enemy.position.distanceTo(enemyHome)<1e-6);
+    // A tab pause/aborted animation while invisible must not strand the hero or lose damage.
+    const interruptedHits=[]; let hiddenSeen=false;
+    globalThis.requestAnimationFrame=cb=>setImmediate(()=>{
+      if (hiddenSeen) rig.actionPoseTimer=0; else rig.actionPoseTimer-=.25;
+      cb(performance.now());
+      if (!rig.root.visible) hiddenSeen=true;
+    });
+    await director.play({player:{root:rig.root,human:rig,beast:null,home},enemy:{root:enemy,human:null,beast:null,home:enemyHome},weapon:w,color:0xa78bfa,lethal:false,onHit:(i,n)=>interruptedHits.push([i,n])});
+    assert.equal(hiddenSeen,true); assert.equal(rig.root.visible,true);
+    assert.deepEqual(interruptedHits,[[0,2],[1,2]]); assert.equal(director.active,false);
   } finally {
     Object.assign(CineOverlay,originals); CineGrade.punch=punch; ImpactFx.trigger=trigger;
     TimeScale.hitStop=stop; TimeScale.slowMo=slow; globalThis.requestAnimationFrame=oldRAF; console.warn=oldWarn;
+  }
+});
+
+test('dagger attacks close to melee range with both weapons attached and no projectile', async () => {
+  const THREE = await import('three');
+  const { CombatChoreography } = await vite.ssrLoadModule('/src/systems/CombatChoreography.ts');
+  const { TimeScale } = await vite.ssrLoadModule('/src/core/TimeScale.ts');
+  const { ImpactFx } = await vite.ssrLoadModule('/src/world/ImpactFrames.ts');
+  const rig=new CharacterRig({archetype:'ronin',coatColor:0x222222,trimColor:0x888888});
+  const def=classDef('assassin');rig.setHeroClass('assassin',def.swatches[0],def.glow);
+  const w=cloneWeapon(def.equip);rig.equipWeaponModel(w);
+  const effects=[], sounds=[]; const vfx=new Proxy({}, {get:(_,k)=>(...args)=>effects.push([k,...args])});
+  const sound=new Proxy({}, {get:(_,k)=>(...args)=>sounds.push([k,...args])});
+  const choreo=new CombatChoreography(vfx,sound), oldRAF=globalThis.requestAnimationFrame;
+  const oldStop=TimeScale.hitStop, oldFx=ImpactFx.trigger;
+  try {
+    TimeScale.hitStop=()=>{}; ImpactFx.trigger=()=>{};
+    globalThis.requestAnimationFrame=cb=>setImmediate(()=>{rig.actionPoseTimer-=.016;cb(performance.now());});
+    for(const dist of [4,7,10]) {
+      const foe=new THREE.Group();foe.position.z=dist;
+      const attacker={root:rig.root,human:rig,beast:null,home:new THREE.Vector3()};
+      const target={root:foe,human:null,beast:null,home:foe.position.clone(),radius:.4};
+      let range=Infinity, count=0;
+      await choreo.attack(attacker,target,'slash',{connects:true,reaction:'hit',crit:false,heavy:false,color:0xaa88ff,onImpact:()=>{range=rig.root.position.distanceTo(target.home);count++;}});
+      assert.equal(count,1); assert.ok(range<=1.0,`close strike at distance ${dist}: ${range}`);
+      assert.ok(rig.weaponSocket.getObjectByName('dagger-blade'));
+      assert.ok(rig.skin.leftHand.getObjectByName('dagger-blade'));
+    }
+    assert.ok(!effects.some(e=>e[0]==='spawnMuzzleFlashAndTracer'),'daggers never fire a projectile');
+    assert.ok(effects.filter(e=>e[0]==='startBladeTrail').length>=6,'both hands trail');
+  } finally { globalThis.requestAnimationFrame=oldRAF;TimeScale.hitStop=oldStop;ImpactFx.trigger=oldFx; }
+});
+
+test('blade trails break on teleports instead of drawing a projectile across the arena', async () => {
+  const THREE=await import('three');
+  const { CombatVFX }=await vite.ssrLoadModule('/src/world/CombatVFX.ts');
+  const vfx=new CombatVFX(new THREE.Scene()), tip=new THREE.Object3D(), base=new THREE.Object3D();
+  vfx.startBladeTrail(tip,base,0xaa77ff,1);
+  vfx.update(.016); tip.position.x=.2;vfx.update(.016);
+  assert.equal(vfx.trails[0].samples.length,4);
+  tip.position.x=8;base.position.x=8;vfx.update(.016);
+  assert.equal(vfx.trails[0].samples.length,2);
+  vfx.update(2); vfx.update(.3);
+  assert.equal(vfx.trails.length,0);
+});
+
+test('player controller preserves the staged root through a combat render frame', async () => {
+  const THREE=await import('three');
+  const {PlayerController}=await vite.ssrLoadModule('/src/systems/PlayerController.ts');
+  const root=new THREE.Group();root.position.set(1,2,3);root.rotation.y=2;
+  const actor={dodgeCooldown:0,landingTimer:0,isCrouching:false,skyfall:false,controlsEnabled:false,
+    stamina:20,maxStamina:100,position:new THREE.Vector3(10,0,10),mountSaddleOffset:0,facingYaw:0,
+    rig:{root,updateLocomotion(){}},fall(){},equippedCategory:'melee',isMounted:false};
+  PlayerController.prototype.update.call(actor,1/60,0,true);
+  assert.deepEqual(root.position.toArray(),[1,2,3]); assert.equal(root.rotation.y,2);
+  PlayerController.prototype.update.call(actor,1/60,0,false);
+  assert.deepEqual(root.position.toArray(),[10,0,10]); assert.equal(root.rotation.y,0);
+});
+
+test('shadow-step searches, reappears behind scaled foes, and restores interrupted poses', async () => {
+  const THREE=await import('three');
+  const { SCRIPTS }=await vite.ssrLoadModule('/src/systems/ultScripts.ts');
+  for (const radius of [.5,3]) {
+    const hero=new THREE.Group(), foe=new THREE.Group(), spoken=[];
+    const human={currentAction:'none',playActionAnimation(a){this.currentAction=a;},stopActionAnimation(){this.currentAction='none';}};
+    const c={st:{},hero:{root:hero},foe:{root:foe,human,beast:null},H:new THREE.Vector3(),E:new THREE.Vector3(0,0,5),f:new THREE.Vector3(0,0,1),foeR:radius,
+      setHeroYaw:y=>hero.rotation.y=y, placeHeroSafe:(pos,y)=>{hero.position.copy(pos);hero.rotation.y=y;},
+      sound:{voices:{stop:()=>spoken.push('stop')}}, vfx:{},color:0xaa77ff};
+    SCRIPTS.daggers.tick(c,.1,0);
+    SCRIPTS.daggers.tick(c,.4,0);assert.equal(hero.visible,false);assert.ok(Math.abs(foe.rotation.y-Math.PI)>.05);
+    SCRIPTS.daggers.cues(c).find(cue=>cue.u===.32).fn();assert.equal(human.currentAction,'search');
+    SCRIPTS.daggers.tick(c,.68,0);assert.equal(hero.visible,true);assert.equal(hero.position.z,5+radius+.65);
+    assert.equal(hero.rotation.y,Math.PI);assert.equal(human.currentAction,'none');
+    SCRIPTS.daggers.tick(c,.92,0);assert.equal(hero.visible,false);
+    SCRIPTS.daggers.end(c);assert.equal(hero.visible,true);assert.deepEqual(spoken,['stop']);
   }
 });

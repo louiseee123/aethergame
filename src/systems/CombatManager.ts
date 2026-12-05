@@ -223,6 +223,7 @@ export class CombatManager {
   /** The duel stage's lunges, side-steps and knock-backs are kept out of the world's walls by this. */
   public setCollisionResolver(fn: (pos: THREE.Vector3, radius: number) => void): void {
     this.choreo.collide = fn;
+    this.ultimate.setCollisionResolver(fn);
   }
 
   /** Stage handle for the choreography: root, rig and idle mark of either duelist. */

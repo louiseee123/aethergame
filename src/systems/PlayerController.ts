@@ -299,8 +299,12 @@ export class PlayerController {
       this.lastAnimRatio = 0;
       // a film, a dialogue or a duel can take over in mid-air: the hero still comes down to the ground
       this.fall(dt);
-      this.rig.root.position.set(this.position.x, this.position.y + this.mountSaddleOffset, this.position.z);
-      this.rig.root.rotation.y = this.facingYaw;
+      // During a duel the choreography owns the rendered root. Reapplying the
+      // exploration mark here erased lunges and cinematic teleports before render.
+      if (!inCombatPose) {
+        this.rig.root.position.set(this.position.x, this.position.y + this.mountSaddleOffset, this.position.z);
+        this.rig.root.rotation.y = this.facingYaw;
+      }
       this.rig.updateLocomotion(dt, 0, crouched, inCombatPose, this.equippedCategory, this.isMounted);
       return;
     }

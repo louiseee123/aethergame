@@ -251,8 +251,13 @@ export class CombatChoreography {
     h.onStrikeStart?.();
     this.play(attacker, spec.action, dur);
     // lunge toward the target but stop short of a big body (the hero never walks into a monster, nor it into the hero)
+    const pairedDaggers = !!attacker.human?.offhandMuzzlePoint && attacker.human.heroClass === 'assassin';
     let lunge = dist * (spec.dash?.reach ?? 0);
-    if (bigA > 0 || bigT > 0) lunge = Math.max(0, Math.min(lunge, dist - bigA - bigT - (bigA > 0 ? 1.15 : 1.4)));
+    if (pairedDaggers && spec.dash) {
+      // Short daggers must physically reach the defender, not stop at a fraction
+      // of the arena and leave the target-side VFX looking like a thrown blade.
+      lunge = Math.max(0, dist - Math.max(.4, target.radius ?? .4) - .55);
+    } else if (bigA > 0 || bigT > 0) lunge = Math.max(0, Math.min(lunge, dist - bigA - bigT - (bigA > 0 ? 1.15 : 1.4)));
     const strikePos = new THREE.Vector3().copy(home).addScaledVector(dirV, lunge);
     const prev = new THREE.Vector3().copy(home);
     const n = spec.impacts.length;
@@ -349,9 +354,9 @@ export class CombatChoreography {
         // blade ribbon + swoosh as the swing begins
         if (!trailStarted && attacker.human && !spec.ranged && u >= Math.max(0.04, spec.impacts[0] - 0.22)) {
           trailStarted = true;
-          this.vfx.startBladeTrail(attacker.human.muzzlePoint, attacker.human.trailBase ?? attacker.human.weaponSocket, h.color, dur * 0.62);
+          this.vfx.startBladeTrail(attacker.human.muzzlePoint, attacker.human.trailBase ?? attacker.human.weaponSocket, h.color, dur * (pairedDaggers ? 0.3 : 0.62));
           if (attacker.human.offhandMuzzlePoint && attacker.human.offhandTrailBase)
-            this.vfx.startBladeTrail(attacker.human.offhandMuzzlePoint, attacker.human.offhandTrailBase, h.color, dur * 0.62);
+            this.vfx.startBladeTrail(attacker.human.offhandMuzzlePoint, attacker.human.offhandTrailBase, h.color, dur * 0.3);
         }
         if (!whooshed && !spec.ranged && u >= Math.max(0.05, spec.impacts[0] - 0.2)) {
           whooshed = true;

@@ -17,7 +17,7 @@ export interface UltDef {
 }
 
 export const ULT: Record<UltId, UltDef> = {
-  daggers: { id: 'daggers', action: 'ult_daggers', dur: 12, impacts: [0.48, 0.54, 0.60, 0.76, 0.83], name: 'Veil of Twin Fangs', tag: 'Assassin · Overdrive' },
+  daggers: { id: 'daggers', action: 'ult_daggers', dur: 12, impacts: [0.78, 0.84], name: 'Veil of Twin Fangs', tag: 'Assassin · Overdrive' },
   radiance: { id: 'radiance', action: 'ult_radiance', dur: 6.6, impacts: [0.52, 0.63, 0.76], name: 'Heavenly Radiance', tag: 'Celestial · Overdrive' },
   iaido: { id: 'iaido', action: 'ult_iaido', dur: 6.2, impacts: [0.42, 0.87], name: 'Moonlit Draw', tag: 'Iai · Overdrive' },
   quickdraw: { id: 'quickdraw', action: 'ult_quickdraw', dur: 5.2, impacts: [0.43, 0.49, 0.55, 0.61, 0.67, 0.73], name: 'Dead Man\'s Fan', tag: 'Gunslinger · Overdrive' },

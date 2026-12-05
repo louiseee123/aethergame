@@ -57,6 +57,7 @@ export type RoninAction =
   | 'ult_reap'
   | 'ult_whirl'
   | 'ult_flurry'
+  | 'search'
   | 'ult_daggers'
   | 'ult_judge'
   | 'ult_radiance';
@@ -2127,6 +2128,15 @@ export class RoninAnimator {
       A.swordUp.set(0, 0, 1);
       A.carry = 1;
       A.leftOnRope = 0;
+    } else if (type === 'search') {
+      // Confused foe: keep a defensive stance while scanning left, right, then back.
+      const look = Math.sin(u * Math.PI * 3) * Math.sin(u * Math.PI);
+      A.headYaw = look * .8;
+      A.headPitch = -.10 + .07 * Math.sin(u * Math.PI * 2);
+      A.chestYaw = look * .22;
+      A.handR.set(-.34, .38, .22); A.handL.set(.37, .42, .2);
+      A.poleR.set(-.8, -.1, -.5); A.poleL.set(.8, -.1, -.5);
+      A.twoHand = 0;
     } else if (type === 'slash_h') {
       // horizontal sweep: blade cocked out to the right at shoulder height, whipped across the front
       const wind = ease(seg(u, 0, 0.26));
