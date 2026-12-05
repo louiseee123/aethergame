@@ -1062,7 +1062,7 @@ export class CombatManager {
       speed: speedBoost,
       onStrikeStart: () => {
         if (isPlayer) {
-          const line = this.celestialVoice(skill?.id) ?? (skill?.id.startsWith('talent_') ? 'talent_attack' : null);
+          const line = (this.stats.heroClass === 'cavalier' && weapon.subType === 'Spear' ? 'cavalier_attack' : null) ?? this.celestialVoice(skill?.id) ?? (skill?.id.startsWith('talent_') ? 'talent_attack' : null);
           this.sound.voices?.hero(line ?? (calc.hit && calc.isCritical ? 'crit' : isHeavy ? 'heavy' : 'atk'), line ? { force: true } : skill ? { chance: 1 } : {});
         }
         else {
@@ -1227,13 +1227,14 @@ export class CombatManager {
     this.cameraCtrl.triggerActionCutaway(actorPos, targetPos, { side: newW.category !== 'firearm' });
     await delay(220);
 
-    // flash-draw into the new weapon: a spinning flurry with the blade, a rapid burst with the gun
-    await this.choreo.attack(this.combatantOf('player'), this.combatantOf('enemy'), newW.subType === 'Light' ? 'light_volley' : newW.subType === 'Staff' ? 'cast_multi' : newW.category === 'firearm' ? 'rapid' : 'spin_slash', {
+    // flash-draw into the new weapon: thrusts for the spear, a blade flurry or rapid burst otherwise
+    await this.choreo.attack(this.combatantOf('player'), this.combatantOf('enemy'), this.stats.heroClass === 'cavalier' && newW.subType === 'Spear' ? 'spear_flurry' : newW.subType === 'Light' ? 'light_volley' : newW.subType === 'Staff' ? 'cast_multi' : newW.category === 'firearm' ? 'rapid' : 'spin_slash', {
       connects: true,
       reaction: 'hit',
       crit: true,
       heavy: true,
       color: 0xe879f9,
+      onStrikeStart: () => { if (this.stats.heroClass === 'cavalier' && newW.subType === 'Spear') this.sound.voices?.hero('cavalier_attack', { force: true }); },
       onImpact: () => undefined,
     });
 
@@ -1295,7 +1296,7 @@ export class CombatManager {
     const targetPos = this.enemyCtrl.position.clone();
 
     this.activeActorBanner = `OVERDRIVE ULTIMATE: ${ultName.toUpperCase()}`;
-    if (!(this.stats.heroClass === 'assassin' && (w.subType === 'Wraith Blades' || w.subType === 'Dual Blades')) && w.subType !== 'Light')
+    if (!(this.stats.heroClass === 'assassin' && (w.subType === 'Wraith Blades' || w.subType === 'Dual Blades')) && !(this.stats.heroClass === 'cavalier' && w.subType === 'Spear') && w.subType !== 'Light')
       this.sound.voices?.hero(this.stats.heroClass === 'celestial' ? 'celestial_ultimate' : 'ult', { force: true });
     this.uiHooks.onBattleLog(`${this.stats.name} awakens 100% Aether Resonance: ${ultName}!`, 'crit');
     this.uiHooks.onCombatStateUpdated(this.buildUIState());
@@ -1313,17 +1314,18 @@ export class CombatManager {
 
     let appliedUlt = 0;
     const lightBeam = w.subType === 'Light';
+    const sustained = lightBeam || (this.stats.heroClass === 'cavalier' && w.subType === 'Spear');
     // Spread the same precomputed total over the beam contacts. Keep a lethal
     // target standing until the final pulse, and reconcile any skipped cues.
     const land = (i: number, n: number): void => {
       if (!this.enemyCtrl) return;
-      const part = ultimateDamageSlice(ultDamage, appliedUlt, this.enemyCtrl.def.attributes.hp, lethal, i, n, lightBeam);
+      const part = ultimateDamageSlice(ultDamage, appliedUlt, this.enemyCtrl.def.attributes.hp, lethal, i, n, sustained);
       if (!part) return;
       appliedUlt += part;
       this.enemyCtrl.triggerHitFlash();
       this.enemyCtrl.def.attributes.hp = Math.max(0, this.enemyCtrl.def.attributes.hp - part);
       if (this.enemyCtrl.def.attributes.hp <= 0) this.enemyCtrl.playDeath();
-      if (lightBeam && i < n - 1) {
+      if (sustained && i < n - 1) {
         this.uiHooks.onFloatingText(targetPos, `-${part}`, 'damage');
         this.uiHooks.onCombatStateUpdated(this.buildUIState());
       }

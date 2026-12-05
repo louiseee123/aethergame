@@ -222,6 +222,17 @@ export class CombatVFX {
     }
   }
 
+  /** A narrow, straight lance of light rather than a sweeping sword arc. */
+  public spawnSpearThrust(from: THREE.Vector3, to: THREE.Vector3, color: number): void {
+    const distance = from.distanceTo(to);
+    if (distance < .01) return;
+    const streak = new THREE.Mesh(new THREE.CylinderGeometry(.015, .045, distance, 6),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .8, depthWrite: false }));
+    streak.position.copy(from).lerp(to, .5);
+    streak.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
+    this.addEffect({ mesh: streak, life: .18, maxLife: .18, dispose: true });
+  }
+
   /** Speed streak along a dash / leap path. */
   public spawnDashTrail(from: THREE.Vector3, to: THREE.Vector3, colorHex = 0x38bdf8): void {
     const dist = from.distanceTo(to);

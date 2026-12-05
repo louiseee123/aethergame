@@ -30,6 +30,7 @@ export type HumanStrike =
   | 'jump_shot'
   | 'cast'
   | 'cast_multi'
+  | 'spear_jab' | 'spear_flurry' | 'spear_heavy'
   | 'cast_nova'
   | 'light_palm' | 'light_palm_left' | 'light_volley' | 'light_nova';
 export type Strike = HumanStrike | CreatureAction;
@@ -101,6 +102,9 @@ const HUMAN: Record<HumanStrike, StyleSpec> = {
   cast: { action: 'cast', dur: 0.85, impacts: [0.5], ranged: true, knock: 0.3 },
   cast_multi: { action: 'cast', dur: 1.15, impacts: [0.4, 0.52, 0.64], ranged: true, spread: 0.55, knock: 0.14 },
   cast_nova: { action: 'cast', dur: 1.3, impacts: [0.36, 0.44, 0.52, 0.6, 0.68, 0.76], ranged: true, spread: 1.7, knock: 0.1 },
+  spear_jab: { action: 'spear_jab', dur: .70, impacts: [.46], dash: { inA: .08, inB: .38, outA: .66, outB: .96, reach: .8 }, knock: .3 },
+  spear_heavy: { action: 'spear_heavy', dur: .95, impacts: [.46], dash: { inA: .1, inB: .4, outA: .7, outB: .98, reach: .8 }, knock: .55 },
+  spear_flurry: { action: 'spear_flurry', dur: 1.35, impacts: [.32, .51, .70], dash: { inA: .05, inB: .25, outA: .82, outB: .98, reach: .8 }, knock: .18 },
   light_palm: { action: 'light_palm', dur: .8, impacts: [.48], ranged: true, knock: .3 },
   light_palm_left: { action: 'light_palm_left', dur: .8, impacts: [.48], ranged: true, knock: .3 },
   light_volley: { action: 'light_volley', dur: 1.2, impacts: [.4, .52, .64], ranged: true, spread: .35, knock: .14 },
@@ -157,6 +161,12 @@ export class CombatChoreography {
   public chooseStrike(a: Combatant, weapon: WeaponDefinition, skill: SkillDefinition | undefined, variant: number): Strike {
     if (a.beast) return a.beast.attackAction(!!skill);
     const t = skill?.animationType;
+    if (a.human?.heroClass === 'cavalier' && weapon.subType === 'Spear') {
+      if (t === 'spin_slash' || t === 'rapid_shoot') return 'spear_flurry';
+      if (t === 'heavy_slash' || t === 'jump_slash') return 'spear_heavy';
+      if (!skill && Math.abs(variant) % 3 === 2) return 'spear_flurry';
+      return 'spear_jab';
+    }
     if (weapon.subType === 'Light') {
       if (t === 'fan_fire') return 'light_nova';
       if (t === 'rapid_shoot' || t === 'jump_shot') return 'light_volley';
@@ -263,7 +273,9 @@ export class CombatChoreography {
     // lunge toward the target but stop short of a big body (the hero never walks into a monster, nor it into the hero)
     const pairedDaggers = !!attacker.human?.offhandMuzzlePoint && attacker.human.heroClass === 'assassin';
     let lunge = dist * (spec.dash?.reach ?? 0);
-    if (pairedDaggers && spec.dash) {
+    if (strike.startsWith('spear_') && spec.dash) {
+      lunge = Math.max(0, dist - bigT - 1.45);
+    } else if (pairedDaggers && spec.dash) {
       // Short daggers must physically reach the defender, not stop at a fraction
       // of the arena and leave the target-side VFX looking like a thrown blade.
       lunge = Math.max(0, dist - Math.max(.4, target.radius ?? .4) - .55);
@@ -529,7 +541,10 @@ export class CombatChoreography {
       // melee / beast: crescent + sparks at the target, plus a ground shock for leaps and slams
       if (connects) {
         const spinTilt = strike === 'spin_slash' ? (index - 1) * 0.5 : 0;
-        this.vfx.spawnSlashArc(tp.clone().addScaledVector(side, spinTilt), h.color, h.heavy || strike === 'jump_slash', attacker.root.position, CUT_TILT[strike] ?? 0.5);
+        if (strike.startsWith('spear_') && attacker.human) {
+          const tip = attacker.human.muzzlePoint.getWorldPosition(new THREE.Vector3());
+          this.vfx.spawnSpearThrust(tip, target.root.position.clone().setY(tp.y + .95), h.color);
+        } else this.vfx.spawnSlashArc(tp.clone().addScaledVector(side, spinTilt), h.color, h.heavy || strike === 'jump_slash', attacker.root.position, CUT_TILT[strike] ?? 0.5);
         this.vfx.spawnImpactSparks(tp, h.crit && lastHit);
         this.vfx.spawnImpactPop(tp, h.color, h.crit || h.heavy);
         this.sound.playHit(h.crit && lastHit);
@@ -538,7 +553,8 @@ export class CombatChoreography {
       } else {
         // The swing remains visible on a miss, but no hit flash or contact sparks are shown.
         const whiff = tp.clone().addScaledVector(side, 0.8);
-        this.vfx.spawnSlashArc(whiff, h.color, false, attacker.root.position, CUT_TILT[strike] ?? 0.5);
+        if (strike.startsWith('spear_') && attacker.human) this.vfx.spawnSpearThrust(attacker.human.muzzlePoint.getWorldPosition(new THREE.Vector3()), whiff.clone().setY(tp.y + .95), h.color);
+        else this.vfx.spawnSlashArc(whiff, h.color, false, attacker.root.position, CUT_TILT[strike] ?? 0.5);
         this.sound.playMiss();
       }
       if (spec.shock && index === 0) {

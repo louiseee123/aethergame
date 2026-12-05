@@ -747,6 +747,99 @@ const flurry: UltScript = {
   },
 };
 
+// The real equipped spear leaves the hand, crosses the arena, and is caught
+// behind the enemy before the Cavalier's rapid, forward thrusts.
+const horizon: UltScript = {
+  eye: [.04, .13, .22, .29],
+  keys: c => [
+    ...open(c, .07, .15, .22),
+    { u: .26, cut: true, p: () => c.M_(-Math.max(4, c.dist * .75), 2.1, 0), l: () => c.M_(0, 1.1, 0), fov: 48 },
+    { u: .48, p: () => c.M_(-Math.max(4, c.dist * .75), 2.1, 0), l: () => c.M_(0, 1.1, 0), fov: 48 },
+    { u: .51, cut: true, p: () => c.E_(-3.3, 1.8, 1.5), l: () => c.E_(0, 1, .8), fov: 45 },
+    { u: .60, p: () => c.E_(-3, 1.6, 1.5), l: () => c.E_(0, 1, .8), fov: 42 },
+    { u: .63, cut: true, p: () => c.E_(2.8, 1.4, 1.2), l: () => c.E_(0, 1, .4), fov: 43 },
+    { u: .87, p: () => c.E_(3.2, 1.6, 1.4), l: () => c.F_(0, 0, 0), fov: 46, sh: .008 },
+    { u: .91, cut: true, p: () => c.M_(-Math.max(4, c.dist * .75), 2.1, 0), l: () => c.M_(0, 1.1, 0), fov: 50 },
+    { u: 1, p: () => c.M_(-Math.max(4, c.dist * .75), 2.1, 0), l: () => c.M_(0, 1.1, 0), fov: 50 },
+  ],
+  cues: c => [
+    ...eyeCues(c, .06, .14),
+    { u: .08, fn: () => { c.sound.voices?.cavalier('throw'); CineOverlay.say('Watch where the spear leads.', 2200); } },
+    { u: .34, fn: () => { c.sound.playSwordSlash(true); c.sound.playDodgeWhoosh(); } },
+    { u: .43, fn: () => { c.vfx.spawnShadowBlink(c.H, c.color); c.sound.playDodgeWhoosh(); } },
+    { u: .51, fn: () => { c.vfx.spawnShadowBlink(c.hero.root.position, c.color); c.sound.voices?.cavalier('reveal'); CineOverlay.say('The horizon is mine!', 1900); } },
+    { u: .65, fn: () => { c.sound.voices?.cavalier('flurry'); CineOverlay.say('No escape! Break through!', 2400); } },
+    { u: .90, fn: () => { c.vfx.spawnShadowBlink(c.hero.root.position, c.color); c.sound.playDodgeWhoosh(); } },
+  ],
+  hit: (c, i, n) => {
+    const last = i === n - 1;
+    c.sound.playSwordSlash(last); c.sound.playHit(last);
+    const tip = c.hero.muzzlePoint.getWorldPosition(new THREE.Vector3());
+    c.vfx.spawnSpearThrust(tip, c.foeNow.clone(), c.color);
+    c.vfx.spawnImpactSparks(c.E, last);
+    c.react(last ? 'flinch' : 'shake', last ? .8 : .35);
+    c.shake(last ? .4 : .15, last ? .3 : .12);
+    if (last) { c.frame(3, 'slash', 0); c.flash(c.color, 180, .4); c.sound.playFinisher(); }
+  },
+  tick: (c, u) => {
+    const yaw = Math.atan2(c.f.x, c.f.z);
+    if (c.st.horizonVisible === undefined) c.st.horizonVisible = c.hero.root.visible;
+    const model = c.hero.weaponModel;
+    const parent = c.hero.root.parent;
+    // Clone shares the equipped weapon's geometry/materials: removing it must
+    // never dispose those resources, which still belong to the hero.
+    if (!c.st.horizonSpear && u < .57 && model && parent) {
+      model.updateWorldMatrix(true, false);
+      parent.updateWorldMatrix(true, false);
+      const spear = model.clone(true);
+      spear.visible = false;
+      parent.add(spear);
+      const matrix = new THREE.Matrix4().copy(parent.matrixWorld).invert().multiply(model.matrixWorld);
+      matrix.decompose(spear.position, spear.quaternion, spear.scale);
+      c.st.horizonSpear = spear;
+      c.st.horizonStart = spear.position.clone();
+    }
+    const spear = c.st.horizonSpear as THREE.Object3D | undefined;
+    if (spear && model && parent && u < .34) {
+      model.updateWorldMatrix(true, false); parent.updateWorldMatrix(true, false);
+      const matrix = new THREE.Matrix4().copy(parent.matrixWorld).invert().multiply(model.matrixWorld);
+      matrix.decompose(spear.position, spear.quaternion, spear.scale);
+      (c.st.horizonStart as THREE.Vector3).copy(spear.position);
+    }
+    const hidden = (u >= .43 && u < .51) || (u >= .90 && u < .95);
+    c.hero.root.visible = !!c.st.horizonVisible && !hidden;
+    if (u >= .48 && u < .93) c.placeHeroSafe(c.E.clone().addScaledVector(c.f, c.foeR + 1.35), yaw + Math.PI);
+    else { c.hero.root.position.copy(c.H); c.setHeroYaw(yaw); }
+    if (spear && parent) {
+      spear.visible = u >= .34 && u < .57;
+      if (spear.visible) {
+        // The spear flies beyond the enemy to the newly appeared hero's hand.
+        const start = c.st.horizonStart as THREE.Vector3;
+        c.hero.root.updateWorldMatrix(true, true);
+        let catchWorld = c.E.clone().addScaledVector(c.f, c.foeR + 1.35).add(new THREE.Vector3(0, 1.05, 0));
+        if (model) {
+          catchWorld = model.getWorldPosition(new THREE.Vector3());
+          if (u < .48) {
+            const localGrip = c.hero.root.worldToLocal(catchWorld.clone()).multiply(c.hero.root.scale);
+            localGrip.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw + Math.PI);
+            catchWorld = c.E.clone().addScaledVector(c.f, c.foeR + 1.35).add(localGrip);
+          }
+        }
+        parent.updateWorldMatrix(true, false);
+        const end = parent.worldToLocal(catchWorld);
+        spear.position.lerpVectors(start, end, seg(u, .34, .57));
+      }
+    }
+  },
+  end: c => {
+    const spear = c.st.horizonSpear as THREE.Object3D | undefined;
+    spear?.removeFromParent();
+    if (typeof c.st.horizonVisible === 'boolean') c.hero.root.visible = c.st.horizonVisible;
+    c.hero.setWeaponVisible(true);
+    c.sound.voices?.stop();
+  },
+};
+
 // Veil of Twin Fangs: vanish, leave the enemy searching an empty arena,
 // reappear at their back and deliver two close-range dagger thrusts.
 const daggers: UltScript = {
@@ -928,4 +1021,4 @@ const radiance: UltScript = {
   end: c => { c.sound.voices?.stop(); },
 };
 
-export const SCRIPTS: Record<UltId, UltScript> = { iaido, quickdraw, snipe, barrage, blast, slam, reap, whirl, flurry, judge, radiance, daggers };
+export const SCRIPTS: Record<UltId, UltScript> = { iaido, quickdraw, snipe, barrage, blast, slam, reap, whirl, flurry, judge, radiance, daggers, horizon };

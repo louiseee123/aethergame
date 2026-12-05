@@ -32,6 +32,7 @@ export type RoninAction =
   | 'jump_shot'
   | 'guard'
   | 'cast'
+  | 'spear_jab' | 'spear_flurry' | 'spear_heavy'
   | 'light_palm'
   | 'light_palm_left'
   | 'light_volley'
@@ -62,6 +63,7 @@ export type RoninAction =
   | 'ult_whirl'
   | 'ult_flurry'
   | 'search'
+  | 'ult_horizon'
   | 'ult_daggers'
   | 'ult_judge'
   | 'ult_radiance';
@@ -288,7 +290,7 @@ const POLE_CUTS: Record<string, { yaw0: number; yaw1: number; pitch: number; dro
   // overhead chop: raised high over the head, then brought straight down in front (the side-on stance is kept)
   heavy_slash: { yaw0: -0.95, yaw1: -0.7, pitch: 0.4, drop: 0.2, r0: [-0.12, 0.32, 0.34], a0: 0.9, t0: 1.25, s0: 0.42, r1: [-0.12, 0.4, 0.3], a1: 0.9, t1: -0.16, s1: 0.3 },
 };
-const POLE_ACTIONS = new Set(['slash', 'slash_h', 'slash_up', 'heavy_slash', 'thrust', 'jump_slash', 'spin_slash', 'guard', 'windup']);
+const POLE_ACTIONS = new Set(['spear_jab', 'spear_flurry', 'spear_heavy', 'slash', 'slash_h', 'slash_up', 'heavy_slash', 'thrust', 'jump_slash', 'spin_slash', 'guard', 'windup']);
 const kick = (u: number, t0: number, d = 0.05): number => (u < t0 ? 0 : Math.exp(-(u - t0) / d) * (1 - Math.exp(-(u - t0) / 0.006)));
 const _qBody = new THREE.Quaternion();
 const SC_REST_POS = new THREE.Vector3(0.205, 0.158, 0.29);
@@ -390,6 +392,7 @@ export class RoninAnimator {
   private swordKind: 'sword' | 'gun' | 'pole' = 'sword';
   /** a staff is a ranged weapon (category firearm) carried like a pole */
   private staff = false;
+  private cavalierSpear = false;
   private light = false;
   private celestialWristBlend = 0;
   private sidearm = false;
@@ -467,6 +470,7 @@ export class RoninAnimator {
   public setWeapon(w: WeaponDefinition, extent: BladeExtent | null = null): void {
     const len = w.visualStyle.barrelOrBladeLength;
     this.swordLen = len;
+    this.cavalierSpear = this.isHero && this.rig.heroClass === 'cavalier' && w.subType === 'Spear';
     this.pairedDaggers = this.isHero && this.rig.heroClass === 'assassin' && (w.subType === 'Wraith Blades' || w.subType === 'Dual Blades');
     this.scythe = w.subType === 'Aether Scythe';
     this.staff = w.subType === 'Staff';
@@ -877,9 +881,12 @@ export class RoninAnimator {
         P.headYaw = -0.06; P.headPitch = -0.07; P.headRoll = 0.04;
         P.footL.x = 0.16; P.footL.z = 0.14; P.footL.yaw = 0.16;
         P.footR.x = -0.22; P.footR.z = -0.15; P.footR.yaw = -0.23;
-        P.handR.set(-0.42, 0.02, 0.06); P.handL.set(0.47, 0.02, 0.04);
-        P.swordF.set(0.67, 0.65, -0.34); P.swordUp.set(0, 0, 1);
-        P.twoHand = 0;
+        if (this.cavalierSpear) {
+          P.pelvisYaw = -.28; P.chestYaw = -.48; P.headYaw = .43;
+          P.footL.x = .20; P.footL.z = .25; P.footL.yaw = .12;
+          P.footR.x = -.24; P.footR.z = -.25; P.footR.yaw = -.55;
+          this.poleHold(P, -.30, .29 + breathe * .006, .20, .50, .04, .40);
+        }
         break;
       case 'celestial': {
         // At ease: shoulders level, weight shared between grounded feet and
@@ -977,8 +984,14 @@ export class RoninAnimator {
         break;
       case 'cavalier':
         // Retain the two-handed shaft constraint established by weaponStance.
-        P.pelvisY = -.19 + bounce*.009; P.chestPitch = .08 + breathe*.008;
-        P.headPitch = -.06; P.chestRoll += sway*.018;
+        P.pelvisY = -.16 + bounce*.007; P.chestPitch = .06 + breathe*.008;
+        P.headPitch = -.06; P.chestRoll += sway*.012;
+        if (this.cavalierSpear) {
+          P.pelvisYaw = -.30; P.chestYaw = -.50; P.headYaw = .46;
+          P.footL.x = .20; P.footL.z = .30; P.footL.yaw = .12;
+          P.footR.x = -.25; P.footR.z = -.30; P.footR.yaw = -.65;
+          this.poleHold(P, -.31, .31 + breathe*.006, .20, .52, .03, .40);
+        }
         break;
       case 'mage':
         P.pelvisY = -.11 + bounce*.006; P.pelvisYaw = -.13; P.chestYaw = -.19;
@@ -1638,6 +1651,23 @@ export class RoninAnimator {
     /** the shaft's angle in the chest frame that points it at a foe straight ahead of the character */
     const ahead = (extra = 0): number => -A.chestYaw + 0.14 + extra;
     switch (type) {
+      case 'spear_jab':
+      case 'spear_heavy':
+      case 'spear_flurry': {
+        const heavy = type === 'spear_heavy';
+        const slots = type === 'spear_flurry' ? [.32, .51, .70] : [.46];
+        let jab = 0;
+        for (const hit of slots) jab = Math.max(jab, Math.sin(Math.PI * seg(u, hit - .14, hit + .12)) * (u >= hit - .14 && u <= hit + .12 ? 1 : 0));
+        const wind = ease(seg(u, 0, .18));
+        A.pelvisYaw = -.32 + .07 * jab; A.chestYaw = -.52 + .08 * jab;
+        A.headYaw = -A.chestYaw * .88; A.headPitch = -.05;
+        A.pelvisY = -.14 - .10 * jab; A.pelvisZ = -.04 * wind + .16 * jab;
+        A.chestPitch = .04 + (heavy ? .20 : .13) * jab;
+        A.footL.x = .20; A.footL.z = .28 + .20 * jab; A.footL.yaw = .12;
+        A.footR.x = -.24; A.footR.z = -.30; A.footR.yaw = -.65;
+        this.poleHold(A, -.31 + .12 * jab, .30 + .04 * jab, .12 + .28 * jab, ahead(), .03, .40);
+        break;
+      }
       case 'thrust': {
         // the rear hand draws back to the flank, then drives the shaft through the lead hand as the body lunges
         const wind = ease(seg(u, 0, 0.3));

@@ -690,3 +690,62 @@ test('Celestial hands track the forearms during idle, walking and running, then 
   rig.stopActionAnimation();for(let i=0;i<25;i++)rig.updateLocomotion(1/60,0,false,true,w.category);
   const {l,r}=wristAxes();assert.ok(l.y<-.98 && r.y<-.98,'both return to relaxed wrists after interruption');
 });
+
+test('Cavalier spear uses forward two-hand thrusts and a separate ultimate', async () => {
+  const THREE=await import('three');
+  const {CombatChoreography}=await vite.ssrLoadModule('/src/systems/CombatChoreography.ts');
+  const {ultPose,newUltExtras}=await vite.ssrLoadModule('/src/world/ronin/UltPoses.ts');
+  const d=classDef('cavalier'),rig=new CharacterRig({archetype:'ronin',coatColor:d.swatches[0],trimColor:d.glow});
+  rig.setHeroClass('cavalier',d.swatches[0],d.glow);const w=cloneWeapon(d.equip);rig.equipWeaponModel(w);
+  assert.equal(w.subType,'Spear');assert.equal(ultFor('Spear','melee','cavalier'),'horizon');
+  assert.equal(ultFor('Spear','melee','samurai'),'whirl');assert.equal(ultFor('Halberd','melee','cavalier'),'whirl');
+  const ch=new CombatChoreography({},{}),c={root:rig.root,human:rig,beast:null,home:rig.root.position.clone()};
+  for(const type of ['spin_slash','thrust','slash','heavy_slash','jump_slash']) assert.match(ch.chooseStrike(c,w,{animationType:type},0),/^spear_/);
+  assert.equal(ch.chooseStrike(c,w,{animationType:'spin_slash'},0),'spear_flurry');
+  assert.equal(ch.impactCount(c,'spear_flurry'),3);
+  for(const combat of [false,true]) { for(let i=0;i<150;i++)rig.updateLocomotion(1/60,0,false,combat,w.category);finiteRig(rig.root); }
+  for(const action of ['spear_jab','spear_heavy','spear_flurry','ult_horizon']) {
+    rig.playActionAnimation(action,2);for(let i=0;i<110;i++){rig.updateLocomotion(1/60,0,false,true,w.category);if(i%20===0)finiteRig(rig.root);}rig.stopActionAnimation();
+  }
+  const pose=()=>({pelvisX:0,pelvisY:0,pelvisZ:0,pelvisYaw:0,pelvisRoll:0,pelvisPitch:0,chestYaw:0,chestPitch:0,chestRoll:0,headYaw:0,headPitch:0,headRoll:0,air:0,lift:0,spin:0,flip:0,tilt:0,carry:0,twoHand:0,shaft:0,leftOnRope:0,footL:{},footR:{},handR:new THREE.Vector3(),handL:new THREE.Vector3(),poleR:new THREE.Vector3(),poleL:new THREE.Vector3(),swordF:new THREE.Vector3(),swordUp:new THREE.Vector3()});
+  const at=pose(),x=newUltExtras();ultPose('horizon',.45,at,1,x);assert.equal(x.hideWeapon,true);assert.equal(at.twoHand,1);assert.equal(at.shaft,1);assert.ok(at.swordF.z>.8);assert.equal(at.spin,0);
+  ultPose('horizon',.64,at,1,x);assert.equal(x.hideWeapon,false);assert.ok(at.handL.distanceTo(at.handR)>.39);
+  assert.deepEqual(ULT.horizon.impacts,[.64,.69,.74,.79,.84]);
+});
+
+test('Horizon Spear flies, blinks behind the foe, catches and cleans up on interruption', async () => {
+  const THREE=await import('three');const {SCRIPTS}=await vite.ssrLoadModule('/src/systems/ultScripts.ts');
+  const d=classDef('cavalier'),rig=new CharacterRig({archetype:'ronin',coatColor:d.swatches[0],trimColor:d.glow});rig.setHeroClass('cavalier',d.swatches[0],d.glow);rig.equipWeaponModel(cloneWeapon(d.equip));
+  const scene=new THREE.Group();scene.add(rig.root);const H=new THREE.Vector3(),E=new THREE.Vector3(0,0,5),f=new THREE.Vector3(0,0,1);
+  const c={hero:rig,H,E,f,foeR:.5,st:{},sound:{voices:{stop(){}}},placeHeroSafe:(p,y)=>{rig.root.position.copy(p);rig.root.rotation.y=y},setHeroYaw:y=>rig.root.rotation.y=y};
+  const script=SCRIPTS.horizon;script.tick(c,.30,0);const spear=c.st.horizonSpear;assert.ok(spear);assert.equal(spear.visible,false);
+  script.tick(c,.38,0);assert.equal(spear.visible,true);const start=spear.position.clone();
+  script.tick(c,.46,0);assert.equal(rig.root.visible,false);assert.ok(spear.position.distanceTo(start)>.5);
+  script.tick(c,.53,0);assert.equal(rig.root.visible,true);assert.ok(rig.root.position.z>E.z);assert.ok(Math.abs(rig.root.rotation.y-Math.PI)<1e-6);
+  script.tick(c,.57,0);assert.equal(spear.visible,false);
+  script.end(c);assert.equal(spear.parent,null);assert.equal(rig.root.visible,true);assert.equal(rig.weaponModel.visible,true);
+  const c2={...c,st:{}};script.tick(c2,.30,0);script.tick(c2,.46,0);const interrupted=c2.st.horizonSpear;script.end(c2);assert.equal(interrupted.parent,null);assert.equal(rig.root.visible,true);assert.equal(rig.weaponModel.visible,true);
+});
+
+test('Horizon Spear director fires the voiced sequence and five contacts exactly once', async () => {
+  const THREE=await import('three');const {UltimateDirector}=await vite.ssrLoadModule('/src/systems/UltimateDirector.ts');
+  const {CineOverlay}=await vite.ssrLoadModule('/src/ui/CineOverlay.ts');const {CineGrade}=await vite.ssrLoadModule('/src/world/CineGrade.ts');
+  const {ImpactFx}=await vite.ssrLoadModule('/src/world/ImpactFrames.ts');const {TimeScale}=await vite.ssrLoadModule('/src/core/TimeScale.ts');
+  const d=classDef('cavalier'),rig=new CharacterRig({archetype:'ronin',coatColor:d.swatches[0],trimColor:d.glow});rig.setHeroClass('cavalier',d.swatches[0],d.glow);const w=cloneWeapon(d.equip);rig.equipWeaponModel(w);
+  const scene=new THREE.Group();scene.add(rig.root);const foe=new THREE.Group();foe.position.z=5;foe.add(new THREE.Mesh(new THREE.BoxGeometry(1,2,1),new THREE.MeshBasicMaterial()));scene.add(foe);
+  const names=['begin','flash','hit','speed','scope','end','say'], old=Object.fromEntries(names.map(k=>[k,CineOverlay[k]]));
+  const punch=CineGrade.punch,trigger=ImpactFx.trigger,raf=globalThis.requestAnimationFrame,warn=console.warn,stop=TimeScale.hitStop,slow=TimeScale.slowMo;
+  const lines=[],hits=[],errors=[];let prepare=0, sawFlight=false,sawBlink=false,sawRear=false;
+  try {
+    for(const k of names)CineOverlay[k]=()=>{};CineGrade.punch=()=>{};ImpactFx.trigger=()=>{};TimeScale.hitStop=()=>{};TimeScale.slowMo=()=>{};console.warn=(...v)=>errors.push(v.join(' '));
+    const ctl={collectProps:()=>[],freeDistance:()=>Infinity,startCinematic:()=>{},endCinematic:()=>{},triggerShake:()=>{}};
+    const vfx=new Proxy({}, {get:()=>()=>{}}), voices={prepareCavalier:()=>prepare++,cavalier:k=>lines.push(k),stop:()=>{}};
+    const sound=new Proxy({voices},{get:(t,k)=>t[k]??(()=>{})});
+    globalThis.requestAnimationFrame=cb=>setImmediate(()=>{rig.actionPoseTimer-=.10;rig.updateLocomotion(.001,0,false,true,w.category);sawFlight ||= scene.children.some(x=>x!==rig.root&&x!==foe&&x.visible);sawBlink ||= !rig.root.visible;sawRear ||= rig.root.visible&&rig.root.position.z>5;cb(performance.now());});
+    const director=new UltimateDirector(new THREE.PerspectiveCamera(),ctl,vfx,sound);director.fx=new Proxy({}, {get:()=>()=>{}});
+    const home=rig.root.position.clone(),enemyHome=foe.position.clone();
+    await director.play({player:{root:rig.root,human:rig,beast:null,home},enemy:{root:foe,human:null,beast:null,home:enemyHome},weapon:w,color:0xffd36b,lethal:false,onHit:(i,n)=>hits.push([i,n])});
+    assert.equal(prepare,1);assert.deepEqual(lines,['throw','reveal','flurry']);assert.deepEqual(hits,Array.from({length:5},(_,i)=>[i,5]));
+    assert.ok(sawFlight&&sawBlink&&sawRear);assert.equal(scene.children.length,2);assert.equal(rig.root.visible,true);assert.equal(rig.weaponModel.visible,true);assert.ok(rig.root.position.distanceTo(home)<1e-6);assert.deepEqual(errors,[]);
+  } finally {Object.assign(CineOverlay,old);CineGrade.punch=punch;ImpactFx.trigger=trigger;globalThis.requestAnimationFrame=raf;console.warn=warn;TimeScale.hitStop=stop;TimeScale.slowMo=slow;}
+});

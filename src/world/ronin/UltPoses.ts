@@ -33,6 +33,7 @@ export interface UltPoseTarget {
   tilt: number;
   carry: number;
   twoHand: number;
+  shaft: number;
   leftOnRope: number;
   footL: Foot;
   footR: Foot;
@@ -389,6 +390,28 @@ export function ultPose(id: UltId, u: number, A: UltPoseTarget, t: number, X: Ul
     }
 
     // ---------------------------------------------------------------------------------------------------------------
+    case 'horizon': {
+      // Wind up and release, empty-handed blink, catch, then five precise thrusts.
+      const wind = ease(seg(u, .22, .31)) * (1 - ease(seg(u, .32, .37)));
+      const release = ease(seg(u, .31, .36));
+      let jab = 0;
+      for (const hit of impacts) {
+        if (u >= hit - .026 && u <= hit + .023)
+          jab = Math.max(jab, Math.sin(Math.PI * seg(u, hit - .026, hit + .023)));
+      }
+      A.pelvisY = -.14 - .08 * jab; A.pelvisYaw = -.30;
+      A.chestYaw = -.50 + .18 * wind + .06 * jab; A.headYaw = -A.chestYaw * .9;
+      A.chestPitch = .05 + .15 * jab; A.headPitch = -.06;
+      A.handR.set(-.31 + .12 * jab, .31 + .06 * wind, .16 - .28 * wind + .38 * jab + .12 * release * (1 - seg(u,.37,.56)));
+      A.swordF.set(.48, .04 + .10 * wind, .88).normalize();
+      A.swordUp.set(0, 1, 0); A.handL.copy(A.handR).addScaledVector(A.swordF, .40);
+      A.twoHand = 1; A.shaft = 1; A.poleR.set(-.8, -.1, -.6); A.poleL.set(.7, -.5, -.3);
+      feet(A, [.20, .30 + .17 * jab, .12], [-.25, -.30, -.65]);
+      X.hideWeapon = u >= .34 && u < .57;
+      X.snap = true;
+      break;
+    }
+
     case 'daggers': {
       // Crouched stalk -> vanish -> poised behind the target -> close twin stab.
       const ready = ease(seg(u, 0, .16));

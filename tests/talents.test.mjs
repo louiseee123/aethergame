@@ -367,3 +367,17 @@ test('all key-holder dialogue has bundled recordings', async () => {
     }
   });
 });
+
+test('Cavalier recordings are bundled, vary on attacks and obey mute', async () => {
+  const {readFile,access}=await import('node:fs/promises');
+  const manifest=JSON.parse(await readFile(new URL('../src/assets/voice/manifest.json',import.meta.url),'utf8'));
+  const {VoiceBank}=await vite.ssrLoadModule('/src/core/VoiceBank.ts');
+  assert.equal(manifest.hero.cavalier_attack.length,3);
+  for(const clip of manifest.hero.cavalier_attack){assert.ok(clip.d>0);await access(new URL(`../src/assets/voice/${clip.f}`,import.meta.url));}
+  for(const kind of ['throw','reveal','flurry'])await access(new URL(`../src/assets/voice/cavalier/ultimate_${kind}.mp3`,import.meta.url));
+  const bank=Object.create(VoiceBank.prototype),played=[];
+  Object.assign(bank,{enabled:true,man:manifest,lastPick:new Map(),heroFree:0,heroRate:1,play:clip=>{played.push(clip.f);return clip.d}});
+  bank.hero('cavalier_attack',{force:true});bank.hero('cavalier_attack',{force:true});assert.notEqual(played[0],played[1]);
+  bank.cavalier('throw');assert.equal(played.at(-1),'cavalier/ultimate_throw.mp3');
+  bank.enabled=false;bank.hero('cavalier_attack',{force:true});bank.cavalier('flurry');assert.equal(played.length,3);
+});
