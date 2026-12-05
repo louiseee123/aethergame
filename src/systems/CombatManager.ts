@@ -44,6 +44,11 @@ import { ThirdPersonCameraController } from './ThirdPersonCameraController';
 import { TurnManager } from './TurnManager';
 import { WeaponManager } from './WeaponManager';
 
+/** Only ordinary gauntlet attacks use the punch pool; skills have their own voice path. */
+export function boxerAttackBark(heroClass: string, actionType: string, weaponSubType: string): string | null {
+  return heroClass === 'boxer' && actionType === 'attack' && weaponSubType === 'Gauntlet' ? 'boxer_punch' : null;
+}
+
 export interface BattleRewardSummary {
   enemyName: string;
   enemyArchetype: string;
@@ -961,7 +966,7 @@ export class CombatManager {
           this.uiHooks.onBattleLog(`Quick Sidestep! ${targetName} reduces incoming damage by 40%!`, 'status');
         } else {
           this.playerComboCount = 0; // Unblocked hit resets combo chain
-          this.sound.voices?.hero('hurt', { delay: 0.12 });
+          this.sound.voices?.hero(this.stats.heroClass === 'boxer' ? 'boxer_hurt' : 'hurt', { delay: 0.12 });
         }
         if (isPlayer) {
           this.enemyCtrl!.triggerHitFlash();
@@ -1062,8 +1067,8 @@ export class CombatManager {
       speed: speedBoost,
       onStrikeStart: () => {
         if (isPlayer) {
-          const line = (this.stats.heroClass === 'cavalier' && weapon.subType === 'Spear' ? 'cavalier_attack' : null) ?? this.celestialVoice(skill?.id) ?? (skill?.id.startsWith('talent_') ? 'talent_attack' : null);
-          this.sound.voices?.hero(line ?? (calc.hit && calc.isCritical ? 'crit' : isHeavy ? 'heavy' : 'atk'), line ? { force: true } : skill ? { chance: 1 } : {});
+          const line = boxerAttackBark(this.stats.heroClass, action.type, weapon.subType) ?? (this.stats.heroClass === 'cavalier' && weapon.subType === 'Spear' ? 'cavalier_attack' : null) ?? this.celestialVoice(skill?.id) ?? (skill?.id.startsWith('talent_') ? 'talent_attack' : null);
+          this.sound.voices?.hero(line ?? (calc.hit && calc.isCritical ? 'crit' : isHeavy ? 'heavy' : 'atk'), line === 'boxer_punch' ? {} : line ? { force: true } : skill ? { chance: 1 } : {});
         }
         else {
           this.foeBark(isHeavy ? 'heavy' : 'atk');
@@ -1189,6 +1194,7 @@ export class CombatManager {
       const counterDamage = isPlayer ? calc.counterDamageToAttacker : this.outgoingDamage(calc.counterDamageToAttacker);
       if (isPlayer) {
         this.playerCtrl.rig.triggerHitFlash();
+        if (this.stats.heroClass === 'boxer') this.sound.voices?.hero('boxer_hurt', { delay: 0.12 });
         this.stats.base.hp = Math.max(0, this.stats.base.hp - counterDamage);
       } else {
         this.enemyCtrl.triggerHitFlash();

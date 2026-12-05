@@ -36,6 +36,8 @@ export function lineHash(text: string): string {
 /** how often the hero shouts for each kind of moment, and how much it matters (a louder moment cuts a quieter shout) */
 const HERO: Record<string, { chance: number; prio: number }> = {
   atk: { chance: 0.4, prio: 0 },
+  boxer_punch: { chance: 1, prio: 0 },
+  boxer_hurt: { chance: 1, prio: 1 },
   heavy: { chance: 0.6, prio: 1 },
   crit: { chance: 0.7, prio: 1 },
   hurt: { chance: 0.55, prio: 1 },
@@ -52,6 +54,12 @@ const HERO: Record<string, { chance: number; prio: number }> = {
   tame: { chance: 1, prio: 3 },
   ult: { chance: 1, prio: 4 },
   unseal: { chance: 1, prio: 4 },
+};
+
+/** Boxer battle barks share the arrival actor; skill and combo lines are separate. */
+export const BOXER_BARKS: Record<'boxer_punch' | 'boxer_hurt', VoiceClip[]> = {
+  boxer_punch: [2.736, 3.456, 3.744, 2.064, 4.104, 2.736].map((d, i) => ({ f: `boxer/punch_${i + 1}.mp3`, d })),
+  boxer_hurt: [3.576, 2.064, 1.2, 2.64, 3.168, 1.8].map((d, i) => ({ f: `boxer/hit_${i + 1}.mp3`, d })),
 };
 
 /** how often a foe shouts for each kind of moment, and how much it matters on the foes' channel */
@@ -117,6 +125,7 @@ export class VoiceBank {
     void this.loading.then(() => {
       if (!this.man) return;
       for (const list of Object.values(this.man.hero)) for (const c of list) void this.bytes(c.f).catch(() => undefined);
+      for (const list of Object.values(BOXER_BARKS)) for (const c of list) void this.bytes(c.f).catch(() => undefined);
       for (const name of ['veil', 'strike', 'finale']) void this.bytes(`assassin/${name}.mp3`).catch(() => undefined);
       for (const name of ['ultimate_throw', 'ultimate_reveal', 'ultimate_flurry']) void this.bytes(`cavalier/${name}.mp3`).catch(() => undefined);
       for (const name of ['justice_charge', 'justice_fire', 'justice_end']) void this.bytes(`celestial/${name}.mp3`).catch(() => undefined);
@@ -138,6 +147,7 @@ export class VoiceBank {
   public prepareArrival(heroClass?: string): void {
     if (heroClass === 'boxer') {
       for (const name of ['arrival', 'roar']) void this.buffer(`boxer/${name}.mp3`);
+      for (const list of Object.values(BOXER_BARKS)) for (const c of list) void this.buffer(c.f);
     } else {
       for (const name of ['where', 'hands', 'realm']) void this.buffer(`arrival/${name}.mp3`);
     }
@@ -239,14 +249,15 @@ export class VoiceBank {
 
   /** the hero shouts: `kind` picks the set, `chance` the odds (default per kind), `force` ignores the odds and the quiet beat between shouts */
   public hero(kind: string, o: { chance?: number; delay?: number; force?: boolean } = {}): number {
-    if (!this.enabled || !this.man) return 0;
-    const list = this.man.hero[kind];
+    if (!this.enabled) return 0;
+    const list = BOXER_BARKS[kind as keyof typeof BOXER_BARKS] ?? this.man?.hero[kind];
     if (!list || !list.length) return 0;
     const r = HERO[kind] ?? { chance: 1, prio: 4 };
     const now = performance.now();
     if (!o.force) {
       if (Math.random() > (o.chance ?? r.chance)) return 0;
-      if (now < this.heroFree) return 0;
+      // A hit may interrupt a lower-priority punch, but not a cinematic or another reaction.
+      if (now < this.heroFree && !(kind === 'boxer_hurt' && this.cur && now < this.cur.until && this.cur.prio < r.prio)) return 0;
     }
     // never the same take twice in a row
     let i = Math.floor(Math.random() * list.length);

@@ -381,3 +381,28 @@ test('Cavalier recordings are bundled, vary on attacks and obey mute', async () 
   bank.cavalier('throw');assert.equal(played.at(-1),'cavalier/ultimate_throw.mp3');
   bank.enabled=false;bank.hero('cavalier_attack',{force:true});bank.cavalier('flurry');assert.equal(played.length,3);
 });
+
+test('Boxer punch and hurt pools use their own recordings without assigning skills or combos', async () => {
+  const {access}=await import('node:fs/promises');
+  const {VoiceBank,BOXER_BARKS}=await vite.ssrLoadModule('/src/core/VoiceBank.ts');
+  const {boxerAttackBark}=await vite.ssrLoadModule('/src/systems/CombatManager.ts');
+  assert.equal(boxerAttackBark('boxer','attack','Gauntlet'),'boxer_punch');
+  assert.equal(boxerAttackBark('boxer','skill','Gauntlet'),null);
+  assert.equal(boxerAttackBark('boxer','attack','Spear'),null);
+  assert.equal(boxerAttackBark('mage','attack','Gauntlet'),null);
+  for(const kind of ['boxer_punch','boxer_hurt']){
+    assert.equal(BOXER_BARKS[kind].length,6);
+    for(const clip of BOXER_BARKS[kind]){assert.ok(clip.d>0);await access(new URL(`../src/assets/voice/${clip.f}`,import.meta.url));}
+  }
+  const bank=Object.create(VoiceBank.prototype),played=[];
+  Object.assign(bank,{enabled:true,man:{hero:{atk:[{f:'other.mp3',d:1}],ult:[{f:'ult.mp3',d:1}]}},lastPick:new Map(),heroFree:0,heroRate:1,cur:null,play:(clip,prio,delay,gain,rate)=>{played.push({clip,prio,rate});return clip.d}});
+  bank.hero('boxer_punch',{force:true});bank.hero('boxer_punch',{force:true});
+  assert.notEqual(played[0].clip.f,played[1].clip.f);assert.match(played[0].clip.f,/boxer\/punch_/);
+  bank.hero('boxer_hurt',{force:true});assert.match(played.at(-1).clip.f,/boxer\/hit_/);
+  bank.hero('ult',{force:true});assert.equal(played.at(-1).clip.f,'ult.mp3');
+  bank.hero('atk',{force:true});assert.equal(played.at(-1).clip.f,'other.mp3');
+  bank.enabled=false;bank.hero('boxer_punch',{force:true});assert.equal(played.length,5);
+  bank.enabled=true;bank.heroFree=performance.now()+10000;bank.cur={prio:0,until:performance.now()+5000};
+  assert.equal(bank.hero('boxer_punch'),0);assert.ok(bank.hero('boxer_hurt')>0,'hurt can interrupt punch');
+  bank.cur={prio:4,until:performance.now()+5000};assert.equal(bank.hero('boxer_hurt'),0,'cinematics are not interrupted');
+});
