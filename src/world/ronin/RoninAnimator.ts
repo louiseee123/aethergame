@@ -2885,6 +2885,11 @@ export class RoninAnimator {
     // apply: socket orientation relative to forearm so hand+blade follow the spring
     _q1.copy(qChest).multiply(qForeChest).invert();
     rig.weaponSocket.quaternion.copy(_q1).multiply(this.sword.q);
+    if (this.isHero && rig.heroClass === 'boxer' && this.fists) {
+      // Boxing gloves are worn over the hand, not gripped like a sword:
+      // +Z points down the forearm's -Y axis and stays there during strikes.
+      rig.weaponSocket.quaternion.setFromAxisAngle(X_AXIS, Math.PI / 2);
+    }
 
     // ---- left arm ----
     const handL = _hl.copy(P.handL);
@@ -2926,6 +2931,9 @@ export class RoninAnimator {
     const qForeL = _q3.copy(_qU).multiply(_qL); // chest frame
     _q1.copy(qChest).multiply(qForeL).invert().multiply(this.sword.q); // grip orientation in forearm frame
     this.model.leftHand.quaternion.copy(WRIST_FORWARD).slerp(_q1, sstep(0.05, 0.9, grip));
+    if (this.isHero && rig.heroClass === 'boxer' && this.fists) {
+      this.model.leftHand.quaternion.setFromAxisAngle(X_AXIS, Math.PI / 2);
+    }
     if (this.isHero && rig.heroClass === 'celestial' && this.light) {
       const casting = inp.action.startsWith('light_') || inp.action.startsWith('ult_') || inp.action === 'cast';
       const desiredWrist = casting && inp.actionU >= 0

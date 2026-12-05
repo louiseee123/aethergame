@@ -789,3 +789,30 @@ test('boxer face features conform to and follow the head, and gloves remain pair
   rig.setLook({...DEFAULT_LOOK,skin:5,helm:2});assert.equal(face.material.color.getHex(),0x52352e);assert.equal(eye.parent,head);
   const out=new THREE.Vector3(),dir=new THREE.Vector3();rig.ronin.eyeWorld(out,dir);assert.ok(out.toArray().every(Number.isFinite));assert.ok(Math.abs(dir.length()-1)<1e-6);
 });
+
+test('boxer gloves track their forearms in idle, locomotion, attacks and the opening view', async () => {
+  const THREE=await import('three');const {ArrivalViewModel}=await vite.ssrLoadModule('/src/systems/ArrivalViewModel.ts');
+  const d=classDef('boxer'),rig=new CharacterRig({archetype:'ronin',coatColor:d.swatches[0],trimColor:d.glow});
+  rig.setHeroClass('boxer',d.swatches[0],d.glow);const w=cloneWeapon(d.equip);rig.equipWeaponModel(w);
+  const check=()=>{
+    for(const hand of [rig.weaponSocket,rig.leftHandModel]){
+      const axis=new THREE.Vector3(0,0,1).applyQuaternion(hand.quaternion);
+      assert.ok(axis.dot(new THREE.Vector3(0,-1,0))>.99999,'glove follows forearm, not weapon aim');
+      assert.ok(hand.getObjectByName('boxer-glove-cuff'));
+    }
+    finiteRig(rig.root);
+  };
+  for(const [speed,combat] of [[0,false],[0,true],[.5,false],[1,false]]){for(let i=0;i<90;i++)rig.updateLocomotion(1/60,speed,false,combat,'melee');check();}
+  for(const action of ['slash','thrust','heavy_slash','spin_slash','guard','ult_flurry']){
+    rig.playActionAnimation(action,1);for(let i=0;i<50;i++){rig.updateLocomotion(1/60,0,false,true,'melee');if(i%10===0)check();}rig.stopActionAnimation();
+  }
+  const previous=globalThis.window;globalThis.window={innerWidth:900,innerHeight:760};
+  try {
+    const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera();const view=new ArrivalViewModel(scene,cam,rig);
+    view.update(4.5,false);assert.equal(view.openHand,null,'boxing gloves do not open into exposed fingers');
+    assert.ok(view.left.getObjectByName('boxer-glove'));assert.ok(view.right.getObjectByName('boxer-glove'));
+    const leftCopy=view.left.children.find(x=>x.getObjectByName('boxer-glove'));
+    assert.ok(new THREE.Vector3(0,0,1).applyQuaternion(leftCopy.quaternion).dot(new THREE.Vector3(0,-1,0))>.99999);
+    view.dispose();assert.equal(cam.parent,null);
+  } finally {globalThis.window=previous;}
+});

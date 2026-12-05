@@ -40,46 +40,48 @@ export class ArrivalViewModel {
     for (const child of rig.leftForearm.children) {
       const copy = child.clone(true);
       if (child === rig.leftHandModel) {
-        copy.rotation.set(0, 0, 0);
+        copy.rotation.set(rig.heroClass === 'boxer' ? Math.PI / 2 : 0, 0, 0);
         copy.scale.multiplyScalar(1.12);
-        // The gameplay rig uses a closed fist. For the moment of discovery, open that hand
-        // while retaining the selected class's bracer, glove material and any extra gauntlet.
-        let glove: THREE.Material | null = null;
-        copy.traverse((part) => {
-          if (!glove && part instanceof THREE.Mesh) glove = Array.isArray(part.material) ? part.material[0] : part.material;
-        });
-        this.closedHand = copy.children[0] ?? null;
-        const castingHand = copy.getObjectByName('casting-open-hand');
-        if (castingHand) castingHand.visible = false;
-        const offhandWeapon = copy.getObjectByName('offhand-weapon');
-        if (offhandWeapon) offhandWeapon.visible = false;
-        const source = glove ?? new THREE.MeshStandardMaterial({ color: 0x47404c });
-        if (!glove) this.materials.add(source);
-        const palm = new THREE.Group();
-        const add = (geo: THREE.BufferGeometry, x: number, y: number, z: number, rz = 0): THREE.Mesh => {
-          this.geometries.add(geo);
-          const mesh = new THREE.Mesh(geo, source);
-          mesh.position.set(x, y, z);
-          mesh.rotation.z = rz;
-          palm.add(mesh);
-          return mesh;
-        };
-        const palmMesh = add(new THREE.SphereGeometry(1, 10, 8), 0, -0.06, 0);
-        palmMesh.scale.set(0.082, 0.1, 0.035);
-        for (let i = 0; i < 4; i++) {
-          const length = [0.095, 0.13, 0.14, 0.11][i];
-          const finger = add(new THREE.CapsuleGeometry(0.017, length, 3, 7), (i - 1.5) * 0.037, -0.15 - length * 0.38, 0, (i - 1.5) * 0.045);
-          // Bend from the knuckle, not the centre of the finger.
-          const pivot = new THREE.Group();
-          pivot.position.set(finger.position.x, -0.15, 0);
-          finger.position.set(0, -length * 0.38, 0);
-          palm.add(pivot);
-          pivot.add(finger);
-          this.fingers.push(pivot);
+        if (rig.heroClass !== 'boxer') {
+          // The gameplay rig uses a closed fist. For the moment of discovery, open that hand
+          // while retaining the selected class's bracer, glove material and any extra gauntlet.
+          let glove: THREE.Material | null = null;
+          copy.traverse((part) => {
+            if (!glove && part instanceof THREE.Mesh) glove = Array.isArray(part.material) ? part.material[0] : part.material;
+          });
+          this.closedHand = copy.children[0] ?? null;
+          const castingHand = copy.getObjectByName('casting-open-hand');
+          if (castingHand) castingHand.visible = false;
+          const offhandWeapon = copy.getObjectByName('offhand-weapon');
+          if (offhandWeapon) offhandWeapon.visible = false;
+          const source = glove ?? new THREE.MeshStandardMaterial({ color: 0x47404c });
+          if (!glove) this.materials.add(source);
+          const palm = new THREE.Group();
+          const add = (geo: THREE.BufferGeometry, x: number, y: number, z: number, rz = 0): THREE.Mesh => {
+            this.geometries.add(geo);
+            const mesh = new THREE.Mesh(geo, source);
+            mesh.position.set(x, y, z);
+            mesh.rotation.z = rz;
+            palm.add(mesh);
+            return mesh;
+          };
+          const palmMesh = add(new THREE.SphereGeometry(1, 10, 8), 0, -0.06, 0);
+          palmMesh.scale.set(0.082, 0.1, 0.035);
+          for (let i = 0; i < 4; i++) {
+            const length = [0.095, 0.13, 0.14, 0.11][i];
+            const finger = add(new THREE.CapsuleGeometry(0.017, length, 3, 7), (i - 1.5) * 0.037, -0.15 - length * 0.38, 0, (i - 1.5) * 0.045);
+            // Bend from the knuckle, not the centre of the finger.
+            const pivot = new THREE.Group();
+            pivot.position.set(finger.position.x, -0.15, 0);
+            finger.position.set(0, -length * 0.38, 0);
+            palm.add(pivot);
+            pivot.add(finger);
+            this.fingers.push(pivot);
+          }
+          add(new THREE.CapsuleGeometry(0.021, 0.09, 3, 7), -0.09, -0.055, 0, -0.8);
+          copy.add(palm);
+          this.openHand = palm;
         }
-        add(new THREE.CapsuleGeometry(0.021, 0.09, 3, 7), -0.09, -0.055, 0, -0.8);
-        copy.add(palm);
-        this.openHand = palm;
       }
       this.left.add(copy);
     }

@@ -132,10 +132,22 @@ export class VoiceBank {
 
   public warmArrival(): void {
     for (const name of ['where', 'hands', 'realm']) void this.bytes(`arrival/${name}.mp3`).catch(() => undefined);
+    for (const name of ['arrival', 'roar']) void this.bytes(`boxer/${name}.mp3`).catch(() => undefined);
   }
 
-  public prepareArrival(): void {
-    for (const name of ['where', 'hands', 'realm']) void this.buffer(`arrival/${name}.mp3`);
+  public prepareArrival(heroClass?: string): void {
+    if (heroClass === 'boxer') {
+      for (const name of ['arrival', 'roar']) void this.buffer(`boxer/${name}.mp3`);
+    } else {
+      for (const name of ['where', 'hands', 'realm']) void this.buffer(`arrival/${name}.mp3`);
+    }
+  }
+
+  /** The Boxer has his own Cebuano reaction to arriving and the roar. */
+  public boxerArrival(kind: 'arrival' | 'roar'): void {
+    if (!this.enabled) return;
+    const lengths = { arrival: 4.248, roar: 7.896 };
+    this.play({ f: `boxer/${kind}.mp3`, d: lengths[kind] }, 4, 0, 1, this.heroRate);
   }
 
   /** Predecode the Assassin's authored ultimate lines after the audio context is unlocked. */

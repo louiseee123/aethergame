@@ -17,9 +17,9 @@ test('roar and crowd stay at the hero’s eyes until the spoken village reveal',
   for (const name of ['begin', 'flash', 'say', 'showTitle', 'end']) CineOverlay[name] = () => {};
   const rig = { root: new THREE.Group(), leftForearm: new THREE.Group(), rightForearm: new THREE.Group(), leftArm: new THREE.Group(), rightArm: new THREE.Group(), stopActionAnimation() {} };
   const player = { rig, position: new THREE.Vector3(-1, 0, -8), facingYaw: -.5, setControlsEnabled() {}, finishSkyfall() {} };
-  let shot, roar = 0, restored = 0;
+  let shot, roar = 0, restored = 0; const genericLines = [];
   const camera = { camera: new THREE.PerspectiveCamera(), groundAt: () => 0, startCinematic: fn => { shot = fn; }, endCinematic() {}, beginArrivalShot() {} };
-  const film = new ArrivalCinematic(player, camera, { arrival() {}, stop() {} }, { playMonsterRoar() {}, playSlamBoom() {} }, new THREE.Scene(), () => ({ position: new THREE.Vector3(DEN_X, 0, DEN_Z), voice: 'test' }), () => {}, () => { roar++; }, () => {}, () => { restored++; });
+  const film = new ArrivalCinematic(player, camera, { arrival: line => genericLines.push(line), stop() {} }, { playMonsterRoar() {}, playSlamBoom() {} }, new THREE.Scene(), () => ({ position: new THREE.Vector3(DEN_X, 0, DEN_Z), voice: 'test' }), () => {}, () => { roar++; }, () => {}, () => { restored++; });
   film.start(); film.landed(); film.update(13.5);
   const pose = { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 0, roll: 0, shake: 0 };
   shot(0, pose);
@@ -28,6 +28,7 @@ test('roar and crowd stay at the hero’s eyes until the spoken village reveal',
   assert.equal(film.viewModel.root.visible, true);
   assert.equal(roar, 1);
   film.update(6.2); shot(0, pose);
+  assert.deepEqual(genericLines, ['where', 'hands', 'realm']);
   assert.ok(pose.pos.z < -8); // pullback begins only after the line at 19.5 seconds
   film.skip();
   assert.equal(restored, 1);
@@ -61,4 +62,36 @@ test('lair gloom is local, reversible and yields to cinematic stage lighting', a
   day.stageDark = true;
   day.update(.016, new THREE.Vector3(DEN_X, 0, DEN_Z));
   assert.equal(scene.fog.density, day.stageDensity);
+});
+
+test('Boxer arrival uses the two Cebuano lines without interrupting them with generic narration', () => {
+  const originalWindow=globalThis.window,originalDocument=globalThis.document;
+  globalThis.window={innerWidth:1280,innerHeight:720};globalThis.document={body:{appendChild(){}},createElement:()=>({addEventListener(){},remove(){}})};
+  const methods=['begin','flash','say','showTitle','end'],original=Object.fromEntries(methods.map(k=>[k,CineOverlay[k]]));
+  const lines=[],subtitles=[],events=[];for(const k of methods)CineOverlay[k]=()=>{};CineOverlay.say=(text)=>subtitles.push(text);
+  try {
+    const rig={heroClass:'boxer',root:new THREE.Group(),leftForearm:new THREE.Group(),rightForearm:new THREE.Group(),leftArm:new THREE.Group(),rightArm:new THREE.Group(),stopActionAnimation(){}};
+    const player={rig,position:new THREE.Vector3(),facingYaw:0,setControlsEnabled(){},finishSkyfall(){}};
+    const camera={camera:new THREE.PerspectiveCamera(),groundAt:()=>0,startCinematic(){},endCinematic(){},beginArrivalShot(){}};
+    const voices={arrival:k=>lines.push('generic:'+k),boxerArrival:k=>lines.push(k),stop:()=>events.push('stop')};
+    const film=new ArrivalCinematic(player,camera,voices,{playMonsterRoar:()=>events.push('roar'),playSlamBoom(){}},new THREE.Scene(),()=>null,()=>events.push('finish'),()=>events.push('crowd'),()=>{},()=>events.push('restore'));
+    film.start();film.landed();film.update(1.1);assert.deepEqual(lines,['arrival']);
+    film.update(3);assert.deepEqual(lines,['arrival'],'no hands line cuts off the Boxer');
+    film.update(8);assert.deepEqual(events.slice(0,2),['roar','crowd']);assert.deepEqual(lines,['arrival']);
+    film.update(.6);assert.deepEqual(lines,['arrival','roar']);
+    film.update(7);assert.deepEqual(lines,['arrival','roar'],'no English realm voice cuts off the reaction');
+    assert.match(subtitles[0],/Hala, bai/);assert.match(subtitles.at(-1),/patay ko ani ron/);
+    film.skip();assert.ok(events.includes('stop'));assert.ok(events.includes('restore'));assert.equal(rig.root.visible,true);
+  } finally {Object.assign(CineOverlay,original);globalThis.window=originalWindow;globalThis.document=originalDocument;}
+});
+
+test('Boxer arrival recordings preload separately and use the normal mute and pitch controls', async () => {
+  const {VoiceBank}=await vite.ssrLoadModule('/src/core/VoiceBank.ts');const {access}=await import('node:fs/promises');
+  for(const name of ['arrival','roar'])await access(new URL(`../src/assets/voice/boxer/${name}.mp3`,import.meta.url));
+  const bank=Object.create(VoiceBank.prototype),decoded=[],played=[];
+  Object.assign(bank,{enabled:true,heroRate:.9,buffer:f=>{decoded.push(f);return Promise.resolve(null)},play:(...args)=>played.push(args)});
+  bank.prepareArrival('boxer');assert.deepEqual(decoded,['boxer/arrival.mp3','boxer/roar.mp3']);
+  decoded.length=0;bank.prepareArrival('samurai');assert.deepEqual(decoded,['arrival/where.mp3','arrival/hands.mp3','arrival/realm.mp3']);
+  bank.boxerArrival('arrival');bank.boxerArrival('roar');assert.deepEqual(played.map(x=>x[0].f),['boxer/arrival.mp3','boxer/roar.mp3']);assert.equal(played[0][4],.9);
+  bank.enabled=false;bank.boxerArrival('roar');assert.equal(played.length,2);
 });

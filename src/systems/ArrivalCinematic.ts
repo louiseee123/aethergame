@@ -17,6 +17,7 @@ export class ArrivalCinematic {
   private t = 0;
   private landedAt = -1;
   private beat = 0;
+  private boxerRoarSpoken = false;
   private skipButton: HTMLButtonElement | null = null;
   private viewModel: ArrivalViewModel | null = null;
   private readonly origin = new THREE.Vector3();
@@ -43,6 +44,7 @@ export class ArrivalCinematic {
     this.t = 0;
     this.landedAt = -1;
     this.beat = 0;
+    this.boxerRoarSpoken = false;
     this.rootWasVisible = this.player.rig.root.visible;
     this.origin.copy(this.player.position);
     this.origin.y = this.camera.groundAt(this.origin.x, this.origin.z);
@@ -109,13 +111,20 @@ export class ArrivalCinematic {
     if (airborne) return;
     if (t >= 1 && this.beat < 1) {
       this.beat = 1;
-      CineOverlay.say('Where... am I?', 3000);
-      this.voices.arrival('where');
+      if (this.player.rig.heroClass === 'boxer') {
+        CineOverlay.say('Hala, bai, nganong naabot man ko diri, yawa?', 5000);
+        this.voices.boxerArrival('arrival');
+      } else {
+        CineOverlay.say('Where... am I?', 3000);
+        this.voices.arrival('where');
+      }
     }
     if (t >= 4 && this.beat < 2) {
       this.beat = 2;
-      CineOverlay.say('These hands... and this weapon. None of it feels familiar.', 5200);
-      this.voices.arrival('hands');
+      if (this.player.rig.heroClass !== 'boxer') {
+        CineOverlay.say('These hands... and this weapon. None of it feels familiar.', 5200);
+        this.voices.arrival('hands');
+      }
     }
     if (t >= 12 && this.beat < 3) {
       this.beat = 3;
@@ -125,10 +134,17 @@ export class ArrivalCinematic {
       this.sound.playSlamBoom();
       CineOverlay.say('[A tremendous roar shakes the ground]', 3200);
     }
+    if (this.player.rig.heroClass === 'boxer' && t >= 12.6 && !this.boxerRoarSpoken) {
+      this.boxerRoarSpoken = true;
+      CineOverlay.say('Hala ataya, unsa man to? Yawa na ni ron, nanagan man to sila, boanga, patay ko ani ron!', 9100);
+      this.voices.boxerArrival('roar');
+    }
     if (t >= 19.5 && this.beat < 4) {
       this.beat = 4;
-      CineOverlay.say("Those people down there... they need help. Whatever brought me here, I won't let this realm fall.", 8300);
-      this.voices.arrival('realm');
+      if (this.player.rig.heroClass !== 'boxer') {
+        CineOverlay.say("Those people down there... they need help. Whatever brought me here, I won't let this realm fall.", 8300);
+        this.voices.arrival('realm');
+      }
     }
     if (t >= 25 && this.beat < 5) {
       this.beat = 5;

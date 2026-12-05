@@ -375,7 +375,7 @@ export class Game {
         this.gameStarted = true;
         this.player.setControlsEnabled(false);
         this.sound.startAmbientWind();
-        this.voices.prepareArrival();
+        this.voices.prepareArrival(cls);
         this.arriveAtVillage(13);
         this.arrivalFilm.start();
         // the primer comes up over the first seconds of the adventure (unless the player asked never to see it again)
