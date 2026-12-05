@@ -126,9 +126,11 @@ def head_base(kind, role, mat, accent):
         plate(role,'steel2',[(-.09,-.015),(0,-.035),(.09,-.015),(.07,-.105),(0,-.14),(-.07,-.105)],.205,.018,.006)
         for s in [-1,1]: stroke(role,'gold',mirrored([(.11,.02),(.085,-.08),(.02,-.13)],s),.22,.008)
     elif kind == 'assassin':
-        plate(role,'voidFace',[(-.15,.09),(-.10,.17),(0,.12),(.10,.17),(.15,.09),(.11,-.11),(0,-.16),(-.11,-.11)],.16,.045,.01)
-        plate(role,'blk2',[(-.12,-.01),(0,-.035),(.12,-.01),(.085,-.11),(0,-.15),(-.085,-.11)],.20,.018,.006)
-        for s in [-1,1]: stroke(role,'lilac',mirrored([(.12,.1),(.055,.04),(.11,-.03),(.045,-.10)],s),.21,.008)
+        # A visible brow and fitted leather half-mask within the hood.
+        plate(role,'face',[(-.12,.12),(-.09,.16),(.09,.16),(.12,.12),(.10,-.06),(0,-.14),(-.10,-.06)],.159,.035,.008)
+        plate(role,'leatherDark',[(-.125,.01),(0,-.015),(.125,.01),(.10,-.105),(0,-.16),(-.10,-.105)],.191,.024,.007)
+        for s in [-1,1]: stroke(role,'trim',mirrored([(.11,-.02),(.085,-.09),(.015,-.13)],s),.208,.005)
+        stroke(role,'lacRed',[(-.07,-.04),(0,-.055),(.07,-.04)],.212,.006)
     else: # mage, a hooded arcane mask
         plate(role,'blk2',[(-.14,.10),(-.09,.16),(.09,.16),(.14,.10),(.11,-.09),(0,-.16),(-.11,-.09)],.16,.045,.012)
         plate(role,'voidFace',[(-.115,.08),(-.03,.06),(0,.045),(.03,.06),(.115,.08),(.10,.015),(0,0),(-.10,.015)],.19,.012,.003)
@@ -166,7 +168,11 @@ def shoulders(k, mat, trim, kind):
         # A closed, curved pauldron surrounds the shoulder pivot; the layered
         # panels below sit on it instead of floating in front of the sleeve.
         shell(role,mat,[(.12,.10,.10),(.07,.15,.14),(-.05,.15,.14),(-.16,.115,.11)],18)
-        if kind=='samurai':
+        if kind=='assassin':
+            shell(role,'leatherDark',[(.09,.105,.105),(.03,.125,.12),(-.10,.12,.115),(-.15,.10,.10)],18)
+            for i in range(3):
+                stroke(role,'trim',mirrored([(-.075,-.025-i*.035),(.075,-.025-i*.035)],side),.12,.005)
+        elif kind=='samurai':
             for i in range(3):
                 y=.055-i*.085; w=.22+i*.035
                 plate(role,mat,mirrored([(-.12,y+.035),(.13,y+.035),(.16+i*.01,y-.055),(-.14,y-.06)],side),.08+i*.008,.035,.007)
@@ -219,7 +225,10 @@ def torso(k):
         elif k=='mage':
             plate('torso','gold',[(-.065,.35),(0,.43),(.065,.35),(0,.27)],.30,.02,.004)
         elif k=='assassin':
-            for s in [-1,1]: stroke('torso','lilac',mirrored([(.04,.40),(.16,.26),(.09,.18),(.16,.04)],s),.30,.014)
+            stroke('torso','leather',[(-.23,.45),(.20,.02)],.30,.048)
+            stroke('torso','lacRed',[(.23,.44),(-.17,.03)],.302,.027)
+            for i in range(4): stud('torso','trim',-.18+i*.095,.40-i*.095,.31,.009)
+            plate('torso','trim',[(-.035,.25),(0,.285),(.035,.25),(0,.215)],.315,.012,.003)
     # Built-up back panel, visible while following the hero in third person.
     plate('torso', main, [(-.22,.48),(-.18,.54),(.18,.54),(.22,.48),(.18,.04),(0,-.08),(-.18,.04)], -.218, .045, .009)
     plate('torso', edge, [(-.17,.40),(0,.33),(.17,.40),(.14,.12),(0,.015),(-.14,.12)], -.247, .015, .004)
@@ -262,11 +271,24 @@ def helmets(k):
             stroke(r,'trim',[(-.21,.12),(0,.23),(.21,.12)],.09,.018)
         plate('head2','gold',[(-.15,.30),(-.14,.43),(.14,.43),(.15,.30),(.13,.32),(.12,.41),(-.12,.41),(-.13,.32)],.01,.015,.004)
     elif k=='assassin':
-        for r in ('head0','head1','head2'):
-            plate(r,'blk',[(-.21,.06),(-.18,.26),(-.09,.38),(0,.43),(.09,.38),(.18,.26),(.21,.06),(.16,.11),(.12,.25),(-.12,.25),(-.16,.11)],-.03,.13,.01)
-        for s in [-1,1]:
-            plate('head0','lilac',mirrored([(.12,.18),(.23,.30),(.28,.40),(.21,.19)],s),.02,.03,.005)
-            plate('head2','trim',mirrored([(.12,.18),(.20,.22),(.25,.34),(.20,.14)],s),.02,.03,.005)
+        # Draped open hood: strips follow the skull around its sides and back,
+        # with a peaked brow framing rather than covering the eyes.
+        for role, peak in [('head0',.35),('head1',.30),('head2',.32)]:
+            n=24; gap=.67
+            rings=[(-.16,.18,.17),(-.04,.19,.19),(.11,.205,.19),(.23,.18,.17),(peak,.025,.045)]
+            verts=[]
+            for y,rx,rz in rings:
+                for i in range(n+1):
+                    angle=gap+(math.tau-2*gap)*i/n
+                    verts.append((rx*math.sin(angle),y,rz*math.cos(angle)-.025))
+            faces=[]
+            for j in range(len(rings)-1):
+                for i in range(n):
+                    a=j*(n+1)+i;b=a+1;faces.append((a,b,b+n+1,a+n+1))
+            obj=add_mesh(role,'robe',verts,faces)
+            plate(role,'robe',[(-.20,.15),(-.145,.25),(0,peak),(.145,.25),(.20,.15),(.135,.17),(0,.22),(-.135,.17)],.165,.03,.005)
+            stroke(role,'trim',[(-.19,.14),(-.13,.22),(0,.285),(.13,.22),(.19,.14)],.195,.009)
+            if role=='head2': stroke(role,'lacRed',[(-.16,.16),(0,.245),(.16,.16)],.205,.007)
     else:
         for r in ('head0','head1','head2'):
             plate(r,'gold',[(-.20,.17),(-.16,.29),(-.09,.22),(0,.32),(.09,.22),(.16,.29),(.20,.17),(.15,.13),(-.15,.13)],.08,.03,.007)

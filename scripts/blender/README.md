@@ -12,3 +12,16 @@ The hero assets are organized in local coordinates for the existing animation jo
 ## Pose references
 
 The hero's idle guard is inspired by the [sword-guard discussion in Game Developer](https://www.gamedeveloper.com/art/art-of-war-animating-realistic-sword-combat) and a [drawn iaido pose sequence](https://www.pinterest.com/eduardosart8/rpg-warrior-poses/): staggered planted feet, a modest knee bend, and the weapon held in front. The class idles retain distinct weapon-handling silhouettes; they are original procedural poses rather than copied animation data. The [idle animation overview](https://mocaponline.com/blogs/mocap-news/idle-animation-game-dev-guide) also informed subtle breathing and weight shifts.
+
+### Assassin redesign references
+
+The Assassin's open, fitted leather hood, lower-face mask, crossed harness and
+narrow paired blades take visual cues from hooded leather armour and stylized
+stealth concepts, not downloaded model assets:
+
+- https://www.darkknightarmoury.com/product/assassin-leather-hood/
+- https://wargamesbuildings.co.uk/product/assassin-in-studded-leather-armour/
+- https://creator.nightcafe.studio/creation/KoAFgA239GFqTsL8WvrP
+
+The hood, face and harness are authored in Blender; the articulated arms and
+continuous cape remain separate rig parts.

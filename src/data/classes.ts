@@ -105,7 +105,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
     id: 'assassin',
     name: 'Assassin',
     tag: 'Twin blades · Scythes',
-    blurb: 'A wraith with a crimson edge. Wing-blades, sabers and scythes.',
+    blurb: 'A hooded shadow with a crimson edge. Twin blades and scythes.',
     subTypes: ['Dual Blades', 'Aether Scythe', 'Wraith Blades'],
     glow: 0xd926a9,
     swatches: [0x14101c, 0x2a1240, 0x3b0f2f, 0x1a1a30, 0x2a2733],

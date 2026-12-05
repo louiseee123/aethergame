@@ -213,3 +213,57 @@ test('reference-inspired idles keep staggered feet grounded during breathing', a
     assert.ok(right.distanceTo(rig.ronin.rightFoot.getWorldPosition(new THREE.Vector3())) < .025, `${cls} right foot planted`);
   }
 });
+
+test('arm clearance redirects a penetrating FK pose while retaining a two-handed endpoint', async () => {
+  const THREE = await import('three');
+  const { armPenetration, clearArm } = await vite.ssrLoadModule('/src/world/ronin/ArmClearance.ts');
+  const shoulder = new THREE.Vector3(.345,.56,0), pole = new THREE.Vector3(1,0,1);
+  const upper = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1), -1.1);
+  const lower = new THREE.Quaternion();
+  const before = armPenetration(shoulder,upper,lower,.31,.34);
+  assert.ok(before > .1);
+  clearArm(shoulder,.31,.34,pole,upper,lower);
+  assert.ok(armPenetration(shoulder,upper,lower,.31,.34) < before * .3);
+  const endpoint = (u,l) => new THREE.Vector3(0,-.31,0).applyQuaternion(u).add(shoulder)
+    .add(new THREE.Vector3(0,-.34,0).applyQuaternion(u.clone().multiply(l)));
+  upper.setFromAxisAngle(new THREE.Vector3(0,0,1), -1.1); lower.identity();
+  const original = endpoint(upper,lower);
+  clearArm(shoulder,.31,.34,pole,upper,lower,true);
+  assert.ok(original.distanceTo(endpoint(upper,lower)) < .02, 'two-hand grip stays on the weapon');
+});
+
+test('animated hero arm clearance remains bounded across movement and combat', async () => {
+  const THREE = await import('three');
+  const { armPenetration } = await vite.ssrLoadModule('/src/world/ronin/ArmClearance.ts');
+  for (const cls of ['samurai','marksman','cavalier','mage','assassin','celestial']) {
+    const rig = new CharacterRig({archetype:'ronin',coatColor:0x222222,trimColor:0x888888});
+    const d = classDef(cls), weapon = cloneWeapon(d.equip);
+    rig.setHeroClass(cls,d.swatches[0],d.glow); rig.equipWeaponModel(weapon);
+    for (const [speed,combat,action] of [[0,false,null],[1,false,null],[0,true,null],[0,true,cls==='marksman'?'shoot':cls==='mage'||cls==='celestial'?'cast':cls==='cavalier'?'thrust':'slash']]) {
+      if (action) rig.playActionAnimation(action,.8);
+      let total=0;
+      for(let i=0;i<120;i++) {
+        rig.updateLocomotion(1/60,speed,false,combat,weapon.category);
+        total += armPenetration(new THREE.Vector3(-.345,.56,0),rig.rightArm.quaternion,rig.rightForearm.quaternion,.31,.30);
+        total += armPenetration(new THREE.Vector3(.345,.56,0),rig.leftArm.quaternion,rig.leftForearm.quaternion,.31,.34);
+      }
+      assert.ok(total / 240 < .2, `${cls} ${action ?? (speed ? 'run' : combat ? 'combat' : 'idle')} clearance`);
+      rig.stopActionAnimation();
+    }
+  }
+});
+
+test('assassin hood and paired blades replace the floating wing silhouette', async () => {
+  const { blenderArmor } = await vite.ssrLoadModule('/src/world/chunky/BlenderArmor.ts');
+  const def=classDef('assassin'), rig=new CharacterRig({archetype:'ronin',coatColor:def.swatches[0],trimColor:def.glow});
+  rig.setHeroClass('assassin',def.swatches[0],def.glow); rig.equipWeaponModel(cloneWeapon(def.equip));
+  assert.ok(rig.root.getObjectByName('offhand-weapon'));
+  assert.equal(rig.root.getObjectByName('assassin-scythe-wing'),undefined);
+  const parts=blenderArmor('assassin');
+  for(const style of ['head0','head1','head2']) {
+    const hood=parts.get(`${style}:robe`); assert.ok(hood);
+    hood.computeBoundingBox();
+    assert.ok(hood.boundingBox.max.x < .23 && hood.boundingBox.min.x > -.23, `${style} hugs the head`);
+  }
+  assert.ok(parts.get('torso:leather'));
+});

@@ -13,7 +13,6 @@ import { GLOW_SWATCHES } from '../../data/classes';
 import { ARMOR_TONES, DEFAULT_LOOK, EYE_TONES, sanitizeLook } from '../../data/heroLook';
 import type { HeroLook } from '../../data/heroLook';
 import { RN } from '../ronin/RoninModel';
-import { crescentBlade } from '../ronin/ClassWeapons';
 import { SpringChain } from '../ronin/RoninKit';
 import { ChunkySkin, G, coneAt, frustum, grp, lathe, mergeGeos, mesh, plate, ragged, strips, tint } from './ChunkySkin';
 import { flameWisp, glowSprite, ownFlameMat, pulse, streakSprite } from './ClassFx';
@@ -594,41 +593,14 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     const sp = mesh(chest, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, 0.0095, 12, false), this.gl(0.2));
     this.dressing.push(sp);
     this.dressing.push(mesh(chest, G.sphere(6), this.gl(0.6), [0, cy, this.front(0, cy) + 0.02], [0.02, 0.02, 0.012]));
-    // the collar: a tall ragged robe collar behind the head, lined with aether
-    const col = grp(chest, [0, 0.6, -0.1], [-0.4, 0, 0]);
-    const pieces: [number, number, number][] = [[-0.2, 0.12, 0.34], [-0.1, 0.12, 0.44], [0, 0.12, 0.5], [0.1, 0.12, 0.44], [0.2, 0.12, 0.34]];
-    const g = ragged(pieces, 0, 0);
-    g.scale(1, -1, 1);
-    mesh(col, g, m.robe, [0, 0, 0], 1, [0, 0, 0]);
-    this.headTop.push(col);
-    // shoulder fire (the wraith burns)
-    for (const sx of [-1, 1]) this.fire(chest, [sx * 0.33, 0.62, -0.02], 0.5, 3, sx * 1.7, [0, 0, -sx * 0.25]);
+    // The old spiked collar, shoulder flames and floating scythe-wings are
+    // deliberately absent: the fitted hood and cloak provide the silhouette.
     // a ragged cloak down the back
     const cloak = grp(chest, [0, 0.58, -0.17]);
     cloak.name = 'assassin-back-cloth';
     mesh(cloak, ragged([[-0.2, 0.17, 0.85], [-0.07, 0.15, 1.0], [0.07, 0.15, 0.96], [0.2, 0.17, 0.8]], 0, 0.1), m.robe, [0, 0, 0], 1, [0, 0, 0], true);
     this.scarfTail.add(cloak, [0.05, 0, 0], 32, 2.5, 0.95, 0.95);
     this.cloakParts.push(cloak);
-    // the floating scythe-wings behind the shoulders (crimson-edged)
-    for (const sx of [-1, 1]) {
-      const wing = grp(chest, [sx * 0.52, 0.34, -0.16]);
-      const lean = grp(wing, [0, 0, 0], [0, 0, -sx * 0.34]);
-      const inner = grp(lean, [0, 0, 0], [-Math.PI / 2 + 0.12, 0, 0]);
-      inner.scale.set(sx, 1.0, 1.0);
-      inner.add(crescentBlade({ len: 0.95, bend: 0.5, width: 0.26, body: 0x140b22, edge: 0xff2f8f, glow: this.glow }));
-      const ph = sx * 0.9;
-      const top = wing;
-      const y0 = top.position.y;
-      const rz0 = wing.rotation.z;
-      const mm = inner.children[0].children[0] as THREE.Mesh;
-      const prev = mm.onBeforeRender;
-      mm.onBeforeRender = (...a) => {
-        const t = performance.now() * 0.001;
-        top.position.y = y0 + Math.sin(t * 1.7 + ph) * 0.035;
-        top.rotation.z = rz0 + Math.sin(t * 1.1 + ph) * 0.05;
-        prev.apply(mm, a as never);
-      };
-    }
   }
 
   /** the dō: a lacquered cuirass of horizontal lames with lit lacing and the sun sigil, a high collar, layered sode, a long haori */
@@ -1131,17 +1103,10 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
   private buildFist(fist: THREE.Group): void {
     const k = this.kind;
     const m = this.mat;
-    const glove = k === 'assassin' ? m.skin : k === 'cavalier' ? m.steel : m.glove;
-    mesh(fist, G.mast(0.054, 0.052, 0.112, 7), k === 'assassin' ? m.skinDark : glove, [0, 0, -0.056], 1, [Math.PI / 2, 0, 0], true);
+    const glove = k === 'cavalier' ? m.steel : m.glove;
+    mesh(fist, G.mast(0.054, 0.052, 0.112, 7), glove, [0, 0, -0.056], 1, [Math.PI / 2, 0, 0], true);
     for (let i = 0; i < 4; i++) mesh(fist, G.sphere(5), k === 'cavalier' ? m.steel2 : glove, [-0.052, 0.0, -0.04 + i * 0.026], [0.024, 0.026, 0.021]);
     mesh(fist, G.sphere(5), glove, [0, 0.054, 0.02], [0.026, 0.026, 0.05]);
-    if (k === 'assassin') {
-      // claws: dark talons off the knuckles
-      const cl: THREE.BufferGeometry[] = [];
-      for (let i = 0; i < 4; i++) cl.push(coneAt([-0.062, 0.0, -0.04 + i * 0.026], [-1, -0.1, 0.55], 0.0095, 0.085, 4));
-      cl.push(coneAt([0, 0.062, 0.03], [0.0, 0.7, 0.8], 0.01, 0.07, 4));
-      mesh(fist, mergeGeos(cl), m.blk2, [0, 0, 0], 1, [0, 0, 0], true);
-    }
     if (k === 'cavalier') mesh(fist, G.box(), m.trim, [-0.06, 0.0, 0.0], [0.016, 0.07, 0.1]);
     if (k === 'samurai') mesh(fist, G.box(), m.lac2, [-0.06, 0.0, 0.0], [0.016, 0.066, 0.1]);
   }
@@ -1155,7 +1120,7 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     const pel = this.pelvis;
     const pants = k === 'cavalier' ? m.steel : k === 'assassin' ? m.robe : m.blk;
     mesh(pel, lathe([[0.001, -0.12], [0.19, -0.1], [0.225, 0.04], [0.215, 0.17], [0.001, 0.18]], 8), pants, [0, 0, 0], [1.12, 1, 0.92], [0, 0, 0], true);
-    const belt = k === 'cavalier' ? m.steel2 : k === 'assassin' ? m.wrap : k === 'samurai' ? m.lilac : m.leatherDark;
+    const belt = k === 'cavalier' ? m.steel2 : k === 'assassin' ? m.leatherDark : k === 'samurai' ? m.lilac : m.leatherDark;
     mesh(pel, lathe([[0.236, 0.03], [0.25, 0.04], [0.25, 0.13], [0.236, 0.14]], 10), belt, [0, 0, 0], [1.12, 1, 0.94], [0, 0, 0], true);
     // the round gem on the belt buckle
     const gem = mesh(pel, G.oct(), this.gl(0.4), [0, 0.085, 0.255], [0.05, 0.05, 0.025], [0, 0, 0]);

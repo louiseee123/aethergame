@@ -46,7 +46,7 @@ function ring(r: number, tube: number, z: number, mat: THREE.Material, seg = 12)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// sickle wing-blade (the assassin's blades; also the floating wings of the assassin's body)
+// Curved paired blades: narrow hooked steel, not floating body wings.
 // The blade lies in the XZ plane: length +Z, the tip hooks toward +X, the cutting edge is the concave (+X) side.
 // ---------------------------------------------------------------------------------------------------------------------
 export interface CrescentOpts {
@@ -121,14 +121,14 @@ export function buildWraithBlade(weapon: WeaponDefinition, muzzle: THREE.Object3
   spin(pom, 'z', 2);
   // the blade lies in the YZ plane like every sword of the animator (edge on the -Y side)
   const L = len * 1.12;
-  const blade = crescentBlade({ len: L, bend: L * 0.5, width: 0.1 + len * 0.07, body: v.accentColor, edge: 0xff3d9a, glow });
+  const blade = crescentBlade({ len: L, bend: L * 0.15, width: 0.035 + len * 0.035, body: v.accentColor, edge: 0xff3d9a, glow });
   const wrap = new THREE.Group();
   wrap.rotation.z = -Math.PI / 2;
   wrap.position.z = 0.12;
   wrap.add(blade);
   g.add(wrap);
   // tip of the cut, where blade trails + the glow flash start (x = sideways -> after the roll it is -Y)
-  muzzle.position.set(0, -L * 0.5 * 0.94, 0.12 + L * 0.97);
+  muzzle.position.set(0, -L * 0.15 * 0.94, 0.12 + L * 0.97);
   g.add(muzzle);
   g.userData.haloAnchor = new THREE.Vector3(0, 0, 0);
   return g;

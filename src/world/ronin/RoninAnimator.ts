@@ -11,6 +11,7 @@ import { RN } from './RoninModel';
 import type { HumanoidSkin, Persona } from './Humanoid';
 import { QuatSpring, TAU, basisQuat, clamp, damp, lerp, smin, solveTwoBone, sstep, wrapAngle } from './RoninKit';
 import { BladeGuard, type BladeExtent } from './BladeCollision';
+import { clearArm } from './ArmClearance';
 import { newUltExtras, ultPose } from './UltPoses';
 import type { UltPoseTarget } from './UltPoses';
 import type { UltId } from './ultBeats';
@@ -2669,6 +2670,7 @@ export class RoninAnimator {
       qUR.setFromEuler(_e);
       qLR.setFromAxisAngle(X_AXIS, P.fkR.fore);
     }
+    if (this.isHero) clearArm(sR, RN.armL1, RN.armL2R, P.poleR, qUR, qLR);
     rig.rightArm.quaternion.copy(qUR);
     rig.rightForearm.quaternion.copy(qLR);
 
@@ -2790,6 +2792,7 @@ export class RoninAnimator {
       _qU.setFromEuler(_e);
       _qL.setFromAxisAngle(X_AXIS, P.fkL.fore);
     }
+    if (this.isHero) clearArm(sL, RN.armL1, RN.armL2L, P.poleL, _qU, _qL, grip > .5);
     rig.leftArm.quaternion.copy(_qU);
     rig.leftForearm.quaternion.copy(_qL);
     // left fist: relaxed bent wrist, or rotated onto the hilt axis for the two-handed grip
