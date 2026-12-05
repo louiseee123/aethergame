@@ -14,6 +14,7 @@ import type { BeastLike } from '../world/monster';
 import type { CharacterRig } from '../world/CharacterRig';
 import type { CombatVFX } from '../world/CombatVFX';
 import { ImpactFx } from '../world/ImpactFrames';
+import { boxerArt } from './boxerArts';
 
 export type HumanStrike =
   | 'slash'
@@ -31,6 +32,7 @@ export type HumanStrike =
   | 'cast'
   | 'cast_multi'
   | 'spear_jab' | 'spear_flurry' | 'spear_heavy'
+  | 'boxer_jab' | 'boxer_cross' | 'boxer_hook' | 'boxer_body' | 'boxer_combo' | 'boxer_flurry'
   | 'cast_nova'
   | 'light_palm' | 'light_palm_left' | 'light_volley' | 'light_nova';
 export type Strike = HumanStrike | CreatureAction;
@@ -86,6 +88,12 @@ interface StyleSpec {
 }
 
 const HUMAN: Record<HumanStrike, StyleSpec> = {
+  boxer_jab: { action: 'boxer_jab', dur: .62, impacts: [.43], dash: { inA: .08, inB: .36, outA: .65, outB: .97, reach: .8 }, knock: .24 },
+  boxer_cross: { action: 'boxer_cross', dur: .78, impacts: [.48], dash: { inA: .08, inB: .4, outA: .68, outB: .97, reach: .8 }, knock: .45 },
+  boxer_hook: { action: 'boxer_hook', dur: .82, impacts: [.5], dash: { inA: .08, inB: .4, outA: .69, outB: .98, reach: .8 }, knock: .5 },
+  boxer_body: { action: 'boxer_body', dur: .7, impacts: [.46], dash: { inA: .08, inB: .38, outA: .68, outB: .97, reach: .8 }, knock: .3 },
+  boxer_combo: { action: 'boxer_combo', dur: 1.05, impacts: [.36, .61], dash: { inA: .05, inB: .28, outA: .78, outB: .98, reach: .8 }, knock: .25 },
+  boxer_flurry: { action: 'boxer_flurry', dur: 1.38, impacts: [.29, .43, .57, .71], dash: { inA: .04, inB: .23, outA: .83, outB: .99, reach: .8 }, knock: .18 },
   slash: { action: 'slash', dur: 0.56, impacts: [0.47], dash: { inA: 0.1, inB: 0.36, outA: 0.64, outB: 0.95, reach: 0.7 }, knock: 0.32 },
   slash_h: { action: 'slash_h', dur: 0.58, impacts: [0.43], dash: { inA: 0.08, inB: 0.3, outA: 0.64, outB: 0.95, reach: 0.68 }, knock: 0.36 },
   slash_up: { action: 'slash_up', dur: 0.58, impacts: [0.43], dash: { inA: 0.08, inB: 0.3, outA: 0.66, outB: 0.95, reach: 0.68 }, knock: 0.3 },
@@ -161,6 +169,13 @@ export class CombatChoreography {
   public chooseStrike(a: Combatant, weapon: WeaponDefinition, skill: SkillDefinition | undefined, variant: number): Strike {
     if (a.beast) return a.beast.attackAction(!!skill);
     const t = skill?.animationType;
+    if (a.human?.heroClass === 'boxer' && weapon.subType === 'Gauntlet') {
+      const art = boxerArt(a.human.heroClass, weapon.subType, skill?.id);
+      if (art?.strike) return art.strike;
+      if (!skill) return (['boxer_jab', 'boxer_cross', 'boxer_hook'] as const)[Math.abs(variant) % 3];
+      // Unrecognised gauntlet skills still use fists, never a sword animation.
+      return t === 'spin_slash' ? 'boxer_flurry' : t === 'heavy_slash' || t === 'jump_slash' ? 'boxer_hook' : 'boxer_jab';
+    }
     if (a.human?.heroClass === 'cavalier' && weapon.subType === 'Spear') {
       if (t === 'spin_slash' || t === 'rapid_shoot') return 'spear_flurry';
       if (t === 'heavy_slash' || t === 'jump_slash') return 'spear_heavy';
@@ -273,7 +288,9 @@ export class CombatChoreography {
     // lunge toward the target but stop short of a big body (the hero never walks into a monster, nor it into the hero)
     const pairedDaggers = !!attacker.human?.offhandMuzzlePoint && attacker.human.heroClass === 'assassin';
     let lunge = dist * (spec.dash?.reach ?? 0);
-    if (strike.startsWith('spear_') && spec.dash) {
+    if (strike.startsWith('boxer_') && spec.dash) {
+      lunge = Math.max(0, dist - Math.max(.4, target.radius ?? .4) - .65);
+    } else if (strike.startsWith('spear_') && spec.dash) {
       lunge = Math.max(0, dist - bigT - 1.45);
     } else if (pairedDaggers && spec.dash) {
       // Short daggers must physically reach the defender, not stop at a fraction
@@ -284,6 +301,7 @@ export class CombatChoreography {
     const prev = new THREE.Vector3().copy(home);
     const n = spec.impacts.length;
     const fired = new Array<boolean>(n).fill(false);
+    const punchWhooshed = new Array<boolean>(n).fill(false);
     let reacted = false;
     const reaction: Reaction | 'miss' = h.connects
       ? typeof h.reaction === 'function'
@@ -374,13 +392,20 @@ export class CombatChoreography {
         }
 
         // blade ribbon + swoosh as the swing begins
-        if (!trailStarted && attacker.human && !spec.ranged && u >= Math.max(0.04, spec.impacts[0] - 0.22)) {
+        if (!trailStarted && attacker.human && !spec.ranged && !strike.startsWith('boxer_') && u >= Math.max(0.04, spec.impacts[0] - 0.22)) {
           trailStarted = true;
           this.vfx.startBladeTrail(attacker.human.muzzlePoint, attacker.human.trailBase ?? attacker.human.weaponSocket, h.color, dur * (pairedDaggers ? 0.3 : 0.62));
           if (attacker.human.offhandMuzzlePoint && attacker.human.offhandTrailBase)
             this.vfx.startBladeTrail(attacker.human.offhandMuzzlePoint, attacker.human.offhandTrailBase, h.color, dur * 0.3);
         }
-        if (!whooshed && !spec.ranged && u >= Math.max(0.05, spec.impacts[0] - 0.2)) {
+        if (strike.startsWith('boxer_')) {
+          for (let i = 0; i < n; i++) {
+            if (!punchWhooshed[i] && u >= Math.max(.05, spec.impacts[i] - .1)) {
+              punchWhooshed[i] = true;
+              this.sound.playDodgeWhoosh();
+            }
+          }
+        } else if (!whooshed && !spec.ranged && u >= Math.max(0.05, spec.impacts[0] - 0.2)) {
           whooshed = true;
           this.sound.playSwordSlash(h.heavy || !!attacker.beast);
         }
@@ -541,7 +566,9 @@ export class CombatChoreography {
       // melee / beast: crescent + sparks at the target, plus a ground shock for leaps and slams
       if (connects) {
         const spinTilt = strike === 'spin_slash' ? (index - 1) * 0.5 : 0;
-        if (strike.startsWith('spear_') && attacker.human) {
+        if (strike.startsWith('boxer_')) {
+          this.vfx.spawnAuraRing(tp, h.color);
+        } else if (strike.startsWith('spear_') && attacker.human) {
           const tip = attacker.human.muzzlePoint.getWorldPosition(new THREE.Vector3());
           this.vfx.spawnSpearThrust(tip, target.root.position.clone().setY(tp.y + .95), h.color);
         } else this.vfx.spawnSlashArc(tp.clone().addScaledVector(side, spinTilt), h.color, h.heavy || strike === 'jump_slash', attacker.root.position, CUT_TILT[strike] ?? 0.5);
@@ -549,11 +576,12 @@ export class CombatChoreography {
         this.vfx.spawnImpactPop(tp, h.color, h.crit || h.heavy);
         this.sound.playHit(h.crit && lastHit);
         if (!late) TimeScale.hitStop(h.crit ? 120 : count > 1 ? 36 : h.heavy ? 95 : 62);
-        if (lastHit && !late && reaction !== 'guard') this.cutFrame(attacker, target, strike, count, h);
+        if (lastHit && !late && reaction !== 'guard' && !strike.startsWith('boxer_')) this.cutFrame(attacker, target, strike, count, h);
       } else {
         // The swing remains visible on a miss, but no hit flash or contact sparks are shown.
         const whiff = tp.clone().addScaledVector(side, 0.8);
-        if (strike.startsWith('spear_') && attacker.human) this.vfx.spawnSpearThrust(attacker.human.muzzlePoint.getWorldPosition(new THREE.Vector3()), whiff.clone().setY(tp.y + .95), h.color);
+        if (strike.startsWith('boxer_')) { /* fist travels visibly; no blade arc on a whiff */ }
+        else if (strike.startsWith('spear_') && attacker.human) this.vfx.spawnSpearThrust(attacker.human.muzzlePoint.getWorldPosition(new THREE.Vector3()), whiff.clone().setY(tp.y + .95), h.color);
         else this.vfx.spawnSlashArc(whiff, h.color, false, attacker.root.position, CUT_TILT[strike] ?? 0.5);
         this.sound.playMiss();
       }

@@ -25,6 +25,7 @@ import { CineOverlay } from '../ui/CineOverlay';
 import { COMPANIONS_DB } from '../data/companions';
 import { weaponEffectColor } from '../world/ronin/weaponIcons';
 import { CombatChoreography } from './CombatChoreography';
+import { boxerArt } from './boxerArts';
 import { UltimateDirector } from './UltimateDirector';
 import { ultimateDamageSlice } from './ultimateDamage';
 import { COMBOS, makeTrioCombo } from './comboScripts';
@@ -867,7 +868,8 @@ export class CombatManager {
     }
 
     if (skill && skill.powerMultiplier === 0) {
-      if (isPlayer) this.sound.voices?.hero(this.celestialVoice(skill.id) ?? 'heavy', { force: true });
+      const boxingArt = isPlayer ? boxerArt(this.stats.heroClass, weapon.subType, skill.id) : undefined;
+      if (isPlayer) this.sound.voices?.hero(boxingArt ? `boxer_art_${boxingArt.voice}` : this.celestialVoice(skill.id) ?? 'heavy', { force: true });
       if (skill.isCounterStance) {
         if (isPlayer) this.playerCounterStance = true;
         else this.enemyCounterStance = true;
@@ -876,7 +878,7 @@ export class CombatManager {
       this.sound.playBuff(true);
       this.vfx.spawnAuraRing(actorPos, 0x38bdf8);
       if (isPlayer) {
-        this.playerCtrl.rig.playActionAnimation(skill.isCounterStance ? 'guard' : 'cast', 0.65);
+        this.playerCtrl.rig.playActionAnimation(boxingArt?.pose ?? (skill.isCounterStance ? 'guard' : 'cast'), 0.65);
       } else if (this.enemyCtrl.humanRig) {
         this.enemyCtrl.humanRig.playActionAnimation(skill.isCounterStance ? 'guard' : 'cast', 0.65);
       } else if (this.enemyCtrl.animalRig) {
@@ -1069,7 +1071,8 @@ export class CombatManager {
       speed: speedBoost,
       onStrikeStart: () => {
         if (isPlayer) {
-          const line = boxerAttackBark(this.stats.heroClass, action.type, weapon.subType) ?? (this.stats.heroClass === 'cavalier' && weapon.subType === 'Spear' ? 'cavalier_attack' : null) ?? this.celestialVoice(skill?.id) ?? (skill?.id.startsWith('talent_') ? 'talent_attack' : null);
+          const art = boxerArt(this.stats.heroClass, weapon.subType, skill?.id);
+          const line = (art ? `boxer_art_${art.voice}` : null) ?? boxerAttackBark(this.stats.heroClass, action.type, weapon.subType) ?? (this.stats.heroClass === 'cavalier' && weapon.subType === 'Spear' ? 'cavalier_attack' : null) ?? this.celestialVoice(skill?.id) ?? (skill?.id.startsWith('talent_') ? 'talent_attack' : null);
           this.sound.voices?.hero(line ?? (calc.hit && calc.isCritical ? 'crit' : isHeavy ? 'heavy' : 'atk'), line === 'boxer_punch' ? {} : line ? { force: true } : skill ? { chance: 1 } : {});
         }
         else {

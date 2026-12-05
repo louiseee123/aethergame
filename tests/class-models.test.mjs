@@ -816,3 +816,22 @@ test('boxer gloves track their forearms in idle, locomotion, attacks and the ope
     view.dispose();assert.equal(cam.parent,null);
   } finally {globalThis.window=previous;}
 });
+
+test('Boxer punch animations keep both gloves attached and animate alternating hands', async () => {
+  const THREE=await import('three');
+  const d=classDef('boxer'),rig=new CharacterRig({archetype:'ronin',coatColor:d.swatches[0],trimColor:d.glow});
+  rig.setHeroClass('boxer',d.swatches[0],d.glow);const w=cloneWeapon(d.equip);rig.equipWeaponModel(w);
+  for(const action of ['boxer_jab','boxer_cross','boxer_hook','boxer_body','boxer_combo','boxer_flurry','boxer_guard','boxer_step']){
+    rig.playActionAnimation(action,1); let leftMin=Infinity,leftMax=-Infinity,rightMin=Infinity,rightMax=-Infinity;
+    for(let i=0;i<60;i++){
+      rig.updateLocomotion(1/60,0,false,true,'melee');rig.root.updateMatrixWorld(true);
+      const l=rig.handWorld(new THREE.Vector3(),'left'),r=rig.handWorld(new THREE.Vector3(),'right');
+      leftMin=Math.min(leftMin,l.z);leftMax=Math.max(leftMax,l.z);rightMin=Math.min(rightMin,r.z);rightMax=Math.max(rightMax,r.z);
+      for(const hand of [rig.weaponSocket,rig.leftHandModel]) assert.ok(new THREE.Vector3(0,0,1).applyQuaternion(hand.quaternion).dot(new THREE.Vector3(0,-1,0))>.9999);
+      if(i%10===0)finiteRig(rig.root);
+    }
+    if(['boxer_jab','boxer_combo','boxer_flurry'].includes(action))assert.ok(leftMax-leftMin>.10,`${action}: left glove moves`);
+    if(['boxer_cross','boxer_hook','boxer_combo','boxer_flurry'].includes(action))assert.ok(rightMax-rightMin>.10,`${action}: right glove moves`);
+    rig.stopActionAnimation();
+  }
+});

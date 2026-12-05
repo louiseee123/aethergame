@@ -33,6 +33,7 @@ export type RoninAction =
   | 'guard'
   | 'cast'
   | 'spear_jab' | 'spear_flurry' | 'spear_heavy'
+  | 'boxer_jab' | 'boxer_cross' | 'boxer_hook' | 'boxer_body' | 'boxer_combo' | 'boxer_flurry' | 'boxer_guard' | 'boxer_step'
   | 'light_palm'
   | 'light_palm_left'
   | 'light_volley'
@@ -1973,6 +1974,33 @@ export class RoninAnimator {
       this.poleAction(A, type, u, inp);
     } else if (isUlt) {
       this.ultAction(A, type.slice(4) as UltId, u);
+    } else if (type.startsWith('boxer_')) {
+      // Boxing: maintain the opposite hand at the cheek while driving each glove
+      // from the shoulder. Contact peaks match CombatChoreography's impact beats.
+      const pulse = (peak: number): number => ease(seg(u, peak - .12, peak)) * (1 - ease(seg(u, peak, peak + .11)));
+      let left = 0, right = 0;
+      if (type === 'boxer_jab') left = pulse(.43);
+      else if (type === 'boxer_cross') right = pulse(.48);
+      else if (type === 'boxer_hook') right = pulse(.5);
+      else if (type === 'boxer_body') left = pulse(.46);
+      else if (type === 'boxer_combo') { left = pulse(.36); right = pulse(.61); }
+      else if (type === 'boxer_flurry') { left = Math.max(pulse(.29), pulse(.57)); right = Math.max(pulse(.43), pulse(.71)); }
+      const hook = type === 'boxer_hook' ? right : 0;
+      const body = type === 'boxer_body' ? left : 0;
+      const step = type === 'boxer_step' ? Math.sin(Math.PI * u) : 0;
+      A.pelvisY = -.12 - .08 * body - .06 * step;
+      A.pelvisX = .12 * Math.sin(Math.PI * 2 * u) * step;
+      A.pelvisYaw = -.12 + .25 * right - .12 * left;
+      A.chestYaw = -.12 + .48 * right - .26 * left;
+      A.chestPitch = .06 + .12 * right + .16 * body;
+      A.headYaw = -A.chestYaw * .65; A.headPitch = -.04;
+      A.handL.set(.22 - .08 * left, .61 - .23 * body, .39 + .46 * left);
+      A.handR.set(-.22 + .14 * right - .13 * hook, .62 - .06 * hook, .39 + .44 * right);
+      A.poleL.set(.9, -.2, -.7); A.poleR.set(-.9, -.2, -.7);
+      A.swordF.set(0, .1, 1); A.swordUp.set(0, 1, 0);
+      A.twoHand = 0; A.carry = 1; A.leftOnRope = 0;
+      A.footL.x = .23; A.footL.z = .22 + .08 * left; A.footL.yaw = .1;
+      A.footR.x = -.24; A.footR.z = -.24 + .1 * right; A.footR.yaw = -.35 + .35 * right;
     } else if (type === 'slash' || type === 'heavy_slash') {
       const heavy = type === 'heavy_slash';
       let swing: number;
