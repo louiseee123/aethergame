@@ -747,6 +747,46 @@ const flurry: UltScript = {
   },
 };
 
+// The paired daggers have their own fully voiced film, with both weapon sockets
+// visible during the approach and alternating strikes rather than a sword flurry.
+const daggers: UltScript = {
+  eye: [.04,.14,.30,.39],
+  keys: c => [
+    ...open(c,.08,.16,.26),
+    {u:.32,p:()=>c.H_(-1.4,1.05,2.1),l:()=>c.CHEST_(0,.05,.15),fov:35,e:'io'},
+    {u:.41,p:()=>c.H_(1.35,1.0,2.0),l:()=>c.CHEST_(0,.05,.15),fov:34,e:'lin'},
+    {u:.45,cut:true,p:()=>c.M_(-c.dist*.8,1.25,-1.4),l:()=>c.F_(0,0,0),fov:48},
+    {u:.62,p:()=>c.E_(1.8,1.3,-1.9),l:()=>c.F_(0,0,0),fov:38,e:'lin',sh:.012},
+    {u:.65,cut:true,p:()=>c.H_(1.65,1.25,1.9),l:()=>c.CHEST_(0,0,.2),fov:34},
+    {u:.74,p:()=>c.H_(.8,1.25,1.45),l:()=>c.CHEST_(0,0,.2),fov:27,e:'in'},
+    {u:.76,cut:true,p:()=>c.E_(-1.9,1.4,-1.6),l:()=>c.F_(0,0,0),fov:43},
+    {u:.87,p:()=>c.E_(1.6,1.6,-2),l:()=>c.F_(0,0,0),fov:43,e:'lin',sh:.02},
+    {u:1,p:()=>c.M_(-c.dist*.85,1.8,-c.dist*.3),l:()=>c.M_(0,1.1,0),fov:50,e:'io'},
+  ],
+  cues: c => [
+    ...eyeCues(c,.06,.15),
+    {u:.025,fn:()=>{c.sound.voices?.assassin('veil'); CineOverlay.say('The shadows do not hide me. They carry me.',3500);}},
+    {u:.34,fn:()=>{c.sound.voices?.assassin('strike'); CineOverlay.say('Two blades. One heartbeat.',3000);}},
+    {u:.42,fn:()=>{c.trail(5);c.sound.playSwordSlash(false);CineOverlay.speed(true);}},
+    {u:.65,fn:()=>CineOverlay.speed(false)},
+    {u:.68,fn:()=>{c.sound.voices?.assassin('finale'); CineOverlay.say('Now, let the dark close in.',3000);}},
+  ],
+  hit: (c,i,n) => {
+    const last=i===n-1, angle=i%2 ? -.7 : .7;
+    c.line(c.foeNow,angle,last?8:5,.28,last?.8:.45);
+    c.sound.playSwordSlash(last); c.sound.playHit(last); c.vfx.spawnImpactSparks(c.E,last);
+    c.stop(last?150:35); c.shake(last?.7:.22,last?.5:.18);
+    if(last){c.line(c.foeNow,-angle,8,.32,.8);c.frame(3,'slash',.8,'x');c.flash(0xffffff,300,.75);c.fx.burst(c.E,c.color,Math.min(c.k,2));c.react('blown',1);c.sound.playFinisher();}
+    else c.react('shake',.7);
+  },
+  tick: (c,u) => {
+    const near=c.E.clone().addScaledVector(c.f,-(c.foeR+1.15));
+    const go=smooth(seg(u,.40,.47)), back=smooth(seg(u,.89,.98));
+    c.moveHero(near,go*(1-back));dashFx(c,(u>.4&&u<.48)||(u>.89&&u<.98));
+  },
+  end: c => {c.sound.voices?.stop(); CineOverlay.speed(false);},
+};
+
 // =====================================================================================================================
 // 10. HEAVEN'S VERDICT  (Longsword) : the blade raised to the sky, a column of light answers the cleave
 // =====================================================================================================================
@@ -830,4 +870,4 @@ const radiance: UltScript = {
   },
 };
 
-export const SCRIPTS: Record<UltId, UltScript> = { iaido, quickdraw, snipe, barrage, blast, slam, reap, whirl, flurry, judge, radiance };
+export const SCRIPTS: Record<UltId, UltScript> = { iaido, quickdraw, snipe, barrage, blast, slam, reap, whirl, flurry, judge, radiance, daggers };

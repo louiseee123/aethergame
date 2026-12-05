@@ -344,7 +344,7 @@ export class Game {
         const rig = this.player.rig;
         if (kind === 'strike') rig.playActionAnimation(strikeAction(w.subType, w.category), 0.75);
         else if (kind === 'ult') {
-          const u = ULT[ultFor(w.subType, w.category)];
+          const u = ULT[ultFor(w.subType, w.category, rig.heroClass)];
           rig.playActionAnimation(u.action as Exclude<RoninAction, 'none'>, Math.min(u.dur * 0.5, 3.4));
         } else if (kind === 'guard') rig.playActionAnimation('guard', 1.2);
         else rig.playActionAnimation('victory', 2);

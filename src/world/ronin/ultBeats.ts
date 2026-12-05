@@ -2,7 +2,7 @@
 // effect cues (UltimateDirector) are all functions of the SAME action progress u (0..1), so they stay in sync whatever
 // hit-stop or slow-motion does to the clock.
 
-export type UltId = 'iaido' | 'quickdraw' | 'snipe' | 'barrage' | 'blast' | 'slam' | 'reap' | 'whirl' | 'flurry' | 'judge' | 'radiance';
+export type UltId = 'iaido' | 'quickdraw' | 'snipe' | 'barrage' | 'blast' | 'slam' | 'reap' | 'whirl' | 'flurry' | 'judge' | 'radiance' | 'daggers';
 
 export interface UltDef {
   id: string;
@@ -17,6 +17,7 @@ export interface UltDef {
 }
 
 export const ULT: Record<UltId, UltDef> = {
+  daggers: { id: 'daggers', action: 'ult_daggers', dur: 12, impacts: [0.48, 0.54, 0.60, 0.76, 0.83], name: 'Veil of Twin Fangs', tag: 'Assassin · Overdrive' },
   radiance: { id: 'radiance', action: 'ult_radiance', dur: 6.6, impacts: [0.52, 0.63, 0.76], name: 'Heavenly Radiance', tag: 'Celestial · Overdrive' },
   iaido: { id: 'iaido', action: 'ult_iaido', dur: 6.2, impacts: [0.42, 0.87], name: 'Moonlit Draw', tag: 'Iai · Overdrive' },
   quickdraw: { id: 'quickdraw', action: 'ult_quickdraw', dur: 5.2, impacts: [0.43, 0.49, 0.55, 0.61, 0.67, 0.73], name: 'Dead Man\'s Fan', tag: 'Gunslinger · Overdrive' },
@@ -31,14 +32,17 @@ export const ULT: Record<UltId, UltDef> = {
 };
 
 /** which ultimate a weapon performs */
-export function ultFor(subType: string, category: string): UltId {
+export function ultFor(subType: string, category: string, heroClass?: string): UltId {
+  if (heroClass === 'assassin' && (subType === 'Wraith Blades' || subType === 'Dual Blades')) return 'daggers';
   switch (subType) {
     case 'Katana':
       return 'iaido';
     case 'Longsword':
       return 'judge';
     case 'Short Sword':
+      return 'flurry';
     case 'Dual Blades':
+    case 'Wraith Blades':
       return 'flurry';
     case 'Heavy Blade':
       return 'slam';
@@ -48,7 +52,6 @@ export function ultFor(subType: string, category: string): UltId {
     case 'Twinblade':
     case 'Spear':
       return 'whirl';
-    case 'Wraith Blades':
     case 'Gauntlet':
       return 'flurry';
     case 'Bow':

@@ -335,3 +335,107 @@ test('feet stay approximately planted while the hero travels during the stance s
     assert.ok(count>20 && drift/count<.01, `${speed}m/s planted-foot drift`);
   }
 });
+
+test('expanded appearance round-trips, resets and recolours each class without leaking between rigs', async () => {
+  const { sanitizeLook, TRIM_TONES, SKIN_TONES, CAPE_TONES } = await vite.ssrLoadModule('/src/data/heroLook.ts');
+  const { CharacterStats } = await vite.ssrLoadModule('/src/systems/CharacterStats.ts');
+  const stats = new CharacterStats();
+  stats.look = { ...DEFAULT_LOOK, trim:2, skin:4, capeColor:2, capeStyle:2 };
+  const loaded = new CharacterStats(); loaded.deserialize(stats.serialize());
+  assert.deepEqual(loaded.look, stats.look);
+  assert.deepEqual(sanitizeLook({armor:1}), {...DEFAULT_LOOK,armor:1});
+  assert.equal(sanitizeLook({trim:Infinity, skin:-4, capeColor:999, capeStyle:NaN}).capeStyle, 0);
+  const rig = new CharacterRig({ archetype:'ronin', coatColor:0x222222, trimColor:0x888888 });
+  for (const cls of ['samurai','marksman','cavalier','mage','assassin','celestial']) {
+    const def=classDef(cls); rig.setHeroClass(cls,def.swatches[0],def.glow,stats.look);
+    const model=rig.ronin, cape=rig.root.getObjectByName(`${cls}-back-cloth`);
+    assert.equal(model.mat.trim.color.getHex(),TRIM_TONES[2].color,cls);
+    assert.equal(model.mat.face.color.getHex(),SKIN_TONES[4].color,cls);
+    assert.equal(model.capeMaterial.color.getHex(),CAPE_TONES[2].color,cls);
+    assert.equal(cape.scale.y,.46,cls);
+    rig.setCustomization(0x773322,def.glow);
+    assert.equal(model.capeMaterial.color.getHex(),CAPE_TONES[2].color,'independent dye');
+    rig.setLook({...DEFAULT_LOOK});
+    assert.equal(model.mat.trim.color.getHex(),model.baseCol.trim);
+    assert.equal(model.mat.face.color.getHex(),model.baseCol.face);
+    assert.equal(cape.scale.y,1);
+    const cloth=cls==='assassin'?model.mat.robe:cls==='mage'||cls==='celestial'?model.mat.clothDark:model.mat.cloth;
+    assert.equal(model.capeMaterial.color.getHex(),cloth.color.getHex());
+    rig.setCustomization(0x336699,def.glow);
+    assert.equal(model.capeMaterial.color.getHex(),cloth.color.getHex(),'class dye follows coat changes');
+  }
+});
+
+test('Assassin has two short independently animated daggers and a dedicated voiced ultimate', async () => {
+  const { SCRIPTS } = await vite.ssrLoadModule('/src/systems/ultScripts.ts');
+  const { CineOverlay } = await vite.ssrLoadModule('/src/ui/CineOverlay.ts');
+  const rig=new CharacterRig({archetype:'ronin',coatColor:0x222222,trimColor:0x888888});
+  const def=classDef('assassin'); rig.setHeroClass('assassin',def.swatches[0],def.glow);
+  const w=cloneWeapon(def.equip); rig.equipWeaponModel(w);
+  assert.equal(w.id,'shade_fangs');
+  assert.equal(ultFor(w.subType,w.category,'assassin'),'daggers');
+  assert.equal(ultFor('Dual Blades','melee','samurai'),'flurry');
+  assert.notEqual(SCRIPTS.daggers,SCRIPTS.flurry);
+  assert.equal(rig.roninAnim.pairedDaggers,true);
+  assert.ok(rig.muzzlePoint && rig.offhandMuzzlePoint && rig.offhandTrailBase);
+  assert.notEqual(rig.offhandMuzzlePoint,rig.muzzlePoint);
+  assert.ok(rig.skin.leftHand.getObjectByName('dagger-blade'));
+  assert.ok(rig.weaponSocket.getObjectByName('dagger-blade'));
+  assert.ok(rig.muzzlePoint.position.z < .7);
+  rig.playActionAnimation('ult_daggers',ULT.daggers.dur);
+  const positions=[];
+  for (let i=0;i<720;i++) {
+    rig.updateLocomotion(1/60,0,false,true,w.category);
+    if (i%60===0) { finiteRig(rig.root); const a=rig.skin.leftHand.getWorldPosition(new (await import('three')).Vector3()); positions.push(a); }
+  }
+  assert.ok(positions.some(p=>p.distanceTo(positions[0])>.15),'offhand moves through cinematic');
+  const calls=[], saved=CineOverlay.say; CineOverlay.say=(text)=>calls.push(text);
+  try {
+    const c={ sound:{ voices:{assassin:line=>calls.push(line)} } };
+    for(const cue of SCRIPTS.daggers.cues(c)) if ([.025,.34,.68].includes(cue.u)) cue.fn();
+    assert.deepEqual(calls,['veil','The shadows do not hide me. They carry me.','strike','Two blades. One heartbeat.','finale','Now, let the dark close in.']);
+  } finally { CineOverlay.say=saved; }
+  rig.equipWeaponModel(cloneWeapon(classDef('samurai').equip));
+  assert.equal(rig.offhandMuzzlePoint,null);
+  assert.equal(rig.roninAnim.pairedDaggers,false);
+});
+
+test('Assassin ultimate director plays all voice cues and applies every contact once, then cleans up', async () => {
+  const THREE = await import('three');
+  const { UltimateDirector } = await vite.ssrLoadModule('/src/systems/UltimateDirector.ts');
+  const { CineOverlay } = await vite.ssrLoadModule('/src/ui/CineOverlay.ts');
+  const { CineGrade } = await vite.ssrLoadModule('/src/world/CineGrade.ts');
+  const { ImpactFx } = await vite.ssrLoadModule('/src/world/ImpactFrames.ts');
+  const { TimeScale } = await vite.ssrLoadModule('/src/core/TimeScale.ts');
+  const rig = new CharacterRig({archetype:'ronin',coatColor:0x222222,trimColor:0x888888});
+  const def=classDef('assassin'); rig.setHeroClass('assassin',def.swatches[0],def.glow); const w=cloneWeapon(def.equip); rig.equipWeaponModel(w);
+  const enemy=new THREE.Group(); enemy.position.z=3; enemy.add(new THREE.Mesh(new THREE.BoxGeometry(1,2,1),new THREE.MeshBasicMaterial()));
+  const lines=[], subtitles=[], hits=[], trails=[], errors=[];
+  const methods=['begin','flash','hit','speed','scope','end','say'];
+  const originals=Object.fromEntries(methods.map(k=>[k,CineOverlay[k]]));
+  const punch=CineGrade.punch, trigger=ImpactFx.trigger, oldRAF=globalThis.requestAnimationFrame, oldWarn=console.warn;
+  const stop=TimeScale.hitStop, slow=TimeScale.slowMo;
+  try {
+    for(const k of methods) CineOverlay[k]=()=>{};
+    CineOverlay.say=t=>subtitles.push(t); CineGrade.punch=()=>{}; ImpactFx.trigger=()=>{};
+    TimeScale.hitStop=()=>{}; TimeScale.slowMo=()=>{}; console.warn=(...args)=>errors.push(args.join(' '));
+    const camera=new THREE.PerspectiveCamera();
+    const ctl={collectProps:()=>[],freeDistance:()=>Infinity,startCinematic:()=>{},endCinematic:()=>{},triggerShake:()=>{}};
+    const vfx=new Proxy({ startBladeTrail:(tip,base)=>trails.push([tip,base]) },{get:(target,key)=>target[key]??(()=>{})});
+    const voices={prepareAssassin:()=>{},assassin:k=>lines.push(k),stop:()=>{}};
+    const sound=new Proxy({voices},{get:(target,key)=>target[key]??(()=>{})});
+    globalThis.requestAnimationFrame=cb=>setImmediate(()=>{rig.actionPoseTimer-=.25;cb(performance.now());});
+    const director=new UltimateDirector(camera,ctl,vfx,sound);
+    director.fx=new Proxy({}, {get:()=>()=>{}});
+    const home=rig.root.position.clone(), enemyHome=enemy.position.clone();
+    await director.play({player:{root:rig.root,human:rig,beast:null,home},enemy:{root:enemy,human:null,beast:null,home:enemyHome},weapon:w,color:0xa78bfa,lethal:false,onHit:(i,n)=>hits.push([i,n])});
+    assert.deepEqual(lines,['veil','strike','finale']); assert.equal(subtitles.length,3);
+    assert.deepEqual(hits,[[0,5],[1,5],[2,5],[3,5],[4,5]]);
+    assert.equal(trails.length,2); assert.equal(trails[1][0],rig.offhandMuzzlePoint);
+    assert.deepEqual(errors,[]); assert.equal(director.active,false);
+    assert.ok(rig.root.position.distanceTo(home)<1e-6 && enemy.position.distanceTo(enemyHome)<1e-6);
+  } finally {
+    Object.assign(CineOverlay,originals); CineGrade.punch=punch; ImpactFx.trigger=trigger;
+    TimeScale.hitStop=stop; TimeScale.slowMo=slow; globalThis.requestAnimationFrame=oldRAF; console.warn=oldWarn;
+  }
+});

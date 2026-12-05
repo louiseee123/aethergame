@@ -2,7 +2,7 @@
 // the hero you will play stands on a lit dais and can be turned, zoomed and made to pose. Everything is a picture or a swatch; the
 // live 3D hero (through `preview`) answers every tap. The card also picks up the hero's glow colour.
 import { CLASS_ORDER, GLOW_SWATCHES, HERO_CLASSES, classDef } from '../data/classes';
-import { ARMOR_TONES, DEFAULT_LOOK, EYE_TONES, HELM_NAMES, HERO_NAMES, glowSafe, randomLook, sanitizeLook } from '../data/heroLook';
+import { ARMOR_TONES, CAPE_STYLES, CAPE_TONES, DEFAULT_LOOK, EYE_TONES, HELM_NAMES, HERO_NAMES, SKIN_TONES, TRIM_TONES, glowSafe, randomLook, sanitizeLook } from '../data/heroLook';
 import type { HeroLook } from '../data/heroLook';
 import { cloneWeapon } from '../data/weapons';
 import type { HeroClassId } from '../core/types';
@@ -157,6 +157,9 @@ export class CreatorPanel {
             <div class="cr-row"><label>${glyph('flash', 13)}Glow</label><div class="cr-sws" id="hair-swatches"></div><div class="cr-hsl" data-for="glow"></div></div>
             <div class="cr-row"><label>${glyph('armor', 13)}Armour</label><div class="cr-sws" id="armor-swatches"></div></div>
             <div class="cr-row"><label>${glyph('eye', 13)}Eyes</label><div class="cr-sws" id="eye-swatches"></div></div>
+            <div class="cr-row"><label>${glyph('armor', 13)}Metal trim</label><div class="cr-sws" id="trim-swatches"></div></div>
+            <div class="cr-row"><label>${glyph('person', 13)}Skin <small>(visible faces)</small></label><div class="cr-sws" id="skin-swatches"></div></div>
+            <div class="cr-row"><label>${glyph('cloak', 13)}Cloak dye</label><div class="cr-sws" id="cape-swatches"></div></div>
           </section>
           <section class="cr-pane" data-pane="style">
             <div class="cr-row"><label>${glyph('hat', 13)}Helm</label><div class="cr-opts" id="helm-opts"></div></div>
@@ -164,6 +167,7 @@ export class CreatorPanel {
               <div class="cr-row"><label>${glyph('person', 13)}Build</label><div class="cr-opts" id="height-opts"></div></div>
               <div class="cr-row"><label>${glyph('sound', 13)}Voice</label><div class="cr-opts" id="voice-opts"></div></div>
             </div>
+            <div class="cr-row"><label>${glyph('cloak', 13)}Cloak length</label><div class="cr-opts" id="cape-style-opts"></div></div>
             <div class="cr-row cr-inline"><label>${glyph('cloak', 13)}Cloak</label><button type="button" class="cr-switch" id="cloak-switch" role="switch" aria-checked="true"><i></i></button></div>
           </section>
         </div>
@@ -254,6 +258,11 @@ export class CreatorPanel {
     const inGlow = GLOW_SWATCHES.includes(s.glow);
     this.q('#hair-swatches').innerHTML = GLOW_SWATCHES.map((c) => sw('glow', c, hex(c), c === s.glow, 'round glow')).join('') + custom('glow', !inGlow, s.glow);
     this.q('#armor-swatches').innerHTML = ARMOR_TONES.map((a, i) => `<button type="button" class="cr-sw${i === s.look.armor ? ' on' : ''}" data-k="armor" data-i="${i}" title="${a.name}" style="background:${hex(a.color)}"></button>`).join('');
+    const choices = (key: string, values: {name:string; color:number|null}[], selected: number): string => values.map((v,i) =>
+      `<button type="button" class="cr-sw${selected===i?' on':''}${v.color===null?' match':''}" data-k="${key}" data-i="${i}" title="${v.name}" aria-label="${v.name}" style="background:${hex(v.color ?? 0x777180)}"></button>`).join('');
+    this.q('#trim-swatches').innerHTML = choices('trim', TRIM_TONES, s.look.trim);
+    this.q('#skin-swatches').innerHTML = choices('skin', SKIN_TONES, s.look.skin);
+    this.q('#cape-swatches').innerHTML = choices('capeColor', CAPE_TONES, s.look.capeColor);
     this.q('#eye-swatches').innerHTML = EYE_TONES.map((e, i) => {
       const c = e.color === null ? hex(s.glow) : hex(e.color);
       return `<button type="button" class="cr-sw round glow${i === s.look.eyes ? ' on' : ''}${e.color === null ? ' match' : ''}" data-k="eyes" data-i="${i}" title="${e.name}" style="background:${c};--sg:${c}"></button>`;
@@ -268,6 +277,7 @@ export class CreatorPanel {
     this.q('#helm-opts').innerHTML = ['style_full', 'style_alt', 'style_bare'].map((g, i) => opt('helm', i, g, names[i], i === s.look.helm)).join('');
     this.q('#height-opts').innerHTML = [['S', 18], ['M', 22], ['L', 27]].map(([l, z], i) => opt('height', i, 'person', String(l), i === s.look.height, Number(z))).join('');
     this.q('#voice-opts').innerHTML = [['Low', 18], ['Mid', 22], ['High', 27]].map(([l, z], i) => opt('voice', i, 'sound', String(l), i === s.look.voice, Number(z))).join('');
+    this.q('#cape-style-opts').innerHTML = CAPE_STYLES.map((label,i) => opt('capeStyle',i,'cloak',label,i===s.look.capeStyle,22)).join('');
     const sw = this.q('#cloak-switch');
     sw.classList.toggle('on', s.look.cloak);
     sw.setAttribute('aria-checked', s.look.cloak ? 'true' : 'false');
@@ -398,6 +408,10 @@ export class CreatorPanel {
       if (k === 'armor') s.look.armor = n;
       else if (k === 'eyes') s.look.eyes = n;
       else if (k === 'helm') s.look.helm = n;
+      else if (k === 'trim') s.look.trim = n;
+      else if (k === 'skin') s.look.skin = n;
+      else if (k === 'capeColor') s.look.capeColor = n;
+      else if (k === 'capeStyle') s.look.capeStyle = n;
       else if (k === 'height') s.look.height = n;
       else if (k === 'voice') s.look.voice = n;
       this.paintColours();

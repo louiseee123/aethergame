@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import type { CharacterRig } from '../CharacterRig';
 import type { HeroClassId } from '../../core/types';
 import { GLOW_SWATCHES } from '../../data/classes';
-import { ARMOR_TONES, DEFAULT_LOOK, EYE_TONES, sanitizeLook } from '../../data/heroLook';
+import { ARMOR_TONES, CAPE_TONES, DEFAULT_LOOK, EYE_TONES, SKIN_TONES, TRIM_TONES, sanitizeLook } from '../../data/heroLook';
 import type { HeroLook } from '../../data/heroLook';
 import { RN } from '../ronin/RoninModel';
 import { SpringChain } from '../ronin/RoninKit';
@@ -89,6 +89,8 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
   private readonly cloakParts: THREE.Object3D[] = [];
   private flowingCape: FlowingCape | null = null;
   private capeEmblem: THREE.Object3D | null = null;
+  private capeGroup: THREE.Group | null = null;
+  private capeMaterial: THREE.MeshStandardMaterial | null = null;
   /** the pieces the helm styles switch between, and what each style shows */
   private readonly helmAll = new Set<THREE.Object3D>();
   private helmSet: THREE.Object3D[][] = [[], [], []];
@@ -170,7 +172,10 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     const g = grp(chest, [0, .56, -.205]);
     g.name = `${this.kind}-back-cloth`;
     const cloth = this.kind === 'assassin' ? this.mat.robe : this.kind === 'mage' || this.kind === 'celestial' ? this.mat.clothDark : this.mat.cloth;
-    this.flowingCape = new FlowingCape(cloth, config[this.kind]);
+    this.capeGroup = g;
+    // A separate material allows the cape to be dyed without recolouring the hood or clothing.
+    this.capeMaterial = this.M.make(cloth.color.getHex(), { rough: .9, metal: .02, side: THREE.DoubleSide });
+    this.flowingCape = new FlowingCape(this.capeMaterial, config[this.kind]);
     g.add(this.flowingCape.mesh);
     {
       const crest = grp(g);
@@ -1311,6 +1316,11 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
       M.recolor(this.mat.lacRed, tint(g, -0.3, -0.1, 0));
     }
     this.paintEyes();
+    // Keep a class-matched cape in sync when coat colours change outside the creator.
+    if (this.capeMaterial && this.look.capeColor === 0) {
+      const cloth = this.kind === 'assassin' ? this.mat.robe : this.kind === 'mage' || this.kind === 'celestial' ? this.mat.clothDark : this.mat.cloth;
+      M.recolor(this.capeMaterial, cloth.color.getHex());
+    }
   }
 
   /** the katana's saya at the left hip (the iaido ultimate draws from it): black lacquer, lit bands, a metal mouth */
@@ -1358,6 +1368,17 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     this.look = sanitizeLook(look);
     this.paintArmor();
     this.paintEyes();
+    const trim = TRIM_TONES[this.look.trim].color;
+    this.M.recolor(this.mat.trim, trim ?? this.baseCol.trim);
+    this.M.recolor(this.mat.gold, trim ?? this.baseCol.gold);
+    const skin = SKIN_TONES[this.look.skin].color;
+    this.M.recolor(this.mat.face, skin ?? this.baseCol.face);
+    this.M.recolor(this.mat.faceLight, skin === null ? this.baseCol.faceLight : tint(skin, .1, .05, 0));
+    if (this.capeMaterial) {
+      const original = this.kind === 'assassin' ? this.mat.robe : this.kind === 'mage' || this.kind === 'celestial' ? this.mat.clothDark : this.mat.cloth;
+      this.M.recolor(this.capeMaterial, CAPE_TONES[this.look.capeColor].color ?? original.color.getHex());
+    }
+    if (this.capeGroup) this.capeGroup.scale.y = [1, .72, .46][this.look.capeStyle];
     this.refreshHelm();
     for (const o of this.cloakParts) o.visible = this.look.cloak;
   }

@@ -119,16 +119,15 @@ export function buildWraithBlade(weapon: WeaponDefinition, muzzle: THREE.Object3
   guard.castShadow = true;
   const pom = put(g, new THREE.Mesh(new THREE.OctahedronGeometry(0.036, 0), basic(glow)), 0, 0, -0.22);
   spin(pom, 'z', 2);
-  // the blade lies in the YZ plane like every sword of the animator (edge on the -Y side)
-  const L = len * 1.12;
-  const blade = crescentBlade({ len: L, bend: L * 0.15, width: 0.035 + len * 0.035, body: v.accentColor, edge: 0xff3d9a, glow });
-  const wrap = new THREE.Group();
-  wrap.rotation.z = -Math.PI / 2;
-  wrap.position.z = 0.12;
-  wrap.add(blade);
-  g.add(wrap);
-  // tip of the cut, where blade trails + the glow flash start (x = sideways -> after the roll it is -Y)
-  muzzle.position.set(0, -L * 0.15 * 0.94, 0.12 + L * 0.97);
+  // A short, double-edged dagger with an actual point and ridge. Each hand
+  // gets one independent copy; item stats and saved weapon IDs are unchanged.
+  const L = THREE.MathUtils.clamp(len * .57, .34, .55);
+  const outline: P2[] = [[0,0],[-.055,.045],[-.052,L*.63],[0,L],[.052,L*.63],[.055,.045]];
+  const steel = new THREE.Mesh(flat(outline, .016, .002), std(v.primaryColor, .3, .78, glow, .08));
+  steel.position.z = .12; steel.castShadow = true; steel.name = 'dagger-blade'; g.add(steel);
+  const ridge = new THREE.Mesh(flat([[0,.045],[-.006,.08],[0,L*.93],[.006,.08]],.019), basic(glow,.8));
+  ridge.position.z=.12; g.add(ridge);
+  muzzle.position.set(0, 0, .12 + L);
   g.add(muzzle);
   g.userData.haloAnchor = new THREE.Vector3(0, 0, 0);
   return g;

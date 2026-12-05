@@ -1286,14 +1286,15 @@ export class CombatManager {
 
     const w = this.weapons.equippedWeapon;
     const ench = w.enchantmentId ? ENCHANTMENTS_DB[w.enchantmentId] : undefined;
-    const ultColor = ench ? ench.glowColor : this.playerCtrl.rig.rangedTint ?? (w.category === 'firearm' ? 0x38bdf8 : 0xfbbf24);
-    const { name: ultName } = UltimateDirector.nameFor(w);
+    const ultColor = ench ? ench.glowColor : this.playerCtrl.rig.rangedTint ?? (this.stats.heroClass === 'assassin' ? w.visualStyle.primaryColor : w.category === 'firearm' ? 0x38bdf8 : 0xfbbf24);
+    const { name: ultName } = UltimateDirector.nameFor(w, this.stats.heroClass);
 
     const actorPos = this.playerCtrl.position.clone();
     const targetPos = this.enemyCtrl.position.clone();
 
     this.activeActorBanner = `OVERDRIVE ULTIMATE: ${ultName.toUpperCase()}`;
-    this.sound.voices?.hero(this.stats.heroClass === 'celestial' ? 'celestial_ultimate' : 'ult', { force: true });
+    if (!(this.stats.heroClass === 'assassin' && (w.subType === 'Wraith Blades' || w.subType === 'Dual Blades')))
+      this.sound.voices?.hero(this.stats.heroClass === 'celestial' ? 'celestial_ultimate' : 'ult', { force: true });
     this.uiHooks.onBattleLog(`${this.stats.name} awakens 100% Aether Resonance: ${ultName}!`, 'crit');
     this.uiHooks.onCombatStateUpdated(this.buildUIState());
 

@@ -383,6 +383,28 @@ export function ultPose(id: UltId, u: number, A: UltPoseTarget, t: number, X: Ul
     }
 
     // ---------------------------------------------------------------------------------------------------------------
+    case 'daggers': {
+      // Low stalking guard -> opposing paired cuts -> crossed finishing strike.
+      const ready=ease(seg(u,0,.16));
+      const action=seg(u,.42,.65), cuts=Math.sin(action*Math.PI*6);
+      const active=u>=.42 && u<.65 ? 1 : 0;
+      const finish=ease(seg(u,.70,.82)), release=ease(seg(u,.86,1));
+      const k=active*cuts;
+      A.twoHand=0; A.carry=1; A.leftOnRope=0;
+      A.pelvisY=-.22*ready-.07*active-.05*finish*(1-release);
+      A.pelvisYaw=-.20*ready+.28*k;
+      A.chestYaw=-.30*ready+.7*k;
+      A.chestPitch=.18*ready+.10*active+.12*finish;
+      A.chestRoll=.10*k; A.headYaw=-A.chestYaw*.62; A.headPitch=-.12;
+      A.handR.set(-.36+.18*k+.20*finish, .38+.17*k+.14*finish, .30+.16*k+.16*finish);
+      A.handL.set(.38+.18*k-.20*finish, .38-.17*k+.14*finish, .30-.16*k+.16*finish);
+      A.poleR.set(-.8,-.2,-.6); A.poleL.set(.8,-.2,-.6);
+      A.swordF.set(.25+.55*k,-.18+.28*k,.9).normalize(); A.swordUp.set(0,1,0);
+      feet(A,[.29,.23,.18],[-.28,-.20,-.32]);
+      break;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
     case 'flurry': {
       const start = 0.26;
       const span = 0.545;

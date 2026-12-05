@@ -93,12 +93,12 @@ export const CLASS_WEAPONS: WeaponDefinition[] = [
   ]),
   // ---- Assassin: wraith blades ----
   ...make('Wraith Blades', 'melee', [
-    ['shade_fangs', 'Shade Fangs', 'Common', 16, 97, 14, 6, 60, 0.7, 0x8e7ad0, 0x2a1840, 'Curved little blades that drink the light around them.'],
-    ['gloomtalon_blades', 'Gloomtalon Blades', 'Uncommon', 23, 96, 18, 6, 150, 0.76, 0x9a82ee, 0x22143a, 'A raptor\'s talon, forged long. Hooks into armour seams.'],
-    ['night_crescents', 'Night Crescents', 'Rare', 30, 95, 22, 7, 290, 0.82, 0xa78bfa, 0x1c1236, 'Twin crescents veined like a bat\'s wing. They hum when unseen.'],
-    ['umbral_wings', 'Umbral Wings', 'Epic', 38, 96, 26, 8, 540, 0.88, 0xb99cff, 0x180f30, 'Wing-blades that fold shadow along the edge. Cuts leave a violet afterglow.'],
+    ['shade_fangs', 'Shade Daggers', 'Common', 16, 97, 14, 6, 60, 0.7, 0x8e7ad0, 0x2a1840, 'A matched pair of short daggers, one in each hand.'],
+    ['gloomtalon_blades', 'Gloomtalon Blades', 'Uncommon', 23, 96, 18, 6, 150, 0.76, 0x9a82ee, 0x22143a, 'Matched shadow daggers, forged to find the seams in armour.'],
+    ['night_crescents', 'Night Crescents', 'Rare', 30, 95, 22, 7, 290, 0.82, 0xa78bfa, 0x1c1236, 'Twin daggers veined with aether. They hum when unseen.'],
+    ['umbral_wings', 'Umbral Wings', 'Epic', 38, 96, 26, 8, 540, 0.88, 0xb99cff, 0x180f30, 'Paired daggers that fold shadow along the edge. Cuts leave a violet afterglow.'],
     ['voidwing_pair', 'Voidwing Pair', 'Legendary', 66, 98, 34, 9, 1200, 0.94, 0xd0b4ff, 0x130c28, 'Pulled from the wraith-king\'s own mantle. They float when set down.'],
-    ['lair_scythewings', 'Reaper\'s Scythewings', 'Mythic', 96, 99, 40, 10, 4400, 1.0, 0xe9d0ff, 0x0f0920, 'Great crescents veined with living lightning. The wraith\'s final gift.'],
+    ['lair_scythewings', 'Reaper\'s Scythewings', 'Mythic', 96, 99, 40, 10, 4400, 1.0, 0xe9d0ff, 0x0f0920, 'Twin daggers veined with living lightning. The wraith\'s final gift.'],
   ]),
 ];
 

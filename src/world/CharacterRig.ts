@@ -9,7 +9,7 @@ import { CLASS_SCALE, createHeroSkin } from './chunky/ClassHero';
 import { DEFAULT_LOOK, HEIGHT_SCALE, sanitizeLook } from '../data/heroLook';
 import type { HeroLook } from '../data/heroLook';
 import type { HeroSkin } from './chunky/HeroSkin';
-import { buildClassWeapon, gauntletCap } from './ronin/ClassWeapons';
+import { buildClassWeapon, buildWraithBlade, gauntletCap } from './ronin/ClassWeapons';
 import { createCreatureSkin } from './chunky';
 import { buildGreatsword, buildRevolver, buildScythe } from './ronin/WeaponModels';
 import { RoninAnimator } from './ronin/RoninAnimator';
@@ -52,6 +52,9 @@ export class CharacterRig {
   public muzzlePoint: THREE.Object3D = new THREE.Object3D();
   /** blade-trail root override (set by bespoke weapon models; null = the weapon socket) */
   public trailBase: THREE.Object3D | null = null;
+  /** Second dagger's live trail anchors; null for one-handed equipment. */
+  public offhandMuzzlePoint: THREE.Object3D | null = null;
+  public offhandTrailBase: THREE.Object3D | null = null;
 
   private coatMat: THREE.MeshStandardMaterial;
   private trimMat: THREE.MeshStandardMaterial;
@@ -542,6 +545,7 @@ export class CharacterRig {
     this.stripDuelistBody();
     this.currentWeaponMesh = null;
     this.leftExtra = null;
+    this.offhandMuzzlePoint = this.offhandTrailBase = null;
     this.enchantOrbitGroup = null;
     this.runeAura?.dispose();
     this.runeAura = null;
@@ -941,6 +945,7 @@ export class CharacterRig {
     }
     this.leftExtra?.removeFromParent();
     this.leftExtra = null;
+    this.offhandMuzzlePoint = this.offhandTrailBase = null;
     this.rangedTint = null;
     this.rangedKind = null;
     this.enchantOrbitGroup = null;
@@ -990,6 +995,8 @@ export class CharacterRig {
       group.add(this.muzzlePoint);
       this.rangedTint = color;
       this.rangedKind = 'staff';
+    } else if (this.heroClass === 'assassin' && weapon.subType === 'Dual Blades') {
+      group.add(buildWraithBlade(weapon, this.muzzlePoint, enchant?.glowColor));
     } else if (weapon.subType === 'Revolver') {
       group.add(buildRevolver(weapon, this.muzzlePoint, enchant ? enchant.glowColor : undefined));
     } else if (weapon.subType === 'Heavy Blade') {
@@ -1182,7 +1189,10 @@ export class CharacterRig {
       offhand.name = 'offhand-weapon';
       offhand.rotation.x = Math.PI / 2;
       offhand.scale.x = -1;
+      this.muzzlePoint.name = 'dagger-tip';
       offhand.add(group.clone(true));
+      this.offhandMuzzlePoint = offhand.getObjectByName('dagger-tip') ?? null;
+      this.offhandTrailBase = offhand;
       this.skin.leftHand.add(offhand);
       this.leftExtra = offhand;
     }

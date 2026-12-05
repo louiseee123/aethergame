@@ -57,6 +57,7 @@ export type RoninAction =
   | 'ult_reap'
   | 'ult_whirl'
   | 'ult_flurry'
+  | 'ult_daggers'
   | 'ult_judge'
   | 'ult_radiance';
 
@@ -405,6 +406,7 @@ export class RoninAnimator {
   private blade: BladeExtent | null = null;
   /** distances along the aimed weapon that the hand itself keeps clear (in front of the grip, and behind it for poles) */
   private handProbe: number[] = [0.18, 0.42];
+  private pairedDaggers = false;
 
   // poses
   private pIdle = new Pose();
@@ -459,6 +461,7 @@ export class RoninAnimator {
   public setWeapon(w: WeaponDefinition, extent: BladeExtent | null = null): void {
     const len = w.visualStyle.barrelOrBladeLength;
     this.swordLen = len;
+    this.pairedDaggers = this.isHero && this.rig.heroClass === 'assassin' && (w.subType === 'Wraith Blades' || w.subType === 'Dual Blades');
     this.scythe = w.subType === 'Aether Scythe';
     this.staff = w.subType === 'Staff';
     this.light = w.subType === 'Light';
@@ -2430,6 +2433,12 @@ export class RoninAnimator {
       A.twoHand = 0;
       A.footL.z = lerp(A.footL.z, -0.22, w);
       A.footR.z = lerp(A.footR.z, 0.32, w);
+    }
+    if (this.pairedDaggers && !isUlt && ['slash','slash_h','slash_up','heavy_slash','thrust','jump_slash','spin_slash'].includes(type)) {
+      // The off hand counter-cuts rather than gripping a single hilt.
+      const cut = ease(seg(u,.18,.5)), recover = ease(seg(u,.55,.92));
+      A.handL.set(lerp(.47,.12,cut) + .20*recover, lerp(.32,.55,cut) - .12*recover, lerp(-.06,.56,cut) - .24*recover);
+      A.poleL.set(.85,-.15,-.65); A.twoHand = 0;
     }
     if (this.swordKind === 'pole' && !isUlt) this.poleFinish(A, type);
     blendPose(P, P, A, aw);

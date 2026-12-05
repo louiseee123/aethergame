@@ -117,6 +117,7 @@ export class VoiceBank {
     void this.loading.then(() => {
       if (!this.man) return;
       for (const list of Object.values(this.man.hero)) for (const c of list) void this.bytes(c.f).catch(() => undefined);
+      for (const name of ['veil', 'strike', 'finale']) void this.bytes(`assassin/${name}.mp3`).catch(() => undefined);
     });
   }
 
@@ -133,6 +134,17 @@ export class VoiceBank {
 
   public prepareArrival(): void {
     for (const name of ['where', 'hands', 'realm']) void this.buffer(`arrival/${name}.mp3`);
+  }
+
+  /** Predecode the Assassin's authored ultimate lines after the audio context is unlocked. */
+  public prepareAssassin(): void {
+    for (const name of ['veil', 'strike', 'finale']) void this.buffer(`assassin/${name}.mp3`);
+  }
+
+  public assassin(kind: 'veil' | 'strike' | 'finale'): void {
+    if (!this.enabled) return;
+    const lengths = { veil: 2.98, strike: 2.30, finale: 2.33 };
+    this.play({ f: `assassin/${kind}.mp3`, d: lengths[kind] }, 9, 0, 1, this.heroRate);
   }
 
   private bytes(f: string): Promise<ArrayBuffer> {

@@ -350,6 +350,8 @@ export class CombatChoreography {
         if (!trailStarted && attacker.human && !spec.ranged && u >= Math.max(0.04, spec.impacts[0] - 0.22)) {
           trailStarted = true;
           this.vfx.startBladeTrail(attacker.human.muzzlePoint, attacker.human.trailBase ?? attacker.human.weaponSocket, h.color, dur * 0.62);
+          if (attacker.human.offhandMuzzlePoint && attacker.human.offhandTrailBase)
+            this.vfx.startBladeTrail(attacker.human.offhandMuzzlePoint, attacker.human.offhandTrailBase, h.color, dur * 0.62);
         }
         if (!whooshed && !spec.ranged && u >= Math.max(0.05, spec.impacts[0] - 0.2)) {
           whooshed = true;
