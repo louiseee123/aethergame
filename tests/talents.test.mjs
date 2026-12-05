@@ -391,7 +391,7 @@ test('Boxer punch and hurt pools use their own recordings without assigning skil
   assert.equal(boxerAttackBark('boxer','attack','Spear'),null);
   assert.equal(boxerAttackBark('mage','attack','Gauntlet'),null);
   for(const kind of ['boxer_punch','boxer_hurt']){
-    assert.equal(BOXER_BARKS[kind].length,6);
+    assert.equal(BOXER_BARKS[kind].length,kind === 'boxer_punch' ? 13 : 9);
     for(const clip of BOXER_BARKS[kind]){assert.ok(clip.d>0);await access(new URL(`../src/assets/voice/${clip.f}`,import.meta.url));}
   }
   const bank=Object.create(VoiceBank.prototype),played=[];
@@ -405,4 +405,12 @@ test('Boxer punch and hurt pools use their own recordings without assigning skil
   bank.enabled=true;bank.heroFree=performance.now()+10000;bank.cur={prio:0,until:performance.now()+5000};
   assert.equal(bank.hero('boxer_punch'),0);assert.ok(bank.hero('boxer_hurt')>0,'hurt can interrupt punch');
   bank.cur={prio:4,until:performance.now()+5000};assert.equal(bank.hero('boxer_hurt'),0,'cinematics are not interrupted');
+  // Every recording must be reachable, including the new additions.
+  const originalRandom=Math.random;
+  try {
+    for(const kind of ['boxer_punch','boxer_hurt']) for(let i=0;i<BOXER_BARKS[kind].length;i++){
+      bank.lastPick.delete(kind);Math.random=()=>(i+.1)/BOXER_BARKS[kind].length;
+      bank.hero(kind,{force:true});assert.equal(played.at(-1).clip.f,BOXER_BARKS[kind][i].f);
+    }
+  } finally {Math.random=originalRandom;}
 });

@@ -58,8 +58,8 @@ const HERO: Record<string, { chance: number; prio: number }> = {
 
 /** Boxer battle barks share the arrival actor; skill and combo lines are separate. */
 export const BOXER_BARKS: Record<'boxer_punch' | 'boxer_hurt', VoiceClip[]> = {
-  boxer_punch: [2.736, 3.456, 3.744, 2.064, 4.104, 2.736].map((d, i) => ({ f: `boxer/punch_${i + 1}.mp3`, d })),
-  boxer_hurt: [3.576, 2.064, 1.2, 2.64, 3.168, 1.8].map((d, i) => ({ f: `boxer/hit_${i + 1}.mp3`, d })),
+  boxer_punch: [2.736, 3.456, 3.744, 2.064, 4.104, 2.736, 1.296, 2.256, 1.416, 3.576, 2.088, 2.808, 1.896].map((d, i) => ({ f: `boxer/punch_${i + 1}.mp3`, d })),
+  boxer_hurt: [3.576, 2.064, 1.2, 2.64, 3.168, 1.8, 3.984, 1.968, 3.024].map((d, i) => ({ f: `boxer/hit_${i + 1}.mp3`, d })),
 };
 
 /** how often a foe shouts for each kind of moment, and how much it matters on the foes' channel */
