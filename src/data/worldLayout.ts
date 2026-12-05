@@ -1,6 +1,8 @@
 /** Shared frontier geometry; the marked route skirts the stockade and stops before the sealed gate. */
 export const WORLD_SIZE = 520;
 export const WORLD_BOUND = 252;
+// The arena is west of the village, clear of the roads, ponds and fixed landmarks.
+export const COLOSSEUM = { x: -86, z: -5, floorRadius: 6.8, floorHeight: 0.32 } as const;
 export const DEN_X = 180;
 export const DEN_Z = 160;
 const towardTown = Math.atan2(8 - DEN_Z, -DEN_X);

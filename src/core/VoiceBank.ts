@@ -41,6 +41,9 @@ const HERO: Record<string, { chance: number; prio: number }> = {
   boxer_walk: { chance: 1, prio: 0 },
   boxer_battle: { chance: 1, prio: 2 },
   boxer_parry: { chance: 1, prio: 2 },
+  boxer_capture: { chance: 1, prio: 3 },
+  boxer_mount: { chance: 1, prio: 2 },
+  boxer_victory: { chance: 1, prio: 3 },
   ...Object.fromEntries(['jab', 'cross', 'barrage', 'counter', 'guard', 'step', 'body', 'heart'].map(k => [`boxer_art_${k}`, { chance: 1, prio: 1 }])),
   heavy: { chance: 0.6, prio: 1 },
   crit: { chance: 0.7, prio: 1 },
@@ -67,8 +70,32 @@ export const BOXER_BARKS: Record<string, VoiceClip[]> = {
   boxer_walk: [2.544, 2.064, 2.088, 2.808, 3.624].map((d, i) => ({ f: `boxer/walk_${i + 1}.mp3`, d })),
   boxer_battle: [1.824, 2.208, 3.144].map((d, i) => ({ f: `boxer/battle_${i + 1}.mp3`, d })),
   boxer_parry: [2.616, 2.016, 2.616, 3.888, 2.424].map((d, i) => ({ f: `boxer/parry_${i + 1}.mp3`, d })),
+  boxer_capture: [3.768, 3.768, 3.816].map((d, i) => ({ f: `boxer/capture_${i + 1}.mp3`, d })),
+  boxer_mount: [3.864, 5.016, 3.048].map((d, i) => ({ f: `boxer/mount_${i + 1}.mp3`, d })),
+  boxer_victory: [5.448, 2.976, 3.624].map((d, i) => ({ f: `boxer/victory_${i + 1}.mp3`, d })),
   ...Object.fromEntries(Object.entries({ jab: 2.664, cross: 3.336, barrage: 4.848, counter: 4.224, guard: 2.424, step: 2.616, body: 3.024, heart: 3.216 }).map(([k, d]) => [`boxer_art_${k}`, [{ f: `boxer/art_${k}.mp3`, d }]])),
 };
+
+/** Dedicated Boxer companion-combo takes: introductions are themed by animal style. */
+export const BOXER_COMBO_LINES = {
+  hunt: [{ f: 'boxer/combo_hunt.mp3', d: 3.048, text: 'Tara bai, libota nato siya!' }],
+  sky: [{ f: 'boxer/combo_sky.mp3', d: 3.168, text: 'Lupad bai! Ako sa ubos!' }],
+  flame: [{ f: 'boxer/combo_flame.mp3', d: 2.544, text: 'Sige bai, sugbaon nato ni!' }],
+  crush: [{ f: 'boxer/combo_crush.mp3', d: 4.128, text: 'Bai, dunggaba! Ako bahala sa suntok!' }],
+  aether: [{ f: 'boxer/combo_aether.mp3', d: 2.976, text: 'Tara bai, kuyog ta! Atake!' }],
+  trio: [{ f: 'boxer/combo_trio.mp3', d: 3.168, text: 'Kamo duha, tara! Tulo ta kontra niya!' }],
+  finish: [
+    { f: 'boxer/combo_finish_1.mp3', d: 3.528, text: 'Karon, dungan ta! Hapak!' },
+    { f: 'boxer/combo_finish_2.mp3', d: 3.048, text: 'Bai, humanon nato ni!' },
+  ],
+} satisfies Record<string, (VoiceClip & { text: string })[]>;
+export type BoxerComboLine = keyof typeof BOXER_COMBO_LINES;
+
+/** Class-specific celebrations for successful catches and victories. */
+export function heroMomentBark(heroClass: string, kind: 'tame' | 'win'): string {
+  if (heroClass !== 'boxer') return kind;
+  return kind === 'tame' ? 'boxer_capture' : 'boxer_victory';
+}
 
 /** how often a foe shouts for each kind of moment, and how much it matters on the foes' channel */
 const FOE: Record<string, { chance: number; prio: number }> = {
@@ -135,6 +162,7 @@ export class VoiceBank {
       for (const list of Object.values(this.man.hero)) for (const c of list) void this.bytes(c.f).catch(() => undefined);
       for (const list of Object.values(BOXER_BARKS)) for (const c of list) void this.bytes(c.f).catch(() => undefined);
       for (const name of ['roll', 'punchline']) void this.bytes(`boxer/ultimate_${name}.mp3`).catch(() => undefined);
+      for (const list of Object.values(BOXER_COMBO_LINES)) for (const clip of list) void this.bytes(clip.f).catch(() => undefined);
       for (const name of ['veil', 'strike', 'finale']) void this.bytes(`assassin/${name}.mp3`).catch(() => undefined);
       for (const name of ['ultimate_throw', 'ultimate_reveal', 'ultimate_flurry']) void this.bytes(`cavalier/${name}.mp3`).catch(() => undefined);
       for (const name of ['justice_charge', 'justice_fire', 'justice_end']) void this.bytes(`celestial/${name}.mp3`).catch(() => undefined);
@@ -177,6 +205,20 @@ export class VoiceBank {
     if (!this.enabled) return;
     const lengths = { roll: 3.024, punchline: 2.976 };
     this.play({ f: `boxer/ultimate_${kind}.mp3`, d: lengths[kind] }, 9, 0, 1, this.heroRate);
+  }
+
+  public prepareBoxerCombo(): void {
+    for (const list of Object.values(BOXER_COMBO_LINES)) for (const clip of list) void this.buffer(clip.f);
+  }
+
+  /** Cinematic bus, separate from ordinary combat, art and solo-ultimate barks. */
+  public boxerCombo(kind: BoxerComboLine): string {
+    const list = BOXER_COMBO_LINES[kind];
+    let i = Math.floor(Math.random() * list.length);
+    if (list.length > 1 && i === this.lastPick.get(`combo_${kind}`)) i = (i + 1) % list.length;
+    const clip = list[i];
+    if (this.enabled && this.play(clip, 9, 0, 1, this.heroRate) > 0) this.lastPick.set(`combo_${kind}`, i);
+    return clip.text;
   }
 
   /** Predecode the Assassin's authored ultimate lines after the audio context is unlocked. */

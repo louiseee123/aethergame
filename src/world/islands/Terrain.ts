@@ -3,7 +3,7 @@
 // marble veins, neon grid ...). The village, colosseum, citadel and fixed camps are flattened so gameplay stays put.
 import * as THREE from 'three';
 import type { IslandDefinition } from '../../data/islands';
-import { DEN_X, DEN_Z, frontierPath } from '../../data/worldLayout';
+import { COLOSSEUM, DEN_X, DEN_Z, frontierPath } from '../../data/worldLayout';
 
 type Pal = IslandDefinition['palette'];
 
@@ -168,6 +168,8 @@ export interface LakeSite {
   x: number;
   z: number;
   r: number;
+  /** Stable identifier for a liquid-water site, available to future fishing systems. */
+  waterId?: string;
   /** height of the water surface (ponds that sit in a bowl) */
   level?: number;
   /** a round islet that stays above the water (the Moon Pond stands on one) */
@@ -187,6 +189,8 @@ export interface TerrainDef {
 const MOON_ISLET = { x: -36, z: -38, r: 5 };
 const MOON_LAKE: LakeSite = { x: -36, z: -44, r: 10.5, islet: MOON_ISLET };
 const POND_SITES: LakeSite[] = [{ x: 40, z: -10, r: 6.4 }, MOON_LAKE];
+// A quiet highland lake beyond the citadel, away from fixed formations and patrols.
+const HIGHLAND_LAKE: LakeSite = { x: 65, z: -105, r: 10 };
 
 export function makeTerrain(index: number, pal: Pal): TerrainDef {
   const raw = RAW[Math.min(RAW.length - 1, index)];
@@ -208,9 +212,14 @@ export function makeTerrain(index: number, pal: Pal): TerrainDef {
   const cRoad = colors ? new THREE.Color(colors.road) : cRoad0;
   const cTown = colors ? new THREE.Color(colors.town) : cTown0;
   const cCit = colors ? new THREE.Color(colors.cit) : cAsh0;
-  const lakes = (index === 2 ? POND_SITES.map((p) => ({ ...p, r: p.r + 4 })) : index === 1 ? [{ ...MOON_LAKE, r: 11 }] : index === 6 ? [MOON_LAKE] : POND_SITES).map((p) => ({ ...p }));
-  // only the islands that really show water at their lakes get a bowl (see islands/Biomes.ts)
   const WET = index === 0 || index === 1 || index === 5 || index === 6 || index === 8 || index === 9;
+  const lakes = (index === 2 ? POND_SITES.map((p) => ({ ...p, r: p.r + 4 })) : index === 1 ? [{ ...MOON_LAKE, r: 11 }] : index === 6 ? [MOON_LAKE] : POND_SITES).map((p) => ({ ...p }));
+  // Only liquid-water biomes receive the new lake and fishing-ready IDs. Ice, lava and
+  // the broad bog water sheet have different semantics and are deliberately excluded.
+  if (WET) {
+    lakes.push({ ...HIGHLAND_LAKE });
+    lakes.forEach((lake) => { lake.waterId = `island_${index}_lake_${lake.x}_${lake.z}`; });
+  }
 
   const ground = (x: number, z: number): number => {
     const r = Math.hypot(x, z);
@@ -221,7 +230,7 @@ export function makeTerrain(index: number, pal: Pal): TerrainDef {
     let k = ss(25, 41, r);
     // The expanded village lanes and outer homes need a level foundation, with a soft edge into the biome.
     k = Math.min(k, Math.max(ss(33, 41, Math.abs(x)), ss(23, 30, Math.abs(z - 7))));
-    k = Math.min(k, ss(9.5, 21, Math.hypot(x - 24, z + 8)));
+    k = Math.min(k, ss(9.5, 21, Math.hypot(x - COLOSSEUM.x, z - COLOSSEUM.z)));
     for (const s of SITES) k = Math.min(k, ss(s[2], s[3], Math.hypot(x - s[0], z - s[1])));
     const dRoad = roadDistance(x, z);
     const damp = 0.28 + 0.72 * ss(0, 8, dRoad);

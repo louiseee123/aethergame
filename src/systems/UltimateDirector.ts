@@ -7,6 +7,7 @@ import type { SoundManager } from '../core/SoundManager';
 import { TimeScale } from '../core/TimeScale';
 import type { CombatVFX } from '../world/CombatVFX';
 import { UltimateFx } from '../world/UltimateFx';
+import { BoxerRingStage } from '../world/BoxerRingStage';
 import { ImpactFx } from '../world/ImpactFrames';
 import { CineGrade } from '../world/CineGrade';
 import { CineOverlay } from '../ui/CineOverlay';
@@ -86,6 +87,10 @@ export class UltimateDirector {
     const id = ultFor(o.weapon.subType, o.weapon.category, hero.heroClass);
     const def = combo ? combo.def : ULT[id];
     const script: UltScript = combo ? combo.script : SCRIPTS[id];
+    if (combo && hero.heroClass === 'boxer') {
+      this.sound.voices?.stop();
+      this.sound.voices?.prepareBoxerCombo();
+    }
     if (!combo && id === 'boxer_roll') {
       this.sound.voices?.stop();
       this.sound.voices?.prepareBoxerUltimate();
@@ -329,6 +334,12 @@ export class UltimateDirector {
     const n = impacts.length;
     const fired = new Array<boolean>(n).fill(false);
     let cueI = 0;
+    // Combos have their own staging. Only the solo Boxer ultimate replaces the world with the ring.
+    let sceneRoot: THREE.Object3D = hero.root;
+    while (sceneRoot.parent) sceneRoot = sceneRoot.parent;
+    const ringStage = !combo && id === 'boxer_roll' && sceneRoot instanceof THREE.Scene
+      ? new BoxerRingStage(sceneRoot, cam, hero.root, o.enemy.root, this.vfx.cinematicRoot ?? null, H, E, f, foeR, foeTop)
+      : null;
 
     // ---- camera: a pure function of the action progress (plus a soft pull-in when a prop blocks the view) ----
     const pull = { k: 1, t: performance.now(), swing: 0, lift: 0 };
@@ -429,6 +440,7 @@ export class UltimateDirector {
         } catch {
           /* ignore */
         }
+        ringStage?.dispose();
         hero.setEyeGlow(0);
         if (beast) {
           beast.cancelAction();
@@ -541,6 +553,8 @@ export class UltimateDirector {
             o.onHit(i, n);
           }
         }
+        // Cues and hits may have just created props or particles: put them on the film layer before drawing.
+        ringStage?.sync(u);
         requestAnimationFrame(step);
       };
       requestAnimationFrame(step);

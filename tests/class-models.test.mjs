@@ -861,26 +861,125 @@ test('Boxer fake-out director plays both lines, shoots once, and restores state 
   const {CineOverlay}=await vite.ssrLoadModule('/src/ui/CineOverlay.ts');const {CineGrade}=await vite.ssrLoadModule('/src/world/CineGrade.ts');
   const {ImpactFx}=await vite.ssrLoadModule('/src/world/ImpactFrames.ts');const {TimeScale}=await vite.ssrLoadModule('/src/core/TimeScale.ts');
   const d=classDef('boxer'),rig=new CharacterRig({archetype:'ronin',coatColor:d.swatches[0],trimColor:d.glow});rig.setHeroClass('boxer',d.swatches[0],d.glow);const w=cloneWeapon(d.equip);rig.equipWeaponModel(w);
-  const scene=new THREE.Group();scene.add(rig.root);const foe=new THREE.Group();foe.position.z=5;foe.add(new THREE.Mesh(new THREE.BoxGeometry(1,2,1),new THREE.MeshBasicMaterial()));scene.add(foe);
+  const scene=new THREE.Scene();scene.add(rig.root);const foe=new THREE.Group();foe.position.z=5;foe.add(new THREE.Mesh(new THREE.BoxGeometry(1,2,1),new THREE.MeshBasicMaterial()));scene.add(foe);
   const names=['begin','flash','hit','speed','scope','end','say'],old=Object.fromEntries(names.map(k=>[k,CineOverlay[k]]));
   const punch=CineGrade.punch,trigger=ImpactFx.trigger,raf=globalThis.requestAnimationFrame,warn=console.warn,stop=TimeScale.hitStop,slow=TimeScale.slowMo;
-  const lines=[],hits=[],errors=[],subtitles=[];let prepares=0,shots=0,sawGun=false,sawWeave=false;
+  const lines=[],hits=[],errors=[],subtitles=[];let prepares=0,shots=0,sawGun=false,sawWeave=false,sawRing=false;
   try {
     for(const k of names)CineOverlay[k]=()=>{};CineOverlay.say=t=>subtitles.push(t);CineGrade.punch=()=>{};ImpactFx.trigger=()=>{};TimeScale.hitStop=()=>{};TimeScale.slowMo=()=>{};console.warn=(...v)=>errors.push(v.join(' '));
     const ctl={collectProps:()=>[],freeDistance:()=>Infinity,startCinematic:()=>{},endCinematic:()=>{},triggerShake:()=>{}};
-    const vfx=new Proxy({spawnMuzzleFlashAndTracer:()=>shots++},{get:(o,k)=>o[k]??(()=>{})});
-    const voices={prepareBoxerUltimate:()=>prepares++,boxerUltimate:k=>lines.push(k),stop:()=>{}};
+    const vfx=new Proxy({cinematicRoot:new THREE.Group(),spawnMuzzleFlashAndTracer:()=>shots++},{get:(o,k)=>o[k]??(()=>{})});
+    const voices={prepareBoxerUltimate:()=>prepares++,prepareBoxerCombo(){},boxerUltimate:k=>lines.push(k),stop:()=>{}};
     const sound=new Proxy({voices},{get:(o,k)=>o[k]??(()=>{})});
-    globalThis.requestAnimationFrame=cb=>setImmediate(()=>{rig.actionPoseTimer-=.12;rig.updateLocomotion(.001,0,false,true,w.category);sawGun ||= !!rig.root.getObjectByName('boxer-ultimate-pistol');sawWeave ||= Math.abs(rig.root.position.x)>.15;cb(performance.now());});
+    globalThis.requestAnimationFrame=cb=>setImmediate(()=>{rig.actionPoseTimer-=.12;rig.updateLocomotion(.001,0,false,true,w.category);sawGun ||= !!rig.root.getObjectByName('boxer-ultimate-pistol');sawWeave ||= Math.abs(rig.root.position.x)>.15;sawRing ||= !!scene.getObjectByName('boxer-ring-stage');cb(performance.now());});
     const director=new UltimateDirector(new THREE.PerspectiveCamera(),ctl,vfx,sound);director.fx=new Proxy({}, {get:()=>()=>{}});
     const home=rig.root.position.clone(),enemyHome=foe.position.clone();
     const opts={player:{root:rig.root,human:rig,beast:null,home},enemy:{root:foe,human:null,beast:null,home:enemyHome},weapon:w,color:0xffd36b,lethal:false,onHit:(i,n)=>hits.push([i,n])};
     await director.play(opts);
     assert.equal(prepares,1);assert.deepEqual(lines,['roll','punchline']);assert.deepEqual(subtitles,['Awa lang ka, boanga ka!','Hahaha, ede tipaklong!']);
-    assert.deepEqual(hits,[[0,1]]);assert.equal(shots,1);assert.ok(sawGun&&sawWeave);assert.ok(!rig.root.getObjectByName('boxer-ultimate-pistol'));assert.ok(rig.root.position.distanceTo(home)<1e-6);assert.equal(director.active,false);assert.deepEqual(errors,[]);
+    assert.deepEqual(hits,[[0,1]]);assert.equal(shots,1);assert.ok(sawGun&&sawWeave&&sawRing);assert.ok(!scene.getObjectByName('boxer-ring-stage'));assert.ok(!rig.root.getObjectByName('boxer-ultimate-pistol'));assert.ok(rig.root.position.distanceTo(home)<1e-6);assert.equal(director.active,false);assert.deepEqual(errors,[]);
     let drawn=false;const interrupted=[];
     globalThis.requestAnimationFrame=cb=>setImmediate(()=>{if(drawn)rig.actionPoseTimer=0;else rig.actionPoseTimer-=.12;rig.updateLocomotion(.001,0,false,true,w.category);cb(performance.now());drawn ||= !!rig.root.getObjectByName('boxer-ultimate-pistol');});
     await director.play({...opts,onHit:(i,n)=>interrupted.push([i,n])});
-    assert.equal(drawn,true);assert.deepEqual(interrupted,[[0,1]]);assert.ok(!rig.root.getObjectByName('boxer-ultimate-pistol'));assert.ok(rig.weaponModel.visible);assert.ok(rig.root.position.distanceTo(home)<1e-6);assert.equal(director.active,false);
+    assert.equal(drawn,true);assert.deepEqual(interrupted,[[0,1]]);assert.ok(!scene.getObjectByName('boxer-ring-stage'));assert.ok(!rig.root.getObjectByName('boxer-ultimate-pistol'));assert.ok(rig.weaponModel.visible);assert.ok(rig.root.position.distanceTo(home)<1e-6);assert.equal(director.active,false);
+    // A Boxer companion combo must keep its own staging, even with the same weapon.
+    const previousDt=TimeScale.frameDt;let comboRing=false;
+    try {
+      TimeScale.frameDt=.1;
+      globalThis.requestAnimationFrame=cb=>setImmediate(()=>{comboRing ||= !!scene.getObjectByName('boxer-ring-stage');cb(performance.now())});
+      const combo={def:{...ULT.boxer_roll,dur:.2,impacts:[.5]},script:{eye:[0,0,0,0],keys:()=>[],cues:()=>[],hit(){}}};
+      await director.play({...opts,onHit(){}},combo);
+      assert.equal(comboRing,false);assert.equal(scene.getObjectByName('boxer-ring-stage'),undefined);
+    } finally {TimeScale.frameDt=previousDt;}
   } finally {Object.assign(CineOverlay,old);CineGrade.punch=punch;ImpactFx.trigger=trigger;globalThis.requestAnimationFrame=raf;console.warn=warn;TimeScale.hitStop=stop;TimeScale.slowMo=slow;}
+});
+
+test('Boxer ultimate keeps the roll POV, reveals the gun and frames the target before impact', async () => {
+  const THREE=await import('three');const {SCRIPTS}=await vite.ssrLoadModule('/src/systems/ultScripts.ts');
+  const d=classDef('boxer'),rig=new CharacterRig({archetype:'ronin',coatColor:d.swatches[0],trimColor:d.glow});rig.setHeroClass('boxer',d.swatches[0],d.glow);rig.equipWeaponModel(cloneWeapon(d.equip));
+  const scene=new THREE.Scene();scene.add(rig.root);
+  const H=new THREE.Vector3(),E=new THREE.Vector3(0,0,5),f=new THREE.Vector3(0,0,1),l=new THREE.Vector3(1,0,0),up=new THREE.Vector3(0,1,0);
+  const c={hero:rig,H,E,f,l,up,fp:E.clone(),foeNow:E.clone().add(new THREE.Vector3(0,1,0)),hp:new THREE.Vector3(),dist:5,foeR:.5,foeTop:2,foeMid:1,k:1,sg:1,st:{},cam:new THREE.PerspectiveCamera(),
+    start:{pos:new THREE.Vector3(2,2,-3),look:new THREE.Vector3(),fov:45},eye:new THREE.Vector3(0,1.5,0),
+    EYE_:(d,side,y)=>new THREE.Vector3(side,1.5+y,d),H_:(x,y,z)=>c.hp.clone().add(new THREE.Vector3(x,y,z)),M_:(x,y,z)=>new THREE.Vector3(x,y,2.5+z),
+    sound:{voices:{stop(){}}},vfx:{spawnPoseAfterimage:()=>()=>{}},placeHeroSafe:(pos,y)=>{rig.root.position.copy(pos);rig.root.rotation.y=y;c.hp.copy(pos)}};
+  const script=SCRIPTS.boxer_roll,keys=script.keys(c);
+  const behind=keys.find(k=>k.u===.16),rollEnd=keys.find(k=>k.u===.53),reveal=keys.find(k=>k.u===.54),gunEnd=keys.find(k=>k.u===.61),target=keys.find(k=>k.u===.615),shotEnd=keys.find(k=>k.u===.675),punchline=keys.find(k=>k.u===.68);
+  assert.equal(behind.cut,true);assert.equal(reveal.cut,true);assert.equal(gunEnd.cut,undefined);assert.equal(target.cut,true);assert.equal(shotEnd.cut,undefined);assert.equal(punchline.cut,true);
+  assert.ok(target.u<ULT.boxer_roll.impacts[0] && ULT.boxer_roll.impacts[0]<shotEnd.u);
+  for(const size of [.5,3,9]) for(const side of [-1,1]) for(const sway of [-.4,.4]) {
+    c.foeR=size;c.foeTop=Math.max(2,size*2);c.sg=side;c.hp.set(sway,0,5-size-1.15);
+    const pos=rollEnd.p();assert.ok(pos.clone().sub(c.fp).dot(f)>size,'camera stays behind the target');
+    const t=(pos.z-c.fp.z)/(pos.z-c.hp.z);const x=pos.x+(c.hp.x-pos.x)*t;
+    assert.ok(Math.abs(x)>size,'the sight line clears the opponent even during the sway');
+    assert.ok(pos.toArray().every(Number.isFinite));
+  }
+  c.foeR=.5;c.foeTop=2;c.sg=1;c.hp.set(0,0,0);
+  reveal.p();reveal.l();assert.equal(rig.root.getObjectByName('boxer-ultimate-pistol'),undefined,'camera evaluation does not reveal the prop early');
+  script.tick(c,.56,0);const gun=rig.root.getObjectByName('boxer-ultimate-pistol');assert.ok(gun.getObjectByName('boxer-revolver-cylinder'));
+  const centre=gun.localToWorld(new THREE.Vector3(0,.07,.34));
+  for(const key of [reveal,gunEnd]){assert.ok(key.l().distanceTo(centre)<1e-6);assert.ok(key.p().distanceTo(centre)<1.5);assert.ok(key.fov<=32);}
+  for(const [size,k] of [[.5,1],[3,3],[9,6]]) for(const side of [-1,1]) {
+    c.foeR=size;c.k=k;c.foeTop=k*2;c.foeMid=k;c.sg=side;c.foeNow.set(0,k,5);
+    for(const key of [target,shotEnd]) {
+      const position=key.p(), look=key.l();
+      assert.ok(position.clone().sub(c.fp).dot(f)<-size,'camera faces the front of the target');
+      assert.ok(look.distanceTo(c.foeNow.clone().setY(k*1.16))<1e-6);assert.ok(key.fov<=39);
+      const camera=new THREE.PerspectiveCamera(key.fov,16/9,.1,1000);camera.position.copy(position);camera.lookAt(look);camera.updateMatrixWorld();
+      const projected=look.clone().project(camera);assert.ok(Math.abs(projected.x)<.01 && Math.abs(projected.y)<.01);
+    }
+    c.foeNow.z+=1;assert.equal(target.l().z,6,'shot tracks a recoiling enemy');
+  }
+  script.end(c);assert.equal(gun.parent,null);
+});
+
+
+test('Boxer shot lands at the visible target body and drives a reaction once', async () => {
+  const THREE=await import('three');const {SCRIPTS}=await vite.ssrLoadModule('/src/systems/ultScripts.ts');
+  const d=classDef('boxer'),rig=new CharacterRig({archetype:'ronin',coatColor:d.swatches[0],trimColor:d.glow});rig.setHeroClass('boxer',d.swatches[0],d.glow);rig.equipWeaponModel(cloneWeapon(d.equip));
+  const calls=[],f=new THREE.Vector3(0,0,1),up=new THREE.Vector3(0,1,0),foeNow=new THREE.Vector3(0,2,5);
+  const c={hero:rig,st:{},f,up,foeNow,fp:new THREE.Vector3(0,0,5),foeR:1,foeTop:3,foeMid:2,k:2,color:0xffd36b,
+    vfx:{spawnMuzzleFlashAndTracer:(a,b)=>calls.push(['tracer',a.clone(),b.clone()]),spawnImpactSparks:p=>calls.push(['sparks',p.clone()]),spawnImpactPop:p=>calls.push(['pop',p.clone()])},
+    fx:{bloom(){},glint:p=>calls.push(['glint',p.clone()])},sound:{playGunshot(){},playHit(){},voices:{stop(){}}},flash(){},frame(){},react:(...args)=>calls.push(['react',...args]),shake(){},stop(){}};
+  SCRIPTS.boxer_roll.hit(c,0,1);
+  const contact=foeNow.clone().addScaledVector(f,-.65);
+  assert.ok(calls.find(x=>x[0]==='tracer')[2].distanceTo(contact)<1e-6);
+  for(const name of ['sparks','pop']) assert.ok(calls.find(x=>x[0]===name)[1].clone().addScaledVector(up,1.2).distanceTo(contact)<1e-6);
+  assert.deepEqual(calls.find(x=>x[0]==='react'),['react','blown',.85]);
+  SCRIPTS.boxer_roll.end(c);
+});
+
+test('Boxer roll uses alternating footwork and a visible gun recoil', async () => {
+  const THREE=await import('three');const {ultPose,newUltExtras}=await vite.ssrLoadModule('/src/world/ronin/UltPoses.ts');
+  const pose=()=>({pelvisX:0,pelvisY:0,pelvisZ:0,pelvisYaw:0,pelvisRoll:0,pelvisPitch:0,chestYaw:0,chestPitch:0,chestRoll:0,headYaw:0,headPitch:0,headRoll:0,air:0,lift:0,spin:0,flip:0,tilt:0,carry:0,twoHand:0,shaft:0,leftOnRope:0,footL:{x:0,z:0,yaw:0,lift:0,pitch:0},footR:{x:0,z:0,yaw:0,lift:0,pitch:0},handR:new THREE.Vector3(),handL:new THREE.Vector3(),poleR:new THREE.Vector3(),poleL:new THREE.Vector3(),swordF:new THREE.Vector3(),swordUp:new THREE.Vector3()});
+  const left=pose(),right=pose(),aim=pose(),recoil=pose();
+  ultPose('boxer_roll',.18125,left,0,newUltExtras());ultPose('boxer_roll',.22375,right,0,newUltExtras());
+  assert.ok(left.footL.lift>0 && left.footR.lift===0);assert.ok(right.footR.lift>0 && right.footL.lift===0);
+  assert.ok(left.chestRoll*right.chestRoll<0);
+  ultPose('boxer_roll',.625,aim,0,newUltExtras());ultPose('boxer_roll',.64,recoil,0,newUltExtras());
+  assert.ok(recoil.handR.z<aim.handR.z-.1);assert.ok(recoil.handR.y>aim.handR.y+.05);assert.ok(recoil.chestPitch<aim.chestPitch-.1);
+});
+
+
+test('Boxer ring isolates the two fighters and effects, follows them, then restores layers and disposes its own resources', async () => {
+  const THREE=await import('three');const {BoxerRingStage}=await vite.ssrLoadModule('/src/world/BoxerRingStage.ts');
+  for (const radius of [.5,5,9]) {
+    const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(), hero=new THREE.Group(),foe=new THREE.Group(),vfx=new THREE.Group(),world=new THREE.Group();
+    scene.background=new THREE.Color(0x7392bb);scene.fog=new THREE.FogExp2(0x556677,.02);const background=scene.background,fog=scene.fog;
+    const heroMesh=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial()),foeMesh=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial());hero.add(heroMesh);foe.add(foeMesh);hero.position.set(3,1,2);foe.position.set(3,1,8);scene.add(hero,foe,vfx,world);
+    camera.layers.enable(3);heroMesh.layers.enable(4);const originalCamera=camera.layers.mask,originalHero=heroMesh.layers.mask;
+    const stage=new BoxerRingStage(scene,camera,hero,foe,vfx,hero.position.clone(),foe.position.clone(),new THREE.Vector3(0,0,1),radius,Math.max(2,radius*2));
+    assert.equal(scene.background,background);assert.equal(scene.fog,fog);assert.ok(scene.getObjectByName('boxer-ring-stage'));
+    assert.ok(camera.layers.test(heroMesh.layers) && camera.layers.test(foeMesh.layers));assert.equal(camera.layers.test(world.layers),false);
+    const ring=stage.root.getObjectByName('boxing-ring');assert.ok(ring.scale.y<.01);stage.sync(.3);assert.equal(ring.scale.y,1);
+    assert.equal(stage.root.getObjectsByProperty('name','ring-post').length,4);assert.equal(stage.root.getObjectsByProperty('name','ring-rope').length,12);
+    const bounds=new THREE.Box3().setFromObject(ring);assert.ok(bounds.min.z < hero.position.z-radius && bounds.max.z > foe.position.z+radius);
+    const late=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial());vfx.add(late);stage.sync(.5);assert.ok(camera.layers.test(late.layers));
+    const spot=stage.root.getObjectByName('ring-hero-spotlight');hero.position.x+=2;stage.sync(.6);const targetPos=spot.target.getWorldPosition(new THREE.Vector3());assert.ok(Math.abs(targetPos.x-hero.position.x)<1e-6);
+    stage.sync(.99);assert.ok(ring.scale.y<1);
+    const mat=stage.root.getObjectByName('ring-mat');let geoDisposals=0,materialDisposals=0;mat.geometry.addEventListener('dispose',()=>geoDisposals++);mat.material.addEventListener('dispose',()=>materialDisposals++);
+    stage.dispose();stage.dispose();assert.equal(scene.getObjectByName('boxer-ring-stage'),undefined);assert.equal(camera.layers.mask,originalCamera);assert.equal(heroMesh.layers.mask,originalHero);assert.equal(late.layers.mask,1);assert.equal(geoDisposals,1);assert.equal(materialDisposals,1);
+    assert.equal(scene.background,background);assert.equal(scene.fog,fog);assert.equal(hero.parent,scene);assert.equal(foe.parent,scene);assert.equal(world.parent,scene);
+    heroMesh.geometry.dispose();heroMesh.material.dispose();foeMesh.geometry.dispose();foeMesh.material.dispose();late.geometry.dispose();late.material.dispose();
+  }
 });

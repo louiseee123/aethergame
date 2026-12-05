@@ -36,6 +36,9 @@ export class CombatVFX {
     scene.add(this.group);
   }
 
+  /** Root for isolated cinematic render layers; effects remain owned by CombatVFX. */
+  public get cinematicRoot(): THREE.Object3D { return this.group; }
+
   /** `tint` + `kind`: a bow's thin streak or a staff's orb-bolt in the weapon's own colour (null = a firearm) */
   public spawnMuzzleFlashAndTracer(from: THREE.Vector3, to: THREE.Vector3, isCrit = false, tint: number | null = null, kind: 'bow' | 'staff' | null = null): void {
     const own = tint !== null;

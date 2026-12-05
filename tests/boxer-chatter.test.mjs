@@ -73,3 +73,63 @@ test('pose afterimages freeze visible rig parts, fade and release only their own
   cancel();assert.equal(ghostDisposed,1);
   const cancel2=vfx.spawnPoseAfterimage(root),ghost2=scene.children[0].children[0];const material2=ghost2.children[0].material;let cleaned=0;material2.addEventListener('dispose',()=>cleaned++);cancel2();cancel2();assert.equal(cleaned,1);assert.equal(ghost2.parent,null);assert.equal(geometryDisposed,0);
 });
+
+test('Boxer capture, mount and victory pools are separate, complete and respect voice settings', async () => {
+  const all = new Set();
+  for (const kind of ['boxer_capture', 'boxer_mount', 'boxer_victory']) {
+    const clips = BOXER_BARKS[kind]; assert.equal(clips.length, 3);
+    for (const clip of clips) {
+      assert.ok(clip.d > 0); assert.ok(!all.has(clip.f)); all.add(clip.f);
+      await access(new URL(`../src/assets/voice/${clip.f}`, import.meta.url));
+    }
+    const bank = Object.create(VoiceBank.prototype), played = [];
+    Object.assign(bank, {enabled:true,man:null,lastPick:new Map(),heroFree:0,heroRate:.8,cur:null,
+      play:(clip,priority,delay,gain,rate)=>{played.push({clip,priority,delay,rate});return clip.d/rate}});
+    bank.hero(kind,{force:true,delay:.3}); bank.hero(kind,{force:true,delay:.3});
+    assert.notEqual(played[0].clip.f, played[1].clip.f);
+    assert.equal(played[0].priority, kind === 'boxer_mount' ? 2 : 3);
+    assert.equal(played[0].delay,.3); assert.equal(played[0].rate,.8);
+    bank.enabled=false; assert.equal(bank.hero(kind,{force:true}),0); assert.equal(played.length,2);
+  }
+});
+
+test('mount voice only fires when a Boxer successfully mounts', async () => {
+  const {Game} = await vite.ssrLoadModule('/src/Game.ts');
+  for (const cls of ['boxer','samurai']) for (const scenario of ['success','dismount','missing','unrideable','blocked']) {
+    const lines=[], mounts=[];
+    const fake={stats:{heroClass:cls},stateManager:{isExplorationAllowed:()=>scenario!=='blocked'},evolutionFilm:{active:false},
+      player:{isMounted:scenario==='dismount',position:{},setMounted:(...args)=>mounts.push(args)},
+      companions:{activeCompanion:scenario==='missing'?null:{nickname:'Buddy'},canMountActive:()=>scenario!=='unrideable',getMountSaddleHeight:()=>2},
+      voices:{hero:(...args)=>lines.push(args)},sound:{playDodgeWhoosh(){},playMountSummon(){}},vfx:{spawnAuraRing(){}},ui:{showToast(){}}};
+    Game.prototype.toggleBeastMount.call(fake);
+    assert.deepEqual(lines,cls==='boxer' && scenario==='success'?[['boxer_mount',{force:true}]]:[]);
+    assert.equal(mounts.length,scenario==='success'||scenario==='dismount'?1:0);
+  }
+});
+
+test('wild catches route only successful Boxer captures to the special pool', async () => {
+  const THREE = await import('three');
+  for (const cls of ['boxer','samurai']) for (const success of [true,false]) {
+    const lines=[], stop = new Error('stop after capture');
+    const fake={stats:{heroClass:cls,name:'Hero'},enemyCtrl:{def:{name:'Beast',wildSpeciesId:'test',level:1},rootObject:{scale:new THREE.Vector3(1,1,1)},position:new THREE.Vector3()},
+      playerCtrl:{position:new THREE.Vector3(),rig:{playActionAnimation(){}}},playerStatuses:[],
+      uiHooks:{onCombatStateUpdated(){},onBattleLog(){},onFloatingText(){}},buildUIState:()=>({}),inventory:{removeItem(){}},getCaptureChanceForOrb:()=>success?100:-1,
+      cameraCtrl:{triggerActionCutaway(){},returnToDefaultCombatFraming(){}},
+      sound:{voices:{hero:(...args)=>lines.push(args)},playBuff(){},playVictory(){},playMiss(){}},
+      vfx:{animateCaptureOrbThrow:async()=>{},spawnShockwave(){}},companions:{addCapturedCompanion(){throw stop}}};
+    if (success) await assert.rejects(CombatManager.prototype.executeSingleAction.call(fake,{type:'capture',actor:'player',itemId:'capture_snare'}),e=>e===stop);
+    else await CombatManager.prototype.executeSingleAction.call(fake,{type:'capture',actor:'player',itemId:'capture_snare'});
+    assert.deepEqual(lines, cls==='boxer' ? (success ? [['boxer_capture',{force:true,delay:.3}]] : []) :
+      [['capture',{delay:.1}],...(success?[['tame',{force:true,delay:.3}]]:[])]);
+  }
+});
+
+test('battle victory uses Boxer victory lines while other classes keep their win line', async () => {
+  for (const cls of ['boxer','samurai']) {
+    const lines=[], stop = new Error('stop after victory');
+    const fake={stats:{heroClass:cls},enemyCtrl:{def:{attributes:{hp:0}},isDying:true,isMonster:false},foeDieSaid:true,
+      sound:{playVictory(){},voices:{hero:(...args)=>lines.push(args)}},stateManager:{transitionTo(){throw stop}}};
+    await assert.rejects(CombatManager.prototype.checkBattleEndCondition.call(fake),e=>e===stop);
+    assert.deepEqual(lines,[[cls==='boxer'?'boxer_victory':'win',{force:true,delay:.9}]]);
+  }
+});

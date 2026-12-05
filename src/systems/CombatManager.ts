@@ -10,6 +10,7 @@ import {
 } from '../core/types';
 import { GameStateManager } from '../core/GameStateManager';
 import { SoundManager } from '../core/SoundManager';
+import { heroMomentBark } from '../core/VoiceBank';
 import { ENCHANTMENTS_DB } from '../data/enchantments';
 import { ITEMS_DB } from '../data/items';
 import { SKILLS_DB } from '../data/skills';
@@ -28,7 +29,7 @@ import { CombatChoreography } from './CombatChoreography';
 import { boxerArt } from './boxerArts';
 import { UltimateDirector } from './UltimateDirector';
 import { ultimateDamageSlice } from './ultimateDamage';
-import { COMBOS, makeTrioCombo } from './comboScripts';
+import { COMBOS, makeTrioCombo, makeBoxerCombo } from './comboScripts';
 import type { Combatant } from './CombatChoreography';
 import { TimeScale } from '../core/TimeScale';
 import { CharacterStats } from './CharacterStats';
@@ -616,7 +617,8 @@ export class CombatManager {
 
       this.cameraCtrl.triggerActionCutaway(actorPos, targetPos);
       this.sound.playBuff(true);
-      this.sound.voices?.hero('capture', { delay: 0.1 });
+      // A Boxer celebrates only after a successful catch, not while throwing.
+      if (this.stats.heroClass !== 'boxer') this.sound.voices?.hero('capture', { delay: 0.1 });
 
       const orbColor =
         orb.id === 'master_snare' ? 0xf59e0b : orb.id === 'silver_snare' ? 0x38bdf8 : 0xd97706;
@@ -631,7 +633,7 @@ export class CombatManager {
 
       if (success) {
         this.sound.playVictory();
-        this.sound.voices?.hero('tame', { force: true, delay: 0.3 });
+        this.sound.voices?.hero(heroMomentBark(this.stats.heroClass, 'tame'), { force: true, delay: 0.3 });
         const previousCompanion = this.companions.activeCompanion;
         const captured = this.companions.addCapturedCompanion(
           this.enemyCtrl.def.wildSpeciesId,
@@ -1511,9 +1513,11 @@ export class CombatManager {
     const partnerRig = partner?.activeRig;
     const partnerComp = partner?.activeCompanion;
     const partnerDef = partner?.activeDefinition;
-    const combo = partner && partnerRig && partnerComp && partnerDef
+    const trio = !!(partner && partnerRig && partnerComp && partnerDef);
+    const stagedCombo = partner && partnerRig && partnerComp && partnerDef
       ? makeTrioCombo(baseCombo, partnerRig, partnerDef.visual.eyeOrGlowColor, (v) => { partner.gaitOverride = v; })
       : baseCombo;
+    const combo = this.stats.heroClass === 'boxer' ? makeBoxerCombo(stagedCombo, trio, partnerRig?.root) : stagedCombo;
     this.companionComboCooldown = partnerRig ? 5 : 4;
 
     const w = this.weapons.equippedWeapon;
@@ -1533,7 +1537,7 @@ export class CombatManager {
     const targetPos = this.enemyCtrl.position.clone();
 
     this.activeActorBanner = `COMBO: ${combo.def.name.toUpperCase()}`;
-    this.sound.voices?.hero(partnerRig ? 'trinity' : `combo_${def.species}`, { force: true });
+    if (this.stats.heroClass !== 'boxer') this.sound.voices?.hero(partnerRig ? 'trinity' : `combo_${def.species}`, { force: true });
     this.uiHooks.onBattleLog(`${this.stats.name} and ${comp.nickname} unleash ${combo.def.name}!`, 'crit');
     this.uiHooks.onCombatStateUpdated(this.buildUIState());
 
@@ -1996,7 +2000,7 @@ export class CombatManager {
         this.foeBark('die', { force: true, delay: 0.25 });
       }
       this.sound.playVictory();
-      this.sound.voices?.hero('win', { force: true, delay: 0.9 });
+      this.sound.voices?.hero(heroMomentBark(this.stats.heroClass, 'win'), { force: true, delay: 0.9 });
       this.stateManager.transitionTo(GameState.Victory);
       if (this.enemyCtrl.isMonster) {
         // a colossus goes down: the ground shakes twice
