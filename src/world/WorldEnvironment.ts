@@ -1,3 +1,9 @@
+import { HOSTILE_SPAWNS } from '../data/hostileCreatures';
+import { buildBackHamlet } from './islands/BackHamlet';
+import { addVillageProp } from './islands/VillagePropAssets';
+import { AnimalRig } from './AnimalRig';
+import { COMPANIONS_DB } from '../data/companions';
+import { frontierBossesForIsland } from '../data/monsters';
 import { WORLD_SIZE, WORLD_BOUND, LAIR_PATH, COLOSSEUM, WAYGATES, ASCENSION_GATE, BASTION, BASTION_GUARDIANS, BASTION_PATROLS, BASTION_ROUTES, VILLAGE_FISHING } from '../data/worldLayout';
 import * as THREE from 'three';
 
@@ -29,7 +35,7 @@ import { LairGate } from './islands/LairGate';
 import { MONSTER_BY_ISLAND } from '../data/monsters';
 import { LAIR_HOARD } from '../data/lairKeys';
 import { LEGENDS } from '../data/companionsLegendary';
-import { BACKYARD_SPAWNS, ISLAND_BEAST_SLOTS } from '../data/backyard';
+import { backyardSpawnsForIsland, ISLAND_BEAST_SLOTS } from '../data/backyard';
 import type { BiomeEnv } from './islands/Biomes';
 import type { TerrainDef } from './islands/Terrain';
 import { CAST, ROLE_META, ROLE_ORDER } from '../data/npcs';
@@ -133,6 +139,7 @@ export class WorldEnvironment {
   private smoke: SmokeSystem | null = null;
   /** the townsfolk standing in the plaza (the game lays a soft contact shadow under each) */
   public npcs: NpcActor[] = [];
+  private townAnimals: AnimalRig[] = [];
   public terrain!: TerrainDef;
   /** the sky that the world's water mirrors: zenith / horizon colour, the sun (or moon) and its light (set by the day/night cycle) */
   public readonly skyU: SkyUniforms = {
@@ -158,6 +165,8 @@ export class WorldEnvironment {
 
     // Cancel outstanding villager loads before removing the previous island.
     for (const npc of this.npcs) npc.dispose();
+    for (const animal of this.townAnimals) animal.dispose();
+    this.townAnimals = [];
     // Clear previous island meshes, colliders, occluders & interactables cleanly (and free their GPU buffers)
     while (this.group.children.length > 0) {
       const old = this.group.children[0];
@@ -470,6 +479,7 @@ export class WorldEnvironment {
       animate: (fn) => this.biomeAnimators.push((_t, dt) => fn(dt)),
     };
     buildVillage(env, KITS[Math.min(KITS.length - 1, this.currentIsland.index)], this.currentIsland.index);
+    if (this.currentIsland.index === 0) buildBackHamlet(env, KITS[0]);
     this.smoke?.finish();
 
     // Townsfolk: the four service NPCs plus an elder, a merchant and two villagers, all dressed for this island
@@ -483,7 +493,27 @@ export class WorldEnvironment {
       [{ name: 'Ari', title: 'Messenger', look: { female:true, coat:0x56738a, trim:0xe7bd6b, hair:0x392d28 }, hi:'Messages travel faster than I do.', r:['The north road forks to two wardkeeper camps.'] }, { ...ROLE_META.villager1, id:'npc_messenger', at:[23,4], faces:[18,5], marker:false }],
       [{ name: 'Perrin', title: 'Tailor', look: { coat:0x7c5373, trim:0xd5bc82, hair:0x5b4434 }, hi:'Thread and patience mend nearly anything.', r:['I have banners to mend for the watch.'] }, { ...ROLE_META.villager2, id:'npc_tailor', at:[22,27.5], faces:[20,22], marker:false }],
     ];
+    locals.push(
+      [{name:'Nera',title:'Stable Keeper',look:{female:true,coat:0x796346,trim:0xd4bb7d,hair:0x563927},hi:'Every traveler deserves a place to rest.',r:['The hounds belong to our beastmaster; they keep the town safe.']},{...ROLE_META.villager1,id:'npc_stable_keeper',at:[17,5],faces:[13,9],marker:false}],
+      [{name:'Oren',title:'Lamp Lighter',look:{coat:0x405867,trim:0xd8b46f,hair:0x57412e},hi:'The lamps guide folk home after sunset.',r:['The old stone gate glows even when the lamps go out.']},{...ROLE_META.villager2,id:'npc_lamplighter',at:[-17,12],faces:[-10,8],marker:false}],
+      [{name:'Sela',title:'Traveling Scribe',look:{female:true,coat:0x6f597b,trim:0xe2c88b,hair:0x3d2e25},hi:'I record the stories travelers bring home.',r:['The gate has seen more journeys than any of us.']},{...ROLE_META.villager1,id:'npc_scribe',at:[11,24],faces:[11,16],marker:false}]
+    );
     for (const [person, meta] of locals) this.createNpc('villager1', person, meta);
+    // Friendly, non-interactive companions belonging to the island's beastmaster.
+    for (const [x,z,yaw,variant] of [[2.5,11,2.8,0],[7,11,3.3,1]] as const) {
+      const base=COMPANIONS_DB.timber_wolf;
+      const wolf=new AnimalRig({...base,visual:{...base.visual,scale:variant?.68:.74,primaryColor:variant?0x967a62:0x64748b}});
+      wolf.root.name=`town-beastmaster-wolf-${variant+1}`;wolf.root.position.set(x,this.getTerrainHeight(x,z),z);wolf.root.rotation.y=yaw;
+      this.group.add(wolf.root);this.townAnimals.push(wolf);
+    }
+    if (this.currentIsland.index === 0) {
+      this.createNpc('villager1', { name:'Elsie', title:'Orchard Keeper', look:{ female:true, coat:0x8e6749, trim:0xd9bc76, hair:0xc49854, variant:2 },
+        hi:'We brought the old orchard back to life after the caravan stopped coming.', r:['The foxes came back first. Now we share the fruit.', 'My brother keeps the old watch cottage warm for travelers.'] },
+        { ...ROLE_META.villager1, id:'npc_orchard_keeper', at:[-10,42], faces:[-11,49], idle:'forage', marker:false });
+      this.createNpc('villager2', { name:'Bram', title:'Retired Caravan Guard', look:{ coat:0x596b51, trim:0xc39b61, hair:0x45372a, variant:1 },
+        hi:'This was the last rest stop before the frontier. We made it a home.', r:['Elsie replanted every row by hand.', 'Keep an eye out for raptors beyond the fields.'] },
+        { ...ROLE_META.villager2, id:'npc_orchard_guard', at:[9,57], faces:[0,70], marker:false });
+    }
     if (this.terrain.lakes.some(l => l.x === VILLAGE_FISHING.x && l.z === VILLAGE_FISHING.z && l.waterId)) {
       this.createNpc('villager1', { name:'Mara Reed', title:'Fisher', look:{ female:true, coat:0x486b78, trim:0xd1bb82, hair:0x443022 },
         hi:'A quiet lake is the best kind of welcome.', r:['The fish bite again if you give the water a little time.'] },
@@ -524,6 +554,26 @@ export class WorldEnvironment {
     buildVillageWindmill({ group: this.group, h: (x,z) => this.terrain.height(x,z),
       collide: (a,b,c,d,y,sight) => this.addBoxCollider(a,b,c,d,y,sight),
       animate: (fn) => this.biomeAnimators.push((_t, dt) => fn(dt)) });
+    if (this.currentIsland.index === 0) {
+      // The waterwheel faces the lake; it is an ambient landmark, not a fishing obstruction.
+      const mx = 25, mz = -100;
+      // Sink the foundation into the uneven bank, never suspend it above a low corner.
+      const my = Math.min(this.terrain.height(mx,mz), ...[-1.5,1.5].flatMap(dx => [-1.5,1.5].map(dz => this.terrain.height(mx+dx,mz+dz)))) - .08;
+      addVillageProp(this.group, null, 'watermill', [mx,my,mz], 4, Math.PI, root => {
+        // The wheel extends below the shell, so ground the building rather than
+        // treating the wheel's lowest point as the foundation.
+        const model = root.getObjectByName('imported-village-watermill');
+        const shell = root.getObjectByName('mill-shell');
+        if (model && shell) {
+          root.updateWorldMatrix(true,true);
+          const base = new THREE.Box3().setFromObject(shell).min.y;
+          model.position.y -= base - root.getWorldPosition(new THREE.Vector3()).y;
+        }
+        const wheel = root.getObjectByName('wheel-spin');
+        if (wheel) this.biomeAnimators.push((_t,dt) => { wheel.rotation.x -= dt * .35; });
+      });
+      this.addBoxCollider(mx-1.7,mx+1.7,mz-1.7,mz+1.7,my+6,true);
+    }
     const x=VILLAGE_FISHING.dockX, z=VILLAGE_FISHING.dockZ-1.1;
     this.interactables.push({ id:`isl_${this.currentIsland.index}_fishing_dock`, type:'fishing_spot', name:'Reedwater Fishing Dock',
       promptText:'Fish from the dock [E]', position:new THREE.Vector3(x,this.getTerrainHeight(x,z),z), radius:3.1, meshGroup:marker });
@@ -676,6 +726,8 @@ export class WorldEnvironment {
     const taken: { x: number; z: number; r: number }[] = [];
     if (this.terrain.lakes.some(l => l.x === VILLAGE_FISHING.x && l.z === VILLAGE_FISHING.z && l.waterId))
       taken.push({ x: VILLAGE_FISHING.windmillX, z: VILLAGE_FISHING.windmillZ, r: 6 });
+    if (this.currentIsland.index === 0) taken.push({ x:0, z:72, r:8 });
+    if (this.currentIsland.index === 0 && this.terrain.lakes.some(l => l.x === VILLAGE_FISHING.x && l.z === VILLAGE_FISHING.z && l.waterId)) taken.push({ x:25, z:-100, r:5 });
     for (const i of this.interactables) taken.push({ x: i.position.x, z: i.position.z, r: i.type.startsWith('npc_') ? 2 : 4 });
     for (const gate of WAYGATES) {
       taken.push({ x: gate.x, z: gate.z, r: 7 });
@@ -700,8 +752,9 @@ export class WorldEnvironment {
     for (const g of BASTION_GUARDIANS) taken.push({x:g.x,z:g.z,r:13});
     for (const p of BASTION_PATROLS) taken.push({x:p.x,z:p.z,r:6});
     taken.push({x:BASTION.x,z:BASTION.z,r:47});
+    for (const boss of frontierBossesForIsland(this.currentIsland.index)) taken.push({ x: boss.position[0], z: boss.position[1], r: 14 });
     // the roamers behind the village keep their waypoints free of trees and rocks
-    for (const s of BACKYARD_SPAWNS) for (const [x, z] of s.waypoints) taken.push({ x, z, r: 2.6 });
+    for (const s of [...backyardSpawnsForIsland(this.currentIsland.index), ...HOSTILE_SPAWNS]) for (const [x, z] of s.waypoints) taken.push({ x, z, r: 2.6 });
     for (const wp of ISLAND_BEAST_SLOTS) for (const [x, z] of wp) taken.push({ x, z, r: 2.6 });
     const env: BiomeEnv = {
       group: this.group,
@@ -1479,6 +1532,8 @@ export class WorldEnvironment {
       const gate = new THREE.Group();
       gate.position.set(loc.x, y, loc.z);
       gate.rotation.y = loc.ry;
+      gate.name = `world-gate-${loc.id}`;
+      const fallback = new THREE.Group(); fallback.name = 'world-gate-fallback'; gate.add(fallback);
 
       if (loc.terrace) {
         // a round paved terrace under the dais, with a ring of darker slabs and two stepping stones out to the road
@@ -1511,7 +1566,7 @@ export class WorldEnvironment {
       const trimRing = new THREE.Mesh(new THREE.TorusGeometry(2.22, 0.07, 16, 48), goldMat);
       trimRing.rotation.x = Math.PI / 2;
       trimRing.position.y = 0.54;
-      gate.add(step1, step2, trimRing);
+      fallback.add(step1, step2, trimRing);
 
       // Twin curved obelisk pillars flanking the gyroscope
       for (const side of [-1.95, 1.95]) {
@@ -1523,13 +1578,13 @@ export class WorldEnvironment {
         const orb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 18, 14), portalCoreMat);
         orb.position.set(side, 4.22, 0);
         this.beaconCrystals.push(orb);
-        gate.add(pillar, cap, orb);
+        fallback.add(pillar, cap, orb);
       }
 
       // Outer static celestial arch ring
       const outerArch = new THREE.Mesh(new THREE.TorusGeometry(1.72, 0.11, 20, 56), goldMat);
       outerArch.position.y = 2.48;
-      gate.add(outerArch);
+      fallback.add(outerArch);
 
       // Spinning Gyroscopic Gimbal Ring 1 (Z-spin)
       const gimbalZ = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.065, 18, 48), goldMat);
@@ -1541,19 +1596,19 @@ export class WorldEnvironment {
         gimbalZ.add(node);
       }
       this.animatedGears.push(gimbalZ);
-      gate.add(gimbalZ);
+      fallback.add(gimbalZ);
 
       // Spinning Gyroscopic Gimbal Ring 2 (Y-spin)
       const gimbalY = new THREE.Mesh(new THREE.TorusGeometry(1.16, 0.055, 16, 44), goldMat);
       gimbalY.position.y = 2.48;
       this.animatedGimbalY.push(gimbalY);
-      gate.add(gimbalY);
+      fallback.add(gimbalY);
 
       // Spinning Gyroscopic Gimbal Ring 3 (X-spin)
       const gimbalX = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.048, 16, 40), runeMat);
       gimbalX.position.y = 2.48;
       this.animatedGimbalX.push(gimbalX);
-      gate.add(gimbalX);
+      fallback.add(gimbalX);
 
       // Swirling Event-Horizon Portal Disc + Singularity Core Sphere
       const horizon = new THREE.Mesh(new THREE.CircleGeometry(0.86, 40), portalCoreMat);
@@ -1563,9 +1618,19 @@ export class WorldEnvironment {
         new THREE.MeshBasicMaterial({ color: 0xffffff })
       );
       coreStar.position.y = 2.48;
-      gate.add(horizon, coreStar);
+      fallback.add(horizon, coreStar);
 
       this.group.add(gate);
+      addVillageProp(gate, fallback, 'Arch', [0,0,0], 4.2, 0, root => {
+        const silhouette=new THREE.Shape();silhouette.moveTo(-.78,0);silhouette.lineTo(.78,0);silhouette.lineTo(.78,1.95);silhouette.quadraticCurveTo(.78,2.72,0,2.72);silhouette.quadraticCurveTo(-.78,2.72,-.78,1.95);silhouette.closePath();
+        const surface=new THREE.Mesh(new THREE.ShapeGeometry(silhouette,24),new THREE.MeshBasicMaterial({color:accentHex,transparent:true,opacity:.78,side:THREE.DoubleSide,depthWrite:false}));
+        surface.name='world-gate-surface';surface.position.set(0,.06,.03);root.add(surface);
+        const rune=new THREE.Mesh(new THREE.TorusGeometry(.54,.025,8,40),new THREE.MeshBasicMaterial({color:0xd7f8ff,transparent:true,opacity:.9,depthWrite:false}));
+        rune.position.set(0,1.55,.06);root.add(rune);this.animatedGears.push(rune);
+        const arcs=new THREE.Group();arcs.name='world-gate-runes';arcs.position.set(0,1.55,.08);root.add(arcs);
+        for(let i=0;i<3;i++){const arc=new THREE.Mesh(new THREE.RingGeometry(.68,.71,16,1,i*Math.PI*2/3,1.05),new THREE.MeshBasicMaterial({color:0xe3faff,transparent:true,opacity:.8,side:THREE.DoubleSide,depthWrite:false}));arcs.add(arc);}
+        this.biomeAnimators.push((t,dt)=>{arcs.rotation.z+=dt*.65;(surface.material as THREE.MeshBasicMaterial).opacity=.7+Math.sin(t*2)*.1;});
+      });
 
       this.interactables.push({
         id: loc.id,
@@ -2059,8 +2124,9 @@ export class WorldEnvironment {
     for (const n of this.npcs) n.threat = pos;
   }
 
-  public prepareIntroCrowd(): void {
-    this.npcs.forEach((npc, i) => npc.prepareIntro(i, (x, z) => this.getTerrainHeight(x, z)));
+  public prepareIntroCrowd(focus: THREE.Vector3): void {
+    this.npcs.forEach((npc, i) => npc.prepareIntro(i, (x, z) => this.getTerrainHeight(x, z), focus,
+      (position, dx, dz) => { this.moveWithCollision(position, dx, dz, .38); }));
   }
 
   public cueIntroCrowd(): void {
@@ -2100,6 +2166,7 @@ export class WorldEnvironment {
     const npcT = performance.now() * 0.001;
     this.timeU.value = npcT;
     for (const n of this.npcs) n.update(dt, playerPos, npcT);
+    for (const animal of this.townAnimals) animal.updateAnimation(dt, 0);
     for (const a of this.biomeAnimators) a(npcT, dt, playerPos);
     // Wind sway & interactive player rustle on bushes, ferns & glowing mushroom clusters!
     const windTime = performance.now() * 0.0022;

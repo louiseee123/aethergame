@@ -1,3 +1,4 @@
+import { HOSTILE_CREATURES } from '../data/hostileCreatures';
 import * as THREE from 'three';
 import { EnemyDefinition, WeaponDefinition } from '../core/types';
 import { COMPANIONS_DB } from '../data/companions';
@@ -6,7 +7,7 @@ import { AnimalRig } from '../world/AnimalRig';
 import { createMonster } from '../world/monster';
 import type { BeastLike, MonsterBase } from '../world/monster';
 import { CharacterRig } from '../world/CharacterRig';
-import { EnemyVisual } from '../world/EnemyVisual';
+import { EnemyVisual, enemyVariantFor } from '../world/EnemyVisual';
 import { WorldEnvironment } from '../world/WorldEnvironment';
 import { attachBossGear } from '../world/BossFx';
 import type { BossGear } from '../world/BossFx';
@@ -122,6 +123,12 @@ export class EnemyAIController {
       this.bodyRadius = m.radius;
       this.duelSpacing = 4.1 + m.radius * 0.85;
       m.onStep = (p, k) => this.onStep?.(p, k);
+    } else if (def.hostileCreatureId && HOSTILE_CREATURES[def.hostileCreatureId]) {
+      const creature = HOSTILE_CREATURES[def.hostileCreatureId];
+      this.animalRig = new AnimalRig(creature.rig, { importedKind: creature.model, tint: creature.tint });
+      this.rootObject = this.animalRig.root;
+      this.bodyHeight = creature.rig.visual.scale * 1.7;
+      this.bodyRadius = creature.rig.visual.scale * .6;
     } else if (def.wildSpeciesId && COMPANIONS_DB[def.wildSpeciesId]) {
       this.animalRig = new AnimalRig(COMPANIONS_DB[def.wildSpeciesId]);
       this.rootObject = this.animalRig.root;
@@ -145,7 +152,7 @@ export class EnemyAIController {
       });
       this.humanRig.equipWeaponModel(this.weapon);
       // Keep the creature sovereigns and special bosses' bespoke silhouettes and gear.
-      if (!def.visual.creature && !def.visual.female && !def.isBoss) this.humanVisual = new EnemyVisual(this.humanRig, def.visual.coatColor, this.weapon.category);
+      if (!def.visual.creature && !def.isBoss) this.humanVisual = new EnemyVisual(this.humanRig, def.visual.coatColor, this.weapon.category, undefined, enemyVariantFor(config.instanceId, (this.world.currentIsland?.index ?? 0)));
       this.rootObject = this.humanRig.root;
       if (def.visual.creature) {
         // a creature Sovereign towers over the duelist: the combat camera and the duel spacing know its size
@@ -596,6 +603,7 @@ export class EnemyAIController {
     scene.remove(this.exMarkMesh);
     // AnimalRig also cancels pending imported models and owns their mixers.
     if (this.animalRig instanceof AnimalRig) { this.animalRig.dispose(); return; }
+    this.monster?.disposeImported();
     // free the GPU buffers of this rig (every foe builds its own limbs, cloth and gear)
     this.rootObject.traverse((o) => {
       const m = o as THREE.Mesh;

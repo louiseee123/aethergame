@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Asset Studio · Iron &amp; Aether</title>
+  <link rel="stylesheet" href="/src/assetStudio.css">
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="./index.html"><span class="brand-mark">✦</span><span>IRON <i>&</i> AETHER <small>ASSET STUDIO</small></span></a><a class="game-link" href="./index.html">Return to game <span>↗</span></a></header>
+  <main class="layout">
+    <aside class="sidebar">
+      <div class="overline"><span class="dot"></span> THE COLLECTION</div>
+      <h1>Meet the<br><em>cast.</em></h1>
+      <p class="intro">Explore the characters and creatures as they appear in the game.</p>
+      <div class="section-title">BROWSE <span id="count">07</span></div>
+      <nav class="tabs" aria-label="Asset categories"><button class="tab active" data-category="heroes">Heroes</button><button class="tab" data-category="companions">Companions</button><button class="tab" data-category="bosses">Bosses</button><button class="tab" data-category="hostiles">Hostiles</button><button class="tab" data-category="props">Props</button></nav>
+      <div class="asset-list" id="asset-list" aria-label="Models"></div>
+      <div class="sidebar-footer"><span class="tiny-star">✦</span><span>Original CC0 models by Quaternius<br><a href="./assets/fantasy-creatures/README.md" target="_blank" rel="noreferrer">View creature credits ↗</a></span></div>
+    </aside>
+    <section class="stage-area" aria-label="3D model viewer">
+      <div class="stage-header"><div><div class="overline">MODEL VIEWER <span class="slash">/</span> <span id="kind-label">HERO</span></div><h2 id="model-name">Samurai</h2><p id="model-desc">The wandering blade.</p></div><div class="quality-label"><span class="dot"></span> LIVE 3D</div></div>
+      <div id="view" class="view"><div class="view-overlay" aria-live="polite"><span id="model-status">Preparing model…</span></div><div class="view-hint"><span>↻</span> DRAG TO ROTATE <b>·</b> SCROLL TO ZOOM</div></div>
+      <div class="controls-row"><div><div class="control-label">ANIMATION</div><div class="actions" role="group" aria-label="Model animation"><button data-action="idle" class="active">Idle</button><button data-action="walk">Walk</button><button data-action="dash">Dash</button><button data-action="attack">Attack</button><button data-action="special">Special</button><button data-action="death">Defeat</button></div></div><button id="reset-view" class="reset">Reset view ↺</button></div>
+    </section>
+    <aside class="audio-panel"><div class="overline">THE SOUND OF AETHER</div><h2>Hear the <em>roar.</em></h2><p>Audition monster recordings and the creature calls used by roaming mobs.</p>
+      <div class="sound-card"><div class="sound-meta"><span class="sound-index">01</span><div><strong>Deep monster</strong><small>TRAZZZ123 · CC0</small></div><span class="wave">▂▅▃▇▆▃▅▂</span></div><audio controls preload="metadata" src="./assets/monster-roars/deep.mp3">Audio playback is not supported.</audio></div>
+      <div class="sound-card"><div class="sound-meta"><span class="sound-index">02</span><div><strong>Wild beast</strong><small>RUBBERDUCK · CC0</small></div><span class="wave">▃▆▂▇▅▃▆▂</span></div><audio controls preload="metadata" src="./assets/monster-roars/beast.mp3">Audio playback is not supported.</audio></div>
+      <div class="sound-card"><div class="sound-meta"><span class="sound-index">03</span><div><strong>Dragon cry</strong><small>RUBBERDUCK · CC0</small></div><span class="wave">▂▅▇▃▆▂▅▃</span></div><audio controls preload="metadata" src="./assets/monster-roars/dragon.mp3">Audio playback is not supported.</audio></div>
+      <div class="sound-card"><div class="sound-meta"><span class="sound-index">04</span><div><strong>Creature calls</strong><small>IN-GAME SYNTHESIZED SFX</small></div></div><div class="creature-sounds"><button data-creature-sound="Spider">Spider hiss</button><button data-creature-sound="Wasp">Wasp buzz</button><button data-creature-sound="Frog">Bog croak</button><button data-creature-sound="Ghost">Spirit chime</button></div></div>
+      <div class="note"><span>✦</span><p>In game, volume and distance affect the roars. If an audio file is unavailable, synthesized roars are used instead.</p></div><a class="credits" href="./assets/monster-roars/README.md" target="_blank" rel="noreferrer">SOUND SOURCES &amp; LICENSES ↗</a>
+    </aside>
+  </main>
+  <script type="module" src="/src/assetStudio.ts"></script>
+</body>
+</html>

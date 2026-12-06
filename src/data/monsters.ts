@@ -104,6 +104,31 @@ const list: SkillDefinition[] = [
   sk('vm_collapse', 'Gravity Well', 'heavy_slash', { desc: 'The ground falls toward it.', pow: 1.65, acc: 90, prio: -1, cd: 3, tStatus: ['stunned', 1, 0.4] }),
   sk('vm_feed', 'Devour Light', 'buff', { desc: 'It drinks the light and grows.', heal: 0.15, sBuff: ['attack', 1], cd: 4 }),
   sk('vm_singularity', 'Singularity', 'heavy_slash', { desc: 'Everything bends inward. Everything.', pow: 2.2, acc: 92, crit: 15, pen: 0.35, cd: 5, tStatus: ['exposed', 3, 1], tDebuff: ['speed', -1] }),
+  // Independent frontier bosses: themed skills, with no story or key rewards.
+  sk('cy_stomp', 'Cyclops Stomp', 'heavy_slash', { desc: 'A heavy foot shakes the highlands.', pow: 1.5, acc: 88, cd: 3, tStatus: ['exposed', 2, 0.5] }),
+  sk('cy_sweep', 'Wild Sweep', 'spin_slash', { desc: 'A wide, angry swing.', pow: 1.05, acc: 94, cd: 2, tDebuff: ['speed', -1] }),
+  sk('cy_focus', 'Single-Minded', 'buff', { desc: 'The cyclops focuses its enormous eye.', sBuff: ['attack', 1], cd: 4 }),
+  sk('cy_crash', 'Highland Crash', 'jump_slash', { desc: 'Bront leaps and lands with crushing force.', pow: 1.9, acc: 85, cd: 5, tStatus: ['stunned', 1, 0.35] }),
+  sk('ye_claw', 'Frost Claw', 'slash', { desc: 'Icy claws rake the air.', pow: 1.15, acc: 94, cd: 2, tDebuff: ['speed', -1] }),
+  sk('ye_breath', 'Snow Squall', 'heavy_slash', { desc: 'A cloud of snow obscures the battlefield.', pow: 1.45, acc: 87, cd: 3, tDebuff: ['accuracy', -1] }),
+  sk('ye_fur', 'Winter Coat', 'buff', { desc: 'Snowmaw braces beneath a thick coat of frost.', sBuff: ['defense', 1], heal: 0.1, cd: 4 }),
+  sk('ye_avalanche', 'Avalanche', 'jump_slash', { desc: 'Snowmaw crashes down like a rolling avalanche.', pow: 1.9, acc: 86, cd: 5, tStatus: ['stunned', 1, 0.4] }),
+
+  sk('ty_bite', 'Tyrant Bite', 'thrust', { desc: 'The ancient predator lunges with enormous jaws.', pow: 1.35, acc: 91, cd: 2, tStatus: ['bleeding', 2, .7] }),
+  sk('ty_stomp', 'Tyrant Stomp', 'heavy_slash', { desc: 'A massive foot crashes down.', pow: 1.6, acc: 85, cd: 3, tStatus: ['exposed', 2, .6] }),
+  sk('ty_roar', 'Terrible Roar', 'buff', { desc: 'The hunter gathers its strength.', sBuff: ['attack', 1], cd: 4 }),
+  sk('ty_stampede', 'Primal Stampede', 'jump_slash', { desc: 'A devastating prehistoric charge.', pow: 2.0, acc: 86, cd: 5, tStatus: ['stunned', 1, .35] }),
+  sk('sp_fang', 'Venom Fang', 'thrust', { desc: 'The spider queen strikes with long fangs.', pow: 1.2, acc: 93, cd: 2, tStatus: ['bleeding', 3, .75] }),
+  sk('sp_web', 'Web Snare', 'spin_slash', { desc: 'Silken strands slow the target.', pow: 1.0, acc: 94, cd: 2, tDebuff: ['speed', -1] }),
+  sk('sp_shell', 'Hardened Carapace', 'buff', { desc: 'The queen braces behind her armored shell.', sBuff: ['defense', 1], cd: 4 }),
+  sk('sp_pounce', 'Widow Pounce', 'jump_slash', { desc: 'Eight legs propel the queen into a sudden lunge.', pow: 1.9, acc: 88, cd: 5, tStatus: ['weakened', 2, .7] }),
+
+  sk('th_needle', 'Needle Barrage', 'thrust', { desc:'A hail of enchanted thorns.', pow:1.25, acc:93, cd:2, tStatus:['bleeding',2,.7] }),
+  sk('th_bloom', 'Briar Bloom', 'jump_slash', { desc:'A crown of vines erupts from the ground.', pow:1.85, acc:87, cd:5, tDebuff:['speed',-1] }),
+  sk('mu_cloud', 'Spore Cloud', 'spin_slash', { desc:'A cloud of luminous spores.', pow:1.15, acc:94, cd:2, tDebuff:['accuracy',-1] }),
+  sk('mu_burst', 'Mycelium Burst', 'heavy_slash', { desc:'A pulse of ancient fungal magic.', pow:1.85, acc:87, cd:5, tStatus:['weakened',2,.7] }),
+  sk('st_ray', 'Star Ray', 'thrust', { desc:'A blazing beam from the little dragon king.', pow:1.35, acc:92, cd:2, tStatus:['exposed',2,.6] }),
+  sk('st_comet', 'Cometfall', 'jump_slash', { desc:'A meteor-bright diving strike.', pow:1.95, acc:86, cd:5, tStatus:['stunned',1,.35] }),
 ];
 
 export const MONSTER_SKILLS: Record<string, SkillDefinition> = Object.fromEntries(list.map((s) => [s.id, s]));
@@ -326,3 +351,17 @@ export function monsterEnemyDef(m: MonsterDef): EnemyDefinition {
     visual: { coatColor: m.color, trimColor: m.color, hatType: 'bandana', scale: 1 },
   };
 }
+
+/** Optional frontier bosses. Their stable IDs are saved separately from the island story. */
+export const FRONTIER_BOSSES: ReadonlyArray<{ id: string; island: number; position: [number, number]; base: MonsterDef }> = [
+  { id:'thornking', island:1, position:[-65,-190], base:{ ...MONSTER_DEFS[0], id:'thornking', name:'Thornking', title:'Crown of the Briar', short:'Thornking', color:0x9dcc5e, roar:'The thorn crown rises from the earth!', rage:'The briars answer their king!', stats:{hp:270,atk:23,def:15,spd:12}, weapon:{name:'Thorn Fists',dmg:26,acc:93,crit:10,spd:0}, skills:['th_needle','sp_shell'], signature:'th_bloom', xp:255,gold:190 } },
+  { id:'sporecrown', island:4, position:[40,-180], base:{ ...MONSTER_DEFS[4], id:'sporecrown', name:'Sporecrown', title:'Sovereign of Spores', short:'Sporecrown', color:0xf39c68, roar:'A giant mushroom unfolds its glowing crown!', rage:'The air fills with shimmering spores!', stats:{hp:285,atk:22,def:14,spd:11}, weapon:{name:'Fungal Fists',dmg:25,acc:94,crit:9,spd:0}, skills:['mu_cloud','sp_shell'], signature:'mu_burst', xp:260,gold:195 } },
+  { id:'starwyrm', island:5, position:[125,-180], base:{ ...MONSTER_DEFS[3], id:'starwyrm', name:'Astravolt', title:'The Comet Wyrm', short:'Astravolt', color:0xa284ec, roar:'A winged star falls from the sky!', rage:'Astravolt gathers the light of a comet!', stats:{hp:295,atk:25,def:12,spd:17}, weapon:{name:'Comet Claws',dmg:28,acc:94,crit:12,spd:1}, skills:['st_ray','ty_roar'], signature:'st_comet', xp:280,gold:210 } },
+  { id: 'tyrant', island: 6, position: [-120, 155], base: { ...MONSTER_DEFS[0], id: 'tyrant', name: 'Oldfang', title: 'Tyrant of the Wilds', short: 'Tyrant', color: 0xc77342, roar: 'Oldfang shakes the wilds with a mighty roar!', rage: 'The ancient tyrant charges!', stats: { hp: 310, atk: 26, def: 14, spd: 12 }, weapon: { name: 'Tyrant Jaws', dmg: 30, acc: 92, crit: 12, spd: -1 }, skills: ['ty_bite','ty_stomp','ty_roar'], signature: 'ty_stampede', xp: 290, gold: 210 } },
+  { id: 'spider_queen', island: 7, position: [65, 135], base: { ...MONSTER_DEFS[4], id: 'spider_queen', name: 'Silkfang', title: 'Webwood Queen', short: 'Spider Queen', color: 0xa4db66, roar: 'A huge shadow descends on eight legs!', rage: 'Silkfang strikes from her web!', stats: { hp: 250, atk: 24, def: 11, spd: 16 }, weapon: { name: 'Venom Fangs', dmg: 27, acc: 95, crit: 13, spd: 1 }, skills: ['sp_fang','sp_web','sp_shell'], signature: 'sp_pounce', xp: 275, gold: 200 } },
+  { id: 'cyclops', island: 8, position: [-163, 152], base: { ...MONSTER_DEFS[0], id: 'cyclops', name: 'Bront the One-Eyed', title: 'Highland Cyclops', short: 'Cyclops', color: 0xf5b34c, roar: 'Bront challenges you with a thunderous bellow!', rage: 'The cyclops pounds the ground!', stats: { hp: 260, atk: 23, def: 13, spd: 11 }, weapon: { name: 'Cyclops Fist', dmg: 27, acc: 91, crit: 8, spd: -1 }, skills: ['cy_stomp','cy_sweep','cy_focus'], signature: 'cy_crash', xp: 240, gold: 180 } },
+  { id: 'yeti', island: 2, position: [170, -100], base: { ...MONSTER_DEFS[2], id: 'yeti', name: 'Snowmaw', title: 'Wandering Yeti', short: 'Yeti', color: 0xa9ecff, roar: 'Snowmaw bursts from the wilds!', rage: 'Snowmaw roars into a freezing gale!', stats: { hp: 285, atk: 24, def: 12, spd: 13 }, weapon: { name: 'Frost Claws', dmg: 28, acc: 92, crit: 10, spd: 0 }, skills: ['ye_claw','ye_breath','ye_fur'], signature: 'ye_avalanche', xp: 260, gold: 190 } },
+];
+
+/** Optional bosses belong to one later realm each; their saved instance IDs remain island-scoped. */
+export function frontierBossesForIsland(island: number) { return FRONTIER_BOSSES.filter(boss => boss.island === island); }

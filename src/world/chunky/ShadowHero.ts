@@ -7,7 +7,6 @@
 //   samurai  - the black-lacquer ronin: kabuto with a lit crescent crest, demon-mask face, layered sode, lit lacing, a sun sigil
 // They are skins on the shared skeleton (RN) like every other body, so RoninAnimator drives them unchanged.
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CharacterRig } from '../CharacterRig';
 import type { HeroClassId } from '../../core/types';
 import { GLOW_SWATCHES } from '../../data/classes';
@@ -20,7 +19,6 @@ import { flameWisp, glowSprite, ownFlameMat, pulse, streakSprite } from './Class
 import type { HeroSkin } from './HeroSkin';
 import { blenderArmor } from './BlenderArmor';
 import { FlowingCape } from './FlowingCape';
-import featherSource from '../../assets/models/angel-feather.json?raw';
 
 export type ShadowKind = Exclude<HeroClassId, 'boxer'>;
 
@@ -50,26 +48,6 @@ const SPEC: Record<ShadowKind, { sx: number; sz: number; w: number; headScale: n
 export { GLOW_SWATCHES };
 
 const WHITE = new THREE.Color(0xffffff);
-
-/** Blender-authored curved feather, instanced in layered wing fans. */
-const ANGEL_FEATHER = (() => {
-  const data = JSON.parse(featherSource) as { positions: number[]; indices: number[] };
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(data.positions, 3));
-  geo.setIndex(data.indices); geo.computeVertexNormals();
-  return geo;
-})();
-
-let wingAsset: Promise<THREE.Group> | undefined;
-function loadWingAsset(): Promise<THREE.Group> {
-  if (!wingAsset) {
-    const request = new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}assets/aether-wings/wing.glb`).then(gltf => gltf.scene);
-    wingAsset = request; request.catch(() => { if (wingAsset === request) wingAsset = undefined; });
-  }
-  return wingAsset;
-}
-
-type WingLayer = { geometry: THREE.BufferGeometry; rest: Float32Array; side: number; phase: number };
 
 export class ShadowHero extends ChunkySkin implements HeroSkin {
   readonly breathBase: { x: number; y: number; z: number };
@@ -101,11 +79,6 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
   private peakMesh: THREE.Mesh | null = null;
   private look: HeroLook = { ...DEFAULT_LOOK };
   private hatOn = false;
-  private readonly celestialWings: THREE.Group[] = [];
-  private readonly celestialWingTips: THREE.Group[] = [];
-  private readonly wingLayers: WingLayer[] = [];
-  private wingSpread = 0;
-  private assetWings: THREE.Object3D[] = [];
   private castingFist: THREE.Group | null = null;
   private castingHand: THREE.Group | null = null;
   private rightCastingHand: THREE.Group | null = null;
@@ -125,7 +98,7 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     this.hookArms();
     this.hookLegs();
     this.buildTorso(rig.chestGroup);
-    // Keep the class-specific cloth, wings and shoulder joints, but retire the
+    // Keep the class-specific cloth and shoulder joints, but retire the
     // old breastplate overlays: they were intersecting the new fitted shell.
     this.torsoMesh.visible = false;
     const oldTorsoDressing = this.dressing.splice(0);
@@ -456,7 +429,7 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
     for (const sx of [-1, 1]) this.pauldron(sx > 0 ? this.rig.leftArm : this.rig.rightArm, sx as 1 | -1, 1.0, 4);
   }
 
-  /** A ceremonial armored seraph, with jointed wings of layered, ridged feathers. */
+  /** A ceremonial armored celestial without wings. */
   private torsoCelestial(chest: THREE.Group): void {
     const m = this.mat;
     const armor = mesh(chest, lathe([[0.19, -0.06], [0.24, 0.22], [0.29, 0.46], [0.26, 0.57], [0.16, 0.62]], 12), m.steel2, [0, 0, 0], [this.sx, 1, this.sz], [0, 0, 0], true);
@@ -473,25 +446,6 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
       const a = i * Math.PI / 4;
       this.dressing.push(this.bar(chest, [Math.sin(a) * .105, .33 + Math.cos(a) * .105, .254], [.009, .045, .008], [0, 0, -a], .3));
     }
-    // The CC0 Aether wing frame supplements our flexible feathers. Keep a
-    // mounted sentinel so an async load cannot attach to a switched class.
-    const assetMount = grp(chest, [0, .57, -.52]);
-    assetMount.name = 'celestial-wing-asset';
-    if (typeof window !== 'undefined' && window.location) void loadWingAsset().then(template => {
-      if (!assetMount.parent) return;
-      const model = template.clone(true); model.name = 'imported-aether-wings';
-      model.scale.setScalar(.9); model.rotation.y = Math.PI;
-      model.traverse(node => {
-        if (!(node instanceof THREE.Mesh)) return;
-        node.geometry = node.geometry.clone(); node.userData.rigOwnedGeometry = true;
-        const source = Array.isArray(node.material) ? node.material[0] : node.material;
-        node.material = source.name.includes('Gold') ? m.trim : m.feather;
-        node.castShadow = true; node.receiveShadow = true;
-      });
-      assetMount.add(model);
-      this.assetWings = ['LeftWingPivot', 'RightWingPivot'].map(name => model.getObjectByName(name)).filter((x): x is THREE.Object3D => !!x);
-      this.rig.onImportedHeroReady?.();
-    }).catch(error => console.warn('Could not load celestial wing asset; keeping existing feathers.', error));
     for (const side of [-1, 1]) {
       // Layered wing-shaped pauldrons rather than the mage's spiked shoulders.
       this.dressing.push(mesh(chest, G.sphere(10), m.celestialBlue, [side * .29, .54, 0], [.18, .09, .15], [0, 0, side * .2], true));
@@ -499,100 +453,7 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
         [side * (.28 + i * .055), .57 - i * .025, .07], [.12, .037, .105], [0, 0, -side * .38], true));
       this.dressing.push(this.bar(chest, [side * .155, .25, .23], [.012, .21, .012], [0, 0, side * .45], .15));
 
-      // Shoulder-pinned, two-joint wings: overlapping flight feathers, softer
-      // secondaries and short coverts hide the hinge and follow its motion.
-      const wing = grp(chest, [side * .18, .48, -.25]);
-      wing.name = side < 0 ? 'celestial-wing-left' : 'celestial-wing-right';
-      wing.rotation.y = side * 1.02; wing.rotation.z = -side * .56;
-      this.celestialWings.push(wing);
-      const tip = grp(wing, [side * .76, .52, -.035]);
-      tip.name = 'celestial-wing-tip'; tip.rotation.y = side * .9; tip.rotation.z = -side * .75;
-      this.celestialWingTips.push(tip);
-      const inner: THREE.BufferGeometry[][] = [[], [], []];
-      const outer: THREE.BufferGeometry[][] = [[], [], []];
-      const feather = (layer: number, i: number, count: number, width: number, length: number, angle: number, yOffset: number, z: number): void => {
-        const t = i / (count - 1);
-        const x = .04 + 1.18 * t, y = .12 + .70 * Math.sin(t * 1.05) + yOffset;
-        const isOuter = x >= .76;
-        const pos = new THREE.Vector3(side * (x - (isOuter ? .76 : 0)), y - (isOuter ? .52 : 0), z + (isOuter ? .035 : 0));
-        const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(.05, side * .07, side * angle));
-        const g = ANGEL_FEATHER.clone().applyMatrix4(new THREE.Matrix4().compose(pos, q, new THREE.Vector3(width, length, 1)));
-        (isOuter ? outer : inner)[layer].push(g);
-      };
-      for (let i = 0; i < 15; i++) {
-        const t = i / 14;
-        feather(0, i, 15, .24 - .035 * t, .73 + .57 * t, .13 + .68 * t, -.02, -.075);
-      }
-      for (let i = 0; i < 18; i++) {
-        const t = i / 17;
-        feather(1, i, 18, .19, .46 + .33 * t, .12 + .55 * t, .04, -.035);
-      }
-      for (let i = 0; i < 22; i++) {
-        const t = i / 21;
-        feather(2, i, 22, .15, .25 + .13 * t, .10 + .43 * t, .10, .012);
-      }
-      for (const [parent, lists] of [[wing, inner], [tip, outer]] as const) {
-        lists.forEach((parts, layer) => {
-          if (!parts.length) return;
-          const geometry = mergeGeos(parts);
-          parts.forEach(g => g.dispose());
-          const f = mesh(parent, geometry, [m.featherShadow, m.feather, m.featherWarm][layer], [0, 0, 0], 1, [0, 0, 0], true);
-          f.name = ['celestial-primary-feathers', 'celestial-secondary-feathers', 'celestial-covert-feathers'][layer];
-          f.userData.rigOwnedGeometry = true;
-          const position = geometry.getAttribute('position') as THREE.BufferAttribute;
-          position.setUsage(THREE.DynamicDrawUsage);
-          this.wingLayers.push({ geometry, rest: new Float32Array(position.array as ArrayLike<number>), side, phase: layer * .45 + (parent === tip ? .8 : 0) });
-        });
-      }
-    }
-  }
 
-  public animateWings(time: number, speed: number, _combat: number, action: string, actionU: number, dt: number): void {
-    // Folded in exploration and battle alike. Only an actual attack opens the
-    // shoulder and tip hinges; an interrupted action eases back to the fold.
-    const ultimate = action.startsWith('ult_');
-    const attack = action.startsWith('light_') || ['cast', 'slash', 'slash_h', 'slash_up', 'heavy_slash', 'thrust', 'jump_slash', 'spin_slash', 'recoil', 'snipe', 'rapid', 'fan_fire', 'jump_shot'].includes(action);
-    const smooth = (a: number, b: number, x: number): number => {
-      const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1);
-      return t * t * (3 - 2 * t);
-    };
-    const envelope = actionU < 0 ? 0 : smooth(0, .22, actionU) * (1 - smooth(ultimate ? .88 : .70, 1, actionU));
-    const target = (ultimate ? 1 : attack ? .65 : 0) * envelope;
-    this.wingSpread += (target - this.wingSpread) * (1 - Math.exp(-Math.max(0, dt) * 9));
-    const fold = 1 - this.wingSpread;
-    // Small, occasional beats remain visible in the folded posture without
-    // spreading into the player's sightline during idle or movement.
-    const period = speed > .1 ? 5.3 : 7.4;
-    const cycle = ((time % period) + period) % period;
-    const pulse = cycle < 1.8 ? Math.sin(Math.PI * cycle / 1.8) * Math.sin(Math.PI * cycle / .9) : 0;
-    const beat = .018 * Math.sin(time * 1.15) + pulse * (speed > .1 ? .065 : .05);
-    this.celestialWings.forEach((wing, i) => {
-      const side = i === 0 ? -1 : 1;
-      wing.rotation.y = side * (.14 + beat + fold * .88);
-      wing.rotation.z = side * (.06 + beat * .8 - fold * .62);
-      wing.rotation.x = .025 * Math.sin(time * 1.3) + pulse * .025;
-      const tip = this.celestialWingTips[i];
-      tip.rotation.y = side * (beat * .85 + .025 * Math.sin(time * 1.7 - .65) + fold * .9);
-      tip.rotation.z = side * (beat * .6 - fold * .75);
-    });
-    this.assetWings.forEach((wing, i) => {
-      const side = i === 0 ? -1 : 1;
-      wing.rotation.y = side * (fold * .88 + beat);
-      wing.rotation.z = side * (-fold * .58 + beat * .8);
-    });
-    // The feather surfaces bend behind the joints, like flexible cloth; they
-    // are unique to this rig and returned to their authored rest shape at zero.
-    for (const layer of this.wingLayers) {
-      const attr = layer.geometry.getAttribute('position') as THREE.BufferAttribute;
-      const arr = attr.array as Float32Array, rest = layer.rest;
-      for (let i = 0; i < arr.length; i += 3) {
-        const x = rest[i], y = rest[i + 1];
-        const flex = Math.min(1, Math.max(0, .42 - y + Math.abs(x) * .25));
-        const wave = Math.sin(time * 2.0 - Math.abs(x) * 2.1 + layer.phase);
-        arr[i] = x + layer.side * flex * .016 * wave;
-        arr[i + 2] = rest[i + 2] + flex * (.035 * wave + .085 * pulse);
-      }
-      attr.needsUpdate = true;
     }
   }
 

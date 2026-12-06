@@ -366,7 +366,7 @@ export class CompanionManager {
   public canMountActive(): boolean {
     const def = this.activeDefinition;
     if (!def || !this.activeRig) return false;
-    return !def.visual.flies; // Quadrupeds (Direwolf, Lynx, Grizzly, Stag) are rideable!
+    return !['sporeling', 'pricklet', 'sunwing', 'starling', 'duskbat', 'emberfox', 'raptor', 'amberwasp'].includes(def.id) && !def.visual.flies; // Quadrupeds (Direwolf, Lynx, Grizzly, Stag) are rideable!
   }
 
   /** Height of the beast's back where the rider's pelvis sits (measured from the sculpted rig itself). */

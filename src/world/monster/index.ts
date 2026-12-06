@@ -39,6 +39,15 @@ export const MONSTERS: MonsterSpec[] = [
 ];
 
 export const MONSTER_BY_ID: Record<string, MonsterSpec> = Object.fromEntries(MONSTERS.map((m) => [m.id, m]));
+// Frontier bosses are independent of the ten story monsters.
+MONSTER_BY_ID.cyclops = { id: 'cyclops', island: -1, make: s => new GearbarkColossus(s, 'Cyclops'), scale: .65, color: 0xf5b34c };
+MONSTER_BY_ID.tyrant = { id: 'tyrant', island: -1, make: s => new GearbarkColossus(s, 'Trex'), scale: .78, color: 0xc77342 };
+MONSTER_BY_ID.spider_queen = { id: 'spider_queen', island: -1, make: s => new GearbarkColossus(s, 'Spider'), scale: .4, color: 0xa4db66 };
+MONSTER_BY_ID.yeti = { id: 'yeti', island: -1, make: s => new GearbarkColossus(s, 'Yeti'), scale: .7, color: 0xa9ecff };
+
+MONSTER_BY_ID.thornking = { id:'thornking', island:-1, make:s => new GearbarkColossus(s, 'Cactoro'), scale:.68, color:0x9dcc5e };
+MONSTER_BY_ID.sporecrown = { id:'sporecrown', island:-1, make:s => new GearbarkColossus(s, 'MushroomKing'), scale:.7, color:0xf39c68 };
+MONSTER_BY_ID.starwyrm = { id:'starwyrm', island:-1, make:s => new GearbarkColossus(s, 'Dragon_Evolved'), scale:.7, color:0xa284ec };
 
 export function createMonster(id: string, scale?: number): MonsterBase {
   const spec = MONSTER_BY_ID[id];

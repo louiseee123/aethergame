@@ -1544,6 +1544,8 @@ export class UIManager {
     const headEl = this.challengeOverlay.querySelector('#challenge-headline-text')!;
     headEl.innerHTML = isAmbush
       ? `${glyph('flash', 30)}<span>Ambush!</span>`
+      : enemy.def.hostileCreatureId
+      ? `${glyph('fang', 30)}<span>${enemy.def.name}</span>`
       : enemy.isWildBeast
       ? `${glyph('paw', 30)}<span>Wild beast</span>`
       : enemy.isMonster

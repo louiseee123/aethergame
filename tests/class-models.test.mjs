@@ -42,7 +42,7 @@ test('class models stay attached and animate through customization, class and eq
     assert.equal(emblem.parent.visible, false);
     rig.setLook({ ...DEFAULT_LOOK, cloak: true, helm: 2 });
     assert.equal(emblem.parent.visible, true);
-    if (cls === 'celestial') assert.equal(rig.root.getObjectByName('celestial-wing-left').visible, true);
+    if (cls === 'celestial') assert.equal(rig.root.getObjectByName('celestial-wing-left'), undefined);
     for (const [speed, crouch, combat] of [[0, false, false], [1, false, false], [.3, true, false], [0, false, true]]) {
       for (let i=0; i<30; i++) rig.updateLocomotion(1/60,speed,crouch,combat,weapon.category);
       finiteRig(rig.root);
@@ -536,20 +536,10 @@ test('shadow-step searches, reappears behind scaled foes, and restores interrupt
 });
 
 
-test('Celestial wings are matte layered surfaces with idle and walking beats and owned geometry', () => {
-  const def=classDef('celestial'), rig=new CharacterRig({archetype:'ronin',coatColor:def.swatches[0],trimColor:def.glow});
-  rig.setHeroClass('celestial',def.swatches[0],def.glow);
-  const wing=rig.root.getObjectByName('celestial-wing-left'), tip=wing.getObjectByName('celestial-wing-tip');
-  const primary=wing.getObjectByName('celestial-primary-feathers');
-  assert.ok(tip && primary && wing.getObjectByName('celestial-secondary-feathers') && wing.getObjectByName('celestial-covert-feathers'));
-  assert.equal(primary.material.metalness,0); assert.ok(primary.material.roughness>.8);
-  const geometry=primary.geometry, before=geometry.attributes.position.array.slice();
-  let disposed=0; geometry.addEventListener('dispose',()=>disposed++);
-  const sample=(speed)=>{const angles=[]; for(let i=0;i<500;i++){rig.updateLocomotion(.02,speed,false,false,'magic');angles.push(wing.rotation.y);} return Math.max(...angles)-Math.min(...angles)};
-  assert.ok(sample(0)>.06,'folded wings still flutter at idle'); assert.ok(sample(.5)>.08,'folded wings flutter while walking');
-  assert.ok(before.some((v,i)=>Math.abs(v-geometry.attributes.position.array[i])>1e-4),'feathers flex');
-  rig.setHeroClass('samurai',classDef('samurai').swatches[0],classDef('samurai').glow);
-  assert.equal(disposed,1,'wing geometry disposed on rebuild');
+test('Celestial has no wings while idle or moving', () => {
+  const d=classDef('celestial'),rig=new CharacterRig({archetype:'ronin',coatColor:d.swatches[0],trimColor:d.glow});
+  rig.setHeroClass('celestial',d.swatches[0],d.glow);
+  for(const speed of [0,.5]) {for(let i=0;i<60;i++)rig.updateLocomotion(.02,speed,false,false,'magic');assert.equal(rig.root.getObjectByName('celestial-wing-left'),undefined);assert.equal(rig.root.getObjectByName('imported-aether-wings'),undefined);}
 });
 
 test('Justice Blast cues the selected voice, hand charge, beam and nine contacts once', async () => {
@@ -598,25 +588,12 @@ test('Celestial uses its own palm and radiant volley choreography, not mage cast
   }
 });
 
-test('Celestial wings stay folded outside attacks and open both hinges for attacks and ultimates', async () => {
-  const THREE=await import('three');const d=classDef('celestial'),rig=new CharacterRig({archetype:'ronin',coatColor:d.swatches[0],trimColor:d.glow});
-  rig.setHeroClass('celestial',d.swatches[0],d.glow);rig.equipWeaponModel(cloneWeapon(d.equip));
-  const left=rig.root.getObjectByName('celestial-wing-left'),right=rig.root.getObjectByName('celestial-wing-right'),tip=left.getObjectByName('celestial-wing-tip');
-  const bounds=()=>{rig.root.updateMatrixWorld(true);const box=new THREE.Box3().setFromObject(left).union(new THREE.Box3().setFromObject(right));return box.max.x-box.min.x;};
-  for(let i=0;i<180;i++)rig.updateLocomotion(1/60,0,false,false,'magic');const idle=bounds();
-  assert.ok(Math.abs(left.rotation.y)>.8 && Math.abs(tip.rotation.y)>.7,'both joints start folded');
-  for(let i=0;i<180;i++)rig.updateLocomotion(1/60,0,false,true,'magic');const combat=bounds();
-  assert.ok(Math.abs(combat-idle)<.35,`idle and battle remain similarly folded: ${idle}, ${combat}`);
-  for(let i=0;i<180;i++)rig.updateLocomotion(1/60,.5,false,false,'magic');assert.ok(bounds()<idle*1.25,'walking stays folded');
-  rig.playActionAnimation('light_palm',1.4);for(let i=0;i<39;i++)rig.updateLocomotion(1/60,0,false,true,'magic');
-  const attack=bounds();assert.ok(attack>combat*1.1,`attack spreads wings: ${attack} vs ${combat}`);
-  const attackTip=Math.abs(tip.rotation.y);assert.ok(attackTip<.7,'outer hinge opens for attack');
-  rig.stopActionAnimation();for(let i=0;i<60;i++)rig.updateLocomotion(1/60,0,false,true,'magic');assert.ok(bounds()<attack*.9,'interrupted attack folds back');
-  rig.playActionAnimation('ult_radiance',14);for(let i=0;i<260;i++)rig.updateLocomotion(1/60,0,false,true,'magic');
-  const ultimate=bounds();assert.ok(ultimate>attack*1.1,`ultimate spreads widest: ${ultimate} vs ${attack}`);
-  rig.stopActionAnimation();for(let i=0;i<90;i++)rig.updateLocomotion(1/60,0,false,true,'magic');assert.ok(bounds()<ultimate*.75,'folds after ultimate');
+test('Celestial attacks do not add wings', () => {
+  const d=classDef('celestial'),rig=new CharacterRig({archetype:'ronin',coatColor:d.swatches[0],trimColor:d.glow});
+  rig.setHeroClass('celestial',d.swatches[0],d.glow);rig.playActionAnimation('light_palm',1.4);
+  for(let i=0;i<60;i++)rig.updateLocomotion(1/60,0,false,true,'magic');
+  assert.equal(rig.root.getObjectByName('celestial-wing-left'),undefined);assert.equal(rig.root.getObjectByName('imported-aether-wings'),undefined);
 });
-
 
 test('ultimate damage pulses preserve the total, finish lethal targets last, and reconcile interruptions', async () => {
   const {ultimateDamageSlice:slice}=await vite.ssrLoadModule('/src/systems/ultimateDamage.ts');

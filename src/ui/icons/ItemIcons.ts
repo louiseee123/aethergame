@@ -298,6 +298,12 @@ export function weaponIcon(w: WeaponDefinition, heroClass?: HeroClassId): IconSp
 
 let beastRigs = new Map<string, AnimalRig>();
 export function beastIcon(def: CompanionDefinition): IconSpec {
+  if (['glimmerbee', 'cloudpuff', 'ripplefin', 'cycloon', 'cindrake', 'wispkin', 'pebblit', 'bubbletide'].includes(def.id)) return { url: `${import.meta.env.BASE_URL}assets/ultimate-monsters/icons/${def.id}.png` };
+  if (['emberfox', 'raptor', 'amberwasp'].includes(def.id)) return { url: `${import.meta.env.BASE_URL}assets/frontier-creatures/icons/${def.id}.png` };
+  if (def.id === 'starling' || def.id === 'duskbat') return { url: `${import.meta.env.BASE_URL}assets/fantasy-creatures/icons/${def.id}.png` };
+  // Synchronous bespoke portraits for the imported creatures (the 3D photo booth is synchronous).
+  if (['sporeling', 'pricklet', 'sunwing'].includes(def.id))
+    return { url: `${import.meta.env.BASE_URL}assets/fantasy-creatures/icons/${def.id}.svg` };
   // every evolution stage is its own picture (the evolved forms are bigger, recoloured and wear an aura)
   const stage = def.stage ?? 0;
   const key = `beast:${def.id}:${stage}`;

@@ -2,6 +2,7 @@
 // a channel solver that turns "which attack, how far along" into a handful of body-language scalars, and the
 // default body transform. Each monster only builds its anatomy and maps the channels onto its own parts.
 import * as THREE from 'three';
+import { ImportedMonster } from './ImportedMonster';
 import type { CreatureAction } from '../creature/QuadrupedAnimator';
 import { MonsterMaterials, bell, clamp, clamp01, lerp, sstep } from './MonsterKit';
 
@@ -21,6 +22,7 @@ export interface BeastLike {
   readonly timeScale?: number;
   /** monsters: extra metres between the duellists */
   readonly isMonster?: boolean;
+  readonly audioKind?: string;
 }
 
 /** Body-language channels, all 0..1 unless noted. Solved once per frame from the current action. */
@@ -107,6 +109,9 @@ export abstract class MonsterBase implements BeastLike {
   onStep?: (pos: THREE.Vector3, k: number) => void;
 
   protected readonly ch: Ch = blankCh();
+  protected importedVisual: ImportedMonster | null = null;
+  /** Cancel pending visual loads and release their instance-owned GPU resources. */
+  disposeImported(): void { this.importedVisual?.dispose(); this.importedVisual = null; }
   private action: CreatureAction | null = null;
   private actionT = 0;
   private actionDur = 1;
@@ -204,6 +209,7 @@ export abstract class MonsterBase implements BeastLike {
     }
     this.solve(dt, moveSpeedRatio, isCombatIdle);
     this.pose(this.ch, dt);
+    this.importedVisual?.update(dt, this.ch, this.flashT > 0);
   }
 
   private solve(dt: number, speed: number, combat: boolean): void {

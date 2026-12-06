@@ -1,0 +1,3 @@
+# Ground textures
+
+`dirt.jpg` is the Ground023 1K color map and `stone.jpg` is the Rocks001 1K color map by [ambientCG](https://ambientcg.com/), distributed under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Retrieved from the ambientCG mirrors [ground](https://github.com/zuujis-cc0/ambientcg-materials-ground-2) (Git blob `0ed33c6aab4cb818fd06d92d46fab947f4b6150b`) and [rocks](https://github.com/zuujis-cc0/ambientcg-materials-rocks) (Git blob `27c9d2efdd73e9bf8fbae24c6c957feab2a6a172`). JPEGs were recompressed for delivery. These are color maps, blended into the existing biome palette; the original terrain mesh and collision are unchanged.

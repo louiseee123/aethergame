@@ -65,6 +65,7 @@ export interface BattleRewardSummary {
   enemyArchetype: string;
   /** an island monster went down (the town is safe) */
   enemyIsMonster?: boolean;
+  enemyIsOptionalMonster?: boolean;
   /** the monster fell for the first time: the name of the hoard that now waits in its den (the victory screen shows it) */
   hoard?: string;
   xpGained: number;
@@ -442,7 +443,7 @@ export class CombatManager {
       }
     }
     if (action.type === 'capture' && !this.enemyCtrl.isWildBeast) {
-      this.uiHooks.onBattleLog('Aether-Orbs can only tame Wild Frontier Animals, not human duelists!', 'crit');
+      this.uiHooks.onBattleLog('Aether-Orbs can only tame marked wild companions, not hostile creatures or duelists!', 'crit');
       return;
     }
     if (action.type === 'companion_cmd') {
@@ -855,6 +856,8 @@ export class CombatManager {
         ? skill
           ? skill.name
           : weapon.name
+        : !isPlayer && this.enemyCtrl.def.hostileCreatureId
+        ? skill ? skill.name : 'Feral Claw'
         : !isPlayer && this.enemyCtrl.isWildBeast
         ? skill
           ? 'Savage Pounce'
@@ -1997,6 +2000,7 @@ export class CombatManager {
       // (the killing blow may already have sent the foe into its collapse: the last words are said once either way)
       if (!this.foeDieSaid) {
         this.foeDieSaid = true;
+        if (this.enemyCtrl.animalRig && !this.enemyCtrl.isMonster) this.sound.playCreatureCall(this.enemyCtrl.animalRig.audioKind, .5);
         this.foeBark('die', { force: true, delay: 0.25 });
       }
       this.sound.playVictory();
@@ -2072,6 +2076,7 @@ export class CombatManager {
         enemyName: def.name,
         enemyArchetype: def.archetype,
         enemyIsMonster: !!def.isMonster,
+        enemyIsOptionalMonster: !!def.optionalMonster,
         xpGained: def.xpReward,
         goldGained: bonusGold,
         itemsObtained,
@@ -2266,7 +2271,7 @@ export class CombatManager {
       enemyPoise: this.enemyPoise,
       enemyMaxPoise: this.enemyMaxPoise,
       enemyStaggered: this.enemyStaggeredTurns > 0,
-      enemyWeaponName: enemy.isWildBeast ? 'Natural Fangs & Claws' : enemy.weapon.name,
+      enemyWeaponName: enemy.isWildBeast || enemy.def.hostileCreatureId ? 'Natural Fangs & Claws' : enemy.weapon.name,
       enemyStatuses: [...this.enemyStatuses],
       enemyStages: { ...this.enemyStages },
       isBoss: Boolean(enemy.def.isBoss),

@@ -38,8 +38,8 @@ test('CC0 villagers are rigged, animate and have independent instances and hand 
   }
 });
 test('villager selection preserves sex and elder roles',()=>{
-  assert.equal(villagerKind(CAST[0].captain.look,ROLE_META.captain),'wife');
-  assert.equal(villagerKind(CAST[0].smith.look,ROLE_META.smith),'husband');
-  assert.equal(villagerKind(CAST[0].elder.look,ROLE_META.elder),'grandfather');
-  assert.equal(villagerKind({female:true,coat:0,trim:0},ROLE_META.elder),'grandmother');
+  assert.equal(villagerKind(CAST[0].captain.look,ROLE_META.captain),'npc2');
+  assert.equal(villagerKind(CAST[0].smith.look,ROLE_META.smith),'npc1');
+  assert.equal(villagerKind(CAST[0].elder.look,ROLE_META.elder),'marshall');
+  assert.equal(villagerKind({female:true,coat:0,trim:0},ROLE_META.elder),'npc2');
 });

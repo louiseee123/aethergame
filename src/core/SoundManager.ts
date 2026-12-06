@@ -110,6 +110,34 @@ export class SoundManager {
   /** level trim of the effect currently being built (see SFX_LEVELS) */
   private lv = 1;
   private readonly timers: ReturnType<typeof setTimeout>[] = [];
+  private readonly roarBuffers = new Map<string, AudioBuffer>();
+  private readonly roarLoads = new Map<string, Promise<void>>();
+
+  /** Warm the CC0 samples once audio is unlocked. Failures leave the procedural voices intact. */
+  private loadRoar(ctx: Ctx, name: string): void {
+    if (this.injected || typeof window === 'undefined' || typeof window.fetch !== 'function' || this.roarLoads.has(name)) return;
+    const load = fetch(`${import.meta.env.BASE_URL}assets/monster-roars/${name}.mp3`)
+      .then(r => { if (!r.ok) throw new Error(`roar HTTP ${r.status}`); return r.arrayBuffer(); })
+      .then(data => ctx.decodeAudioData(data))
+      .then(buffer => { this.roarBuffers.set(name, buffer); })
+      .catch(() => { /* synth fallback, including browsers without MP3 decoding */ });
+    this.roarLoads.set(name, load);
+  }
+
+  private recordedRoar(ctx: Ctx, name: string, k: number, short: boolean): boolean {
+    this.loadRoar(ctx, name);
+    const buffer = this.roarBuffers.get(name);
+    if (!buffer) return false;
+    const src = ctx.createBufferSource(); src.buffer = buffer;
+    const gain = ctx.createGain();
+    const now = ctx.currentTime;
+    const duration = Math.min(buffer.duration, short ? 0.65 : buffer.duration);
+    gain.gain.setValueAtTime(Math.max(0, Math.min(1, k)) * 0.72, now);
+    if (short) { gain.gain.setValueAtTime(gain.gain.value, now + Math.max(0, duration - 0.15)); gain.gain.linearRampToValueAtTime(0, now + duration); }
+    src.connect(gain); gain.connect(this.sfx);
+    src.start(now, 0, duration);
+    return true;
+  }
 
   /** `injected` lets tests render the sounds into an OfflineAudioContext. */
   constructor(private readonly injected?: Ctx) {}
@@ -128,6 +156,7 @@ export class SoundManager {
         this.ctx = new AudioCtx();
       }
       this.buildBus(this.ctx);
+      for (const name of ['deep', 'beast', 'dragon']) this.loadRoar(this.ctx, name);
     }
     const c = this.ctx;
     if (typeof AudioContext !== 'undefined' && c instanceof AudioContext && c.state === 'suspended') c.resume().catch(() => {});
@@ -1175,11 +1204,36 @@ export class SoundManager {
     }
   }
 
+  /** Short species-specific voices for normal wild and hostile creatures.
+   * Synthesized on the existing SFX bus, so mute, volume and audio unlock all apply. */
+  public playCreatureCall(kind = 'wolf', k = 1): void {
+    const ctx=this.ensureContext(); if(!ctx)return;
+    this.lv=1; const t=ctx.currentTime+.005, vol=Math.max(0,Math.min(1,k));
+    if (['Spider','Snake'].includes(kind)) {
+      this.noise(ctx,{t,dur:.38,vol:.15*vol,type:'bandpass',f0:kind==='Spider'?3200:1900,f1:kind==='Spider'?1800:3100,q:1.6,swell:.4});
+      if(kind==='Spider') for(let i=0;i<4;i++) this.tone(ctx,{t:t+i*.055,dur:.025,type:'square',f0:950+i*180,f1:500,vol:.025*vol});
+    } else if (['Wasp','Armabee'].includes(kind)) {
+      this.tone(ctx,{t,dur:.35,type:'sawtooth',f0:165,f1:245,vol:.055*vol,lp:1300,attack:.04});
+      this.tone(ctx,{t:t+.05,dur:.25,type:'sine',f0:590,f1:720,vol:.035*vol,attack:.03});
+    } else if (['Frog','Glub','Squidle'].includes(kind)) {
+      this.tone(ctx,{t,dur:.22,type:'triangle',f0:260,f1:115,vol:.12*vol,attack:.015});
+      this.tone(ctx,{t:t+.16,dur:.16,type:'sine',f0:190,f1:320,vol:.07*vol});
+    } else if (['Ghost','Hywirl','Goleling'].includes(kind)) {
+      this.tone(ctx,{t,dur:.42,type:'sine',f0:390,f1:620,vol:.10*vol,attack:.08,verb:.4});
+      this.tone(ctx,{t:t+.08,dur:.3,type:'sine',f0:780,f1:940,vol:.035*vol,attack:.08,verb:.4});
+    } else {
+      this.tone(ctx,{t,dur:.28,type:'triangle',f0:kind==='Rat'?540:310,f1:kind==='Rat'?780:180,vol:.09*vol,attack:.02});
+      this.noise(ctx,{t:t+.02,dur:.22,vol:.025*vol,type:'bandpass',f0:1400,q:1});
+    }
+  }
+
   /** an island monster's roar in its own voice; `k` 0..1 is how loud / close it is */
   public playMonsterRoar(k = 1, id = 'oni', short = false): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     this.lv = 1.5 + k;
+    const sample = ['drake', 'wyrm', 'wyvern'].includes(id) ? 'dragon' : ['oni', 'gearbark', 'voidmaw'].includes(id) ? 'deep' : 'beast';
+    if (this.recordedRoar(ctx, sample, k, short)) return;
     const t = ctx.currentTime + 0.002;
     const kk = 0.35 + 0.65 * k;
     for (const v of MONSTER_VOICES[id] ?? MONSTER_VOICES.oni) this.voice(ctx, t, v, kk * (short ? 0.8 : 1), v.at ? (v.at > 0.3 ? 0.18 : -0.18) : 0, short ? 0.55 : 1);
@@ -1190,6 +1244,7 @@ export class SoundManager {
     const ctx = this.ensureContext();
     if (!ctx) return;
     this.lv = 1.4 + k;
+    if (kind !== 'human' && this.recordedRoar(ctx, 'deep', k, false)) return;
     const t = ctx.currentTime + 0.002;
     for (const v of BOSS_VOICES[kind] ?? BOSS_VOICES.human) this.voice(ctx, t, v, 0.4 + 0.6 * k);
   }

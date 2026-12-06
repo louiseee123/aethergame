@@ -274,6 +274,7 @@ export class CombatChoreography {
       else {
         attacker.beast?.playAction('roar', 1.0);
         if (attacker.beast?.isMonster) this.sound.playMonsterRoar(0.6, (attacker.beast as { species?: string }).species, true);
+        else if(attacker.beast) this.sound.playCreatureCall(attacker.beast.audioKind, .8);
       }
       this.vfx.spawnAuraRing(attacker.home, ranged ? 0x38bdf8 : 0xf97316);
       const t0 = performance.now();

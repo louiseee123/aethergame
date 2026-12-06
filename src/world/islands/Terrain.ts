@@ -430,17 +430,58 @@ if (uKind < 0.5) {
 diffuseColor.rgb = dc;
 `;
 
+// Shared tiled CC0 colour maps; neutral pixels preserve the old shader while images load
+// (and in non-browser tests). A failed download therefore never turns the terrain black.
+let groundMaps: { dirt: THREE.Texture; stone: THREE.Texture } | undefined;
+function groundTextures(): { dirt: THREE.Texture; stone: THREE.Texture } {
+  if (groundMaps) return groundMaps;
+  const make = (name: string): THREE.Texture => {
+    const canvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+    if (canvas) { canvas.width = canvas.height = 1; const ctx = canvas.getContext('2d'); if (ctx) { ctx.fillStyle = '#bcbcbc'; ctx.fillRect(0, 0, 1, 1); } }
+    const texture = new THREE.Texture(canvas ?? undefined);
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 8;
+    texture.needsUpdate = true;
+    if (typeof document !== 'undefined') new THREE.ImageLoader().load(`${import.meta.env.BASE_URL}assets/ground/${name}.jpg`, image => {
+      // The fallback may already have GPU storage at 1×1. Release it before
+      // replacing it with a differently-sized image (WebGL textures are immutable).
+      texture.dispose();
+      texture.image = image;
+      texture.needsUpdate = true;
+    }, undefined, () => console.warn(`Ground texture ${name} unavailable; using neutral fallback.`));
+    return texture;
+  };
+  return groundMaps = { dirt: make('dirt'), stone: make('stone') };
+}
+
 export function applyGroundShader(mat: THREE.MeshStandardMaterial, kind: number, time: { value: number }): void {
   mat.onBeforeCompile = (sh) => {
+    const maps = groundTextures();
+    sh.uniforms.uDirt = { value: maps.dirt };
+    sh.uniforms.uStone = { value: maps.stone };
     sh.uniforms.uTime = time;
     sh.uniforms.uKind = { value: kind };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWP;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWP;\nuniform float uTime;\nuniform float uKind;\n${GLSL_FUNCS}`)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${GLSL_COLOR}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWP;\nuniform float uTime;\nuniform float uKind;\nuniform sampler2D uDirt;\nuniform sampler2D uStone;\n${GLSL_FUNCS}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+${GLSL_COLOR}
+// Tile the photographed materials in world space. Keep the island's painted palette,
+// and use stone on steeper slopes and the built-up village/citadel ground.
+vec3 dirtTex = texture2D(uDirt, vWP.xz * 0.19).rgb;
+vec3 stoneTex = texture2D(uStone, vWP.xz * 0.16).rgb;
+float slope = 1.0 - abs(normalize(cross(dFdx(vWP), dFdy(vWP))).y);
+float plaza = 1.0 - smoothstep(17.0, 24.0, length(vWP.xz - vec2(0.0, 4.0)));
+float bastion = 1.0 - smoothstep(38.0, 51.0, length(vWP.xz - vec2(0.0, -220.0)));
+float rocky = max(smoothstep(0.06, 0.32, slope), max(plaza, bastion) * 0.85);
+vec3 surface = mix(dirtTex, stoneTex, clamp(rocky, 0.0, 1.0));
+float grain = clamp(dot(surface, vec3(0.299, 0.587, 0.114)) * 1.6, 0.45, 1.35);
+diffuseColor.rgb *= mix(1.0, grain, 0.52);
+`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += detEmis;');
   };
-  mat.customProgramCacheKey = () => `ground${kind}`;
+  mat.customProgramCacheKey = () => `ground-textured-v1-${kind}`;
 }

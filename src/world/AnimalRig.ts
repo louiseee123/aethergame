@@ -10,7 +10,9 @@ import { AnglerRig, SerpentRig } from './creature/SerpentAngler';
 import { KoiRig, MantaRig } from './creature/KoiManta';
 import type { SoftRig } from './creature/SoftRig';
 import { glowTexture } from './creature/Wisps';
-import { ImportedAnimal } from './creature/ImportedAnimal';
+import { ImportedAnimal, type AnimalKind } from './creature/ImportedAnimal';
+
+const CUTE_MODELS: Record<string, AnimalKind> = { aether_stag: 'SpectralStag', sporeling: 'Mushroom', pricklet: 'Cactus', sunwing: 'YellowDragon', starling: 'Alien', duskbat: 'Bat', emberfox: 'Fox', raptor: 'Velociraptor', amberwasp: 'Wasp', glimmerbee: 'Armabee', cloudpuff: 'Alpaking', ripplefin: 'Squidle', cycloon: 'Hywirl', cindrake: 'Dragon', wispkin: 'Ghost', pebblit: 'Goleling', bubbletide: 'Glub' };
 
 /** the species that are boneless / dragon rigs (the legendary beasts that can only be earned) */
 const SOFT_SPECIES: Record<string, new (def: CompanionDefinition, root: THREE.Object3D) => SoftRig> = {
@@ -125,6 +127,7 @@ export class AnimalRig {
   public readonly jawGroup: THREE.Group;
   public readonly isFlying: boolean;
   public readonly species: string;
+  public readonly audioKind: string;
   /** y (world units, scale applied) of the back where a rider sits; 0 for flyers */
   public readonly saddleHeight: number;
   /** how high (world units, scale applied) the body hovers over the ground when it flies on its own (0 for walkers) */
@@ -142,9 +145,10 @@ export class AnimalRig {
   private glow = 0;
   private readonly glowColor = new THREE.Color(0xffffff);
 
-  constructor(def: CompanionDefinition, options: { imported?: boolean } = {}) {
+  constructor(def: CompanionDefinition, options: { imported?: boolean; importedKind?: AnimalKind; tint?: number } = {}) {
     this.root.scale.setScalar(def.visual.scale);
     this.species = def.species;
+    this.audioKind = options.importedKind ?? CUTE_MODELS[def.id] ?? def.species;
     this.stage = def.stage ?? 0;
     this.isFlying = Boolean(def.visual.flies) || def.species === 'hawk' || def.species in SOFT_SPECIES;
     let centerY: number;
@@ -203,8 +207,9 @@ export class AnimalRig {
     }
     this.root.add(this.bodyPivot);
     // Evolution-specific meshes stay intact; only replace base wolves and stags.
-    if (options.imported !== false && this.stage === 0 && (def.species === 'wolf' || def.species === 'stag'))
-      this.importedAnimal = new ImportedAnimal(this.root, this.bodyPivot, def, def.species);
+    const importedKind = options.importedKind ?? (def.id === 'aether_stag' && this.stage > 0 ? undefined : CUTE_MODELS[def.id]) ?? (this.stage === 0 && (def.species === 'wolf' || def.species === 'stag') ? def.species : undefined);
+    if (options.imported !== false && importedKind)
+      this.importedAnimal = new ImportedAnimal(this.root, this.bodyPivot, def, importedKind, undefined, options.tint);
     if (this.stage > 0) {
       this.aura = new EvolutionAura(def.visual.eyeOrGlowColor, this.stage, centerY, this.headGroup, this.root);
       this.root.add(this.aura.group);
