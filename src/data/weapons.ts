@@ -580,6 +580,20 @@ for (const w of LAIR_WEAPONS) WEAPONS_DB[w.id] = w;
 // the spears, bows, staffs, gauntlets and wraith blades of the hero classes (data/classWeapons.ts)
 for (const w of CLASS_WEAPONS) WEAPONS_DB[w.id] = w;
 
+// Additional equipment backed by CC0 KayKit models. Existing subtype, skills and
+// loot systems continue to work; these entries have their own persistent IDs.
+for (const [id, source, name, lore] of [
+  ['kaykit_watch_sword', 'knight_longsword', 'Oakridge Watch Sword', 'A polished, broad-bladed sword carried by the old watch.'],
+  ['kaykit_war_greatsword', 'steam_greatsword', 'Highland War Greatsword', 'A broad two-handed blade with a sturdy crossguard.'],
+  ['kaykit_twin_daggers', 'gloomtalon_blades', 'Wayfarer Daggers', 'A matching pair of short, reliable steel blades.'],
+  ['kaykit_adept_staff', 'emberwood_staff', 'Adept Crystal Staff', 'An ornate staff crowned with a luminous crystal.'],
+  ['kaykit_hand_crossbow', 'cryo_rail_arbalest', 'Watchmaker Crossbow', 'A compact hand crossbow built for precise shots.'],
+] as const) {
+  const base = WEAPONS_DB[source];
+  WEAPONS_DB[id] = { ...base, id, name, lore, skillIds: [...base.skillIds], visualStyle: { ...base.visualStyle } };
+}
+
+
 export function cloneWeapon(id: string, upgradeLevel = 0, overrideRarity?: LootRarity): WeaponDefinition {
   const base = WEAPONS_DB[id] || WEAPONS_DB.clockwork_pistol;
   return {

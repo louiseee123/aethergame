@@ -497,7 +497,7 @@ export class MenuOverlay {
     d.weapons.weapons.forEach((w, i) =>
       out.push({
         kind: 'weapon', key: `w${i}`, idx: i, id: w.id, name: w.name, rarity: w.rarity, power: getEffectiveWeaponDamage(w), order: i,
-        equipped: i === d.weapons.getEquippedIndex(), icon: weaponIcon(w), badge: w.upgradeLevel > 0 ? `+${w.upgradeLevel}` : undefined,
+        equipped: i === d.weapons.getEquippedIndex(), icon: weaponIcon(w, this.d.weapons.cls), badge: w.upgradeLevel > 0 ? `+${w.upgradeLevel}` : undefined,
         rune: w.enchantmentId ? ENCHANTMENTS_DB[w.enchantmentId]?.glowColor : undefined, locked: !d.weapons.canUse(w),
       })
     );
@@ -593,7 +593,7 @@ export class MenuOverlay {
       </div>
       <div class="preview-hint">Drag to rotate · scroll or pinch to zoom</div>
       <div class="eq-slots">
-        ${this.tile({ key: 'eq:w', icon: weaponIcon(wq), rar: wq.rarity, size: 'lg', badge: wq.upgradeLevel > 0 ? `+${wq.upgradeLevel}` : undefined, rune: wq.enchantmentId ? ENCHANTMENTS_DB[wq.enchantmentId]?.glowColor : undefined, cls: 'slot' })}
+        ${this.tile({ key: 'eq:w', icon: weaponIcon(wq, this.d.weapons.cls), rar: wq.rarity, size: 'lg', badge: wq.upgradeLevel > 0 ? `+${wq.upgradeLevel}` : undefined, rune: wq.enchantmentId ? ENCHANTMENTS_DB[wq.enchantmentId]?.glowColor : undefined, cls: 'slot' })}
         ${slotTile(hat, 'hat', 'hat')}
         ${slotTile(arm, 'armor', 'armor')}
       </div>
@@ -624,7 +624,7 @@ export class MenuOverlay {
     const { kind, idx } = this.target;
     if (kind === 'weapon') {
       const w = d.weapons.weapons[Math.min(idx, d.weapons.weapons.length - 1)];
-      return { w, rar: w.rarity, icon: weaponIcon(w), name: w.name, ench: w.enchantmentId };
+      return { w, rar: w.rarity, icon: weaponIcon(w, this.d.weapons.cls), name: w.name, ench: w.enchantmentId };
     }
     const list = kind === 'head' ? d.equipment.hats : d.equipment.armors;
     const g = list[Math.min(idx, list.length - 1)] ?? list[0];
@@ -648,7 +648,7 @@ export class MenuOverlay {
       return this.tile({ key, icon, rar, act: 'rtarget', data: { kind: k, idx: i }, sel: this.target.kind === k && this.target.idx === i, rune: ench ? ENCHANTMENTS_DB[ench]?.glowColor : undefined, size: 'sm' });
     };
     const picks = [
-      ...d.weapons.weapons.map((w, i) => pickTile('weapon', i, weaponIcon(w), w.rarity, w.enchantmentId, w.name)),
+      ...d.weapons.weapons.map((w, i) => pickTile('weapon', i, weaponIcon(w, this.d.weapons.cls), w.rarity, w.enchantmentId, w.name)),
       ...d.equipment.hats.map((h, i) => pickTile('head', i, gearIcon(h), h.rarity, h.enchantmentId, h.name)),
       ...d.equipment.armors.map((a, i) => pickTile('body', i, gearIcon(a), a.rarity, a.enchantmentId, a.name)),
     ].join('');
@@ -739,6 +739,7 @@ export class MenuOverlay {
     const isActive = this.beastIdx === active;
     const isSecond = this.beastIdx === second;
     const treats = d.inventory.getCount('beast_treat');
+    const fish = d.inventory.getCount('pond_fish');
     const st = d.companions.evolutionStatus(this.beastIdx, shards);
     const stage = st?.stage ?? 0;
     const tier = bondTier(c.bond);
@@ -792,6 +793,7 @@ export class MenuOverlay {
           ${!isActive ? `<button class="abtn ${isSecond ? '' : 'go'}" data-act="bsummon2" data-idx="${this.beastIdx}">${glyph('paw', 16)}<span>${isSecond ? 'Dismiss companion 2' : 'Set companion 2'}</span></button>` : ''}
           ${isActive && !def.visual.flies ? `<button class="abtn go" data-act="bride" data-idx="${this.beastIdx}">${glyph('horse', 16)}<span>Ride</span></button>` : ''}
           <button class="abtn" data-act="bfeed" data-idx="${this.beastIdx}" ${treats <= 0 ? 'disabled' : ''}>${iconImg(itemIcon('beast_treat'), 'ic mini')}<span>Feed ${treats}</span></button>
+          <button class="abtn" data-act="bfish" data-idx="${this.beastIdx}" ${fish <= 0 ? 'disabled' : ''} title="Feed fish for XP, bond and healing">${iconImg(itemIcon('pond_fish'), 'ic mini')}<span>Fish ${fish} · +XP</span></button>
           ${isActive ? `<button class="abtn" data-act="bpet" data-idx="${this.beastIdx}">${glyph('heart', 16)}<span>Pet <kbd>H</kbd></span></button>` : ''}
         </div>
         <div class="bs-stats">${row('heart', String(c.maxHp))}${row('sword', String(c.attack))}${row('shield', String(c.defense))}${row('bolt', String(c.speed))}</div>
@@ -816,7 +818,7 @@ export class MenuOverlay {
       .map((w, i) => {
         const key = `fw${i}`;
         this.tip(key, this.weaponTip(w, i, 'Click · Select'), rc(w.rarity));
-        return this.tile({ key, icon: weaponIcon(w), rar: w.rarity, act: 'fsel', data: { idx: i }, sel: i === this.forgeIdx, badge: w.upgradeLevel > 0 ? `+${w.upgradeLevel}` : undefined, eq: i === d.weapons.getEquippedIndex(), size: 'sm' });
+        return this.tile({ key, icon: weaponIcon(w, this.d.weapons.cls), rar: w.rarity, act: 'fsel', data: { idx: i }, sel: i === this.forgeIdx, badge: w.upgradeLevel > 0 ? `+${w.upgradeLevel}` : undefined, eq: i === d.weapons.getEquippedIndex(), size: 'sm' });
       })
       .join('');
     const w = d.weapons.weapons[this.forgeIdx];
@@ -845,7 +847,7 @@ export class MenuOverlay {
     return `<div class="fg-wrap">
       <div class="fg-pick"><div class="side-title">${glyph('sword', 12)}<span>Weapon</span></div><div class="pick-grid tl-scroll">${tiles}</div></div>
       <div class="fg-main">
-        <div class="fg-hero">${this.tile({ icon: weaponIcon(w), rar: w.rarity, size: 'lg', cls: 'static', rune: w.enchantmentId ? ENCHANTMENTS_DB[w.enchantmentId]?.glowColor : undefined })}
+        <div class="fg-hero">${this.tile({ icon: weaponIcon(w, this.d.weapons.cls), rar: w.rarity, size: 'lg', cls: 'static', rune: w.enchantmentId ? ENCHANTMENTS_DB[w.enchantmentId]?.glowColor : undefined })}
           <div class="fg-info"><b style="color:${rc(w.rarity)}">${w.name}</b><div class="pips">${pips}</div>
           <div class="fg-dmg">${glyph('sword', 18)}<b>${dmg}</b>${maxed ? '' : `<span class="arrow">→</span><b class="up">${nextDmg}</b>`}</div>
           <small>Resonance ${resonance}/5 · +${resonance * 8}% weapon power</small></div>
@@ -911,7 +913,7 @@ export class MenuOverlay {
           const owned = idxOwned >= 0;
           const key = `s:${id}`;
           this.tip(key, this.weaponTip(owned ? d.weapons.weapons[idxOwned] : w, owned ? idxOwned : -1, owned ? 'Owned' : `Buy · ${w.value}`), rc(w.rarity));
-          return this.tile({ key, icon: weaponIcon(w), rar: w.rarity, act: 'buy-weapon', data: { id }, price: owned ? undefined : w.value, owned, lowFunds: gold < w.value, dim: owned || gold < w.value });
+          return this.tile({ key, icon: weaponIcon(w, this.d.weapons.cls), rar: w.rarity, act: 'buy-weapon', data: { id }, price: owned ? undefined : w.value, owned, lowFunds: gold < w.value, dim: owned || gold < w.value });
         })
         .join('');
     }
@@ -1161,6 +1163,16 @@ export class MenuOverlay {
         d.onPetCompanion?.();
         d.sfx('select');
         break;
+      case 'bfish': {
+        const idx = n(ds.idx);
+        if (!d.companions.roster[idx] || !d.inventory.removeItem('pond_fish', 1)) { d.sfx('deny'); break; }
+        const fed = d.companions.feedFish(idx);
+        if (!fed) { d.inventory.addItem('pond_fish', 1); d.sfx('deny'); break; }
+        d.toast(`${fed.name}: +${fed.xp} XP, +${fed.healed} HP, bond ${fed.bond}%${fed.leveledUp ? ` · Level ${fed.newLevel}!` : ''}`, 3000, 'paw');
+        d.sfx('buy');
+        d.onTalentChanged(); // persist both the snack and the beast's progress
+        break;
+      }
       case 'bfeed': {
         const c = d.companions.roster[n(ds.idx)];
         if (c && d.inventory.removeItem('beast_treat', 1)) {

@@ -1,4 +1,4 @@
-import { WORLD_SIZE, WORLD_BOUND, LAIR_PATH, COLOSSEUM } from '../data/worldLayout';
+import { WORLD_SIZE, WORLD_BOUND, LAIR_PATH, COLOSSEUM, WAYGATES, ASCENSION_GATE, BASTION, BASTION_GUARDIANS, BASTION_PATROLS, BASTION_ROUTES, VILLAGE_FISHING } from '../data/worldLayout';
 import * as THREE from 'three';
 
 import { LootRarity } from '../core/types';
@@ -15,6 +15,15 @@ import { applyGroundShader, makeTerrain } from './islands/Terrain';
 import { buildBiome, makeBiomeMats, makeFree, tacticalRocks } from './islands/Biomes';
 import { buildLair } from './islands/Lair';
 import { GroundCover } from './islands/GroundCover';
+import { buildTrail } from './islands/Trail';
+import { CampfireModel, createCrystalVein } from './islands/ResourceModels';
+import { BarrelBreak } from './islands/BarrelBreak';
+import { replaceBarrel, replaceChest } from './islands/LootAssets';
+import { buildRuinedBastion } from './islands/Bastion';
+import { buildBastionApproach } from './islands/BastionApproach';
+import { buildFishery } from './islands/Fishery';
+import { dressOutposts } from './islands/OutpostDetails';
+import { buildVillageWindmill } from './islands/VillageWindmill';
 import type { LairPlan } from './islands/Lair';
 import { LairGate } from './islands/LairGate';
 import { MONSTER_BY_ISLAND } from '../data/monsters';
@@ -56,6 +65,7 @@ export interface InteractableObject {
     | 'astral_nexus'
     | 'colosseum_gauntlet'
     | 'aether_ring_trial'
+    | 'fishing_spot'
     | 'moon_pond'
     | 'lair_gate';
   /** the hoard chest of this island's lair (index of the island) */
@@ -99,6 +109,10 @@ export class WorldEnvironment {
   /** asked while the island is built: has this island's lair been opened already? */
   public isLairOpen: (island: number) => boolean = () => false;
   public regions: WorldRegion[] = [];
+  private barrelBreaks: BarrelBreak[] = [];
+  private bastionSeal: { gate: THREE.Group; collider: ObstacleCollider } | null = null;
+  /** Height of the dock's plank tops; null on islands without a liquid lake. */
+  private fishingDeckHeight: number | null = null;
   private animatedGears: THREE.Object3D[] = [];
   private animatedGimbalX: THREE.Object3D[] = [];
   private animatedGimbalY: THREE.Object3D[] = [];
@@ -142,11 +156,14 @@ export class WorldEnvironment {
     this.currentIsland = ISLANDS_DB[safeIdx];
     this.terrain = makeTerrain(safeIdx, this.currentIsland.palette);
 
+    // Cancel outstanding villager loads before removing the previous island.
+    for (const npc of this.npcs) npc.dispose();
     // Clear previous island meshes, colliders, occluders & interactables cleanly (and free their GPU buffers)
     while (this.group.children.length > 0) {
       const old = this.group.children[0];
       this.group.remove(old);
       old.traverse((c) => {
+        if (typeof c.userData.disposeWindmillTextures === 'function') c.userData.disposeWindmillTextures();
         const m = c as THREE.Mesh;
         // Instanced meshes own GPU instance buffers in addition to their geometry.
         if (m instanceof THREE.InstancedMesh) m.dispose();
@@ -156,6 +173,9 @@ export class WorldEnvironment {
         else mat?.dispose?.();
       });
     }
+    this.barrelBreaks = [];
+    this.bastionSeal = null;
+    this.fishingDeckHeight = null;
     this.obstacles = [];
     this.occluderMeshes = [];
     this.interactables = [];
@@ -182,7 +202,10 @@ export class WorldEnvironment {
     this.buildWhisperingPinesAndShrine();
     this.buildOutlawCamp();
     this.buildAbandonedClockworkMill();
+    dressOutposts({group:this.group, h:(x,z)=>this.getTerrainHeight(x,z), pal:STRUCT[safeIdx], island:safeIdx,
+      collide:(a,b,c,d,y,sight)=>this.addBoxCollider(a,b,c,d,y,sight)});
     this.buildFoundryCitadel();
+    this.placeFishingHole();
     this.placeLootChests();
     this.placeWorldInteractionsAndResources();
     this.placeWaygatePortals();
@@ -190,6 +213,7 @@ export class WorldEnvironment {
     this.placeColosseumAndSkyTrials();
     this.placeMoonPond();
     this.buildIslandBiome();
+    buildTrail({ group: this.group, terrain: this.terrain, island: safeIdx, roadColor: this.currentIsland.palette.roadColor, obstacles: this.obstacles, interactables: this.interactables });
     this.buildClockworkSkyshipsAndMotes();
 
     return this.currentIsland;
@@ -197,13 +221,32 @@ export class WorldEnvironment {
 
   public getTerrainHeight(x: number, z: number): number {
     const ground = this.terrain.height(x, z);
+    // These are the tops of the authored paving, not the underlying terrain.
+    // Keep the little stone relief under the feet while allowing a shallow step
+    // onto the plaza and lanes. Elsewhere preserve the terrain's own height.
+    let paving = -Infinity;
+    if (Math.hypot(x, z - 5) <= 11.5) paving = .12;
+    if (Math.abs(x) <= 3.7 && z >= -40 && z <= 0) paving = Math.max(paving, .095);
+    for (const side of [-1, 1]) {
+      if (Math.abs(x - side * 20.8) <= 5.7 && Math.abs(z - 16.5) <= 1) paving = Math.max(paving, .06);
+      if (Math.abs(x - (side < 0 ? -26 : 24.7)) <= .9 && Math.abs(z - 6.5) <= 9.5) paving = Math.max(paving, .06);
+    }
+    const f = VILLAGE_FISHING;
+    // The shrine's low octagonal dais is a walkable surface, not a decorative floor to sink through.
+    const dx = Math.abs(x + 72), dz = Math.abs(z + 32);
+    if (dx <= 4.2 && dz <= 4.2 && dx + dz <= 4.2 * Math.SQRT2) {
+      return Math.max(ground, this.terrain.height(-72, -32) + .6);
+    }
+    if (this.fishingDeckHeight !== null && Math.abs(x - f.dockX) <= 1.3 && z <= f.dockZ + .275 && z >= f.dockZ - 4.775) {
+      return Math.max(ground, this.fishingDeckHeight);
+    }
     if (Math.hypot(x - COLOSSEUM.x, z - COLOSSEUM.z) <= COLOSSEUM.floorRadius) {
       return Math.max(ground, this.terrain.height(COLOSSEUM.x, COLOSSEUM.z) + COLOSSEUM.floorHeight);
     }
-    return ground;
+    return Math.max(ground, paving);
   }
 
-  /** Liquid lake sites only; no fishing interaction or catch rules are implied yet. */
+  /** Liquid lake sites; the village lake also has a dedicated fishing-dock interaction. */
   public getFishableWaterSites(): ReadonlyArray<Readonly<import('./islands/Terrain').LakeSite>> {
     return this.terrain.lakes.filter((lake) => lake.waterId !== undefined);
   }
@@ -257,7 +300,7 @@ export class WorldEnvironment {
         id: 'foundry_citadel',
         name: `${isl.bossOverride.name}'s Bastion`,
         subtitle: `${isl.bossOverride.title}`,
-        center: new THREE.Vector2(0, -92),
+        center: new THREE.Vector2(BASTION.x, BASTION.z),
         radius: 32,
       },
     ];
@@ -435,8 +478,20 @@ export class WorldEnvironment {
     const locals: [Person, RoleMeta][] = [
       [{ name: 'Mira Vale', title: 'Caravan Scout', look: { female: true, coat: 0x7b543e, trim: 0xe5bf68, hair: 0x6a3522 }, hi: 'The road needs a brave escort.', r: [] }, { ...ROLE_META.villager1, id: 'npc_quest_scout', at: [-24, 15], faces: [0, 5], marker: true }],
       [{ name: 'Tomas Reed', title: 'Quartermaster', look: { coat: 0x425d77, trim: 0xd7b86f, hair: 0x3f2c20 }, hi: 'Our supplies are scattered beyond town.', r: [] }, { ...ROLE_META.villager2, id: 'npc_quest_quartermaster', at: [24, 15], faces: [0, 5], marker: true }],
+      [{ name: 'Lina', title: 'Gardener', look: { female:true, coat:0x6f8f54, trim:0xd4b878, hair:0x5a3528 }, hi:'I tend the little gardens along the wall.', r:['The watch shares its water with my plants.'] }, { ...ROLE_META.villager1, id:'npc_gardener', at:[-27,2.8], faces:[-24,2], marker:false }],
+      [{ name: 'Hobb', title: 'Carpenter', look: { coat:0x71503a, trim:0xd1a663, hair:0x38271f }, hi:'A good roof keeps a family dry.', r:['The old mill needs more than a new beam.'] }, { ...ROLE_META.villager2, id:'npc_carpenter', at:[-27,25.5], faces:[-25,20], marker:false }],
+      [{ name: 'Ari', title: 'Messenger', look: { female:true, coat:0x56738a, trim:0xe7bd6b, hair:0x392d28 }, hi:'Messages travel faster than I do.', r:['The north road forks to two wardkeeper camps.'] }, { ...ROLE_META.villager1, id:'npc_messenger', at:[23,4], faces:[18,5], marker:false }],
+      [{ name: 'Perrin', title: 'Tailor', look: { coat:0x7c5373, trim:0xd5bc82, hair:0x5b4434 }, hi:'Thread and patience mend nearly anything.', r:['I have banners to mend for the watch.'] }, { ...ROLE_META.villager2, id:'npc_tailor', at:[22,27.5], faces:[20,22], marker:false }],
     ];
     for (const [person, meta] of locals) this.createNpc('villager1', person, meta);
+    if (this.terrain.lakes.some(l => l.x === VILLAGE_FISHING.x && l.z === VILLAGE_FISHING.z && l.waterId)) {
+      this.createNpc('villager1', { name:'Mara Reed', title:'Fisher', look:{ female:true, coat:0x486b78, trim:0xd1bb82, hair:0x443022 },
+        hi:'A quiet lake is the best kind of welcome.', r:['The fish bite again if you give the water a little time.'] },
+        { ...ROLE_META.villager1, id:'npc_fisher', at:[VILLAGE_FISHING.fisherX,VILLAGE_FISHING.fisherZ], faces:[VILLAGE_FISHING.x,VILLAGE_FISHING.z], radius:2.7, marker:true });
+      this.createNpc('villager2', { name:'Iven', title:'Boatwright', look:{ coat:0x6b5948, trim:0xc5a26d, hair:0x514035 },
+        hi:'I mend the boats and keep the nets from tangling.', r:['The skiff stays ashore when the wind picks up.','Mara catches the fish; I make sure the boat returns.'] },
+        { ...ROLE_META.villager2, id:'npc_boatwright', at:[VILLAGE_FISHING.boatwrightX,VILLAGE_FISHING.boatwrightZ], faces:[VILLAGE_FISHING.shedX,VILLAGE_FISHING.shedZ], radius:2.7, marker:false });
+    }
   }
 
   private createNpc(role: NpcRole, person: Person, meta: RoleMeta = ROLE_META[role]): void {
@@ -458,17 +513,38 @@ export class WorldEnvironment {
     });
   }
 
+  private placeFishingHole(): void {
+    const lake = this.terrain.lakes.find(l => l.x === VILLAGE_FISHING.x && l.z === VILLAGE_FISHING.z && l.waterId);
+    if (!lake) return;
+    this.fishingDeckHeight = this.terrain.height(VILLAGE_FISHING.dockX,VILLAGE_FISHING.dockZ) + .31;
+    // Construction samples terrain only, avoiding feeding the new deck surface back into itself.
+    const marker = buildFishery({ group:this.group, h:(x,z)=>this.terrain.height(x,z), pal:STRUCT[this.currentIsland.index],
+      collide:(a,b,c,d,y,sight)=>this.addBoxCollider(a,b,c,d,y,sight),
+      light:(x,y,z,color,intensity,range,kind)=>this.addNightLight(x,y,z,color,intensity,range,kind) });
+    buildVillageWindmill({ group: this.group, h: (x,z) => this.terrain.height(x,z),
+      collide: (a,b,c,d,y,sight) => this.addBoxCollider(a,b,c,d,y,sight),
+      animate: (fn) => this.biomeAnimators.push((_t, dt) => fn(dt)) });
+    const x=VILLAGE_FISHING.dockX, z=VILLAGE_FISHING.dockZ-1.1;
+    this.interactables.push({ id:`isl_${this.currentIsland.index}_fishing_dock`, type:'fishing_spot', name:'Reedwater Fishing Dock',
+      promptText:'Fish from the dock [E]', position:new THREE.Vector3(x,this.getTerrainHeight(x,z),z), radius:3.1, meshGroup:marker });
+  }
+
   private buildWhisperingPinesAndShrine(): void {
     const SP = STRUCT[Math.min(STRUCT.length - 1, this.currentIsland.index)];
     const ruinMat = new THREE.MeshStandardMaterial({ color: SP.stone, roughness: 0.9 });
     // Hidden Ancient Aether Shrine deep in Mistwood (-72, -32)
     const sx = -72;
     const sz = -32;
-    const sy = this.getTerrainHeight(sx, sz);
+    const sy = this.terrain.height(sx, sz);
 
     const dais = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.8, 0.6, 8), ruinMat);
     dais.position.set(sx, sy + 0.3, sz);
-    this.group.add(dais);
+    dais.name = 'shrine-walkable-dais'; this.group.add(dais);
+    // Solid central altar, kept separate from the pulsing crystal so prayer cannot move its collision.
+    const altar = new THREE.Mesh(new THREE.CylinderGeometry(.62, .72, .62, 8), ruinMat);
+    altar.name = 'shrine-altar'; altar.position.set(sx, sy + .91, sz); altar.castShadow = true; altar.receiveShadow = true;
+    this.group.add(altar);
+    this.addBoxCollider(sx - .62, sx + .62, sz - .62, sz + .62, sy + 1.22, false);
 
     for (let i = 0; i < 4; i++) {
       const ang = (i * Math.PI) / 2 + Math.PI / 4;
@@ -527,11 +603,12 @@ export class WorldEnvironment {
       this.occluderMeshes.push(tent);
     }
 
-    // Campfire
+    // The outlaw fire uses the same dressed, animated model as the resting fires.
     const cy = this.getTerrainHeight(55, -24);
-    const fireGlow = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.3, 6), this.glowMaterial(0xff7b00, 0xff8a1f, 2.2));
-    fireGlow.position.set(55, cy + 0.65, -24);
-    this.group.add(fireGlow);
+    const fire = new CampfireModel(711);
+    fire.group.position.set(55, cy, -24); this.group.add(fire.group);
+    this.biomeAnimators.push((_t, dt) => fire.update(dt));
+    this.smoke?.add(new THREE.Vector3(55, cy + 1.2, -24));
     this.addNightLight(55, cy + 1.3, -24, 0xff8a30, 9, 16, 'fire');
   }
 
@@ -555,37 +632,30 @@ export class WorldEnvironment {
   }
 
   private buildFoundryCitadel(): void {
-    const SP = STRUCT[Math.min(STRUCT.length - 1, this.currentIsland.index)];
-    const obsidianMat = new THREE.MeshStandardMaterial({
-      color: SP.obsidian,
-      roughness: 0.6,
-      metalness: 0.45,
+    const shift = BASTION.z + 92;
+    const staging = new THREE.Group(); staging.position.z = shift; this.group.add(staging);
+    const pal = STRUCT[Math.min(STRUCT.length - 1, this.currentIsland.index)];
+    buildRuinedBastion({
+      group: staging,
+      h: (x, z) => this.getTerrainHeight(x, z + shift),
+      collide: (a, b, c, d, y, sight) => this.addBoxCollider(a, b, c + shift, d + shift, y, sight),
+      occlude: mesh => this.occluderMeshes.push(mesh),
+      light: (x, y, z, color, intensity, range, kind) => this.addNightLight(x, y, z + shift, color, intensity, range, kind),
+      pal, island: this.currentIsland.index,
     });
-    const brassMat = new THREE.MeshStandardMaterial({
-      color: SP.brass,
-      metalness: 0.8,
-      roughness: 0.25,
-    });
+    this.bastionSeal = buildBastionApproach({ group: this.group, obstacles: this.obstacles,
+      h: (x,z) => this.getTerrainHeight(x,z), pal,
+      light: (x,y,z,color,intensity,range,kind) => this.addNightLight(x,y,z,color,intensity,range,kind) });
+  }
 
-    // Twin gate bastions
-    this.addSolidStructure(-11, -76, 6.5, 8.5, 6.5, obsidianMat, true);
-    this.addSolidStructure(11, -76, 6.5, 8.5, 6.5, obsidianMat, true);
-
-    // Overhead gate arch
-    const arch = new THREE.Mesh(new THREE.BoxGeometry(16, 2.2, 3.2), brassMat);
-    arch.position.set(0, 8.8, -76);
-    arch.castShadow = true;
-    this.group.add(arch);
-
-    // Rear Citadel Keep
-    this.addSolidStructure(0, -108, 22, 13, 10, obsidianMat, true);
-
-    for (const gx of [-8, 8]) {
-      const g = this.createBrassGear(2.4, brassMat);
-      g.position.set(gx, 8.5, -102.7);
-      this.group.add(g);
-      this.animatedGears.push(g);
-    }
+  /** The gate is a normal world collider, removed in place so all collision consumers stay in sync. */
+  public setBastionOpen(open: boolean): void {
+    const seal = this.bastionSeal;
+    if (!seal) return;
+    seal.gate.visible = !open;
+    const at = this.obstacles.indexOf(seal.collider);
+    if (open && at >= 0) this.obstacles.splice(at, 1);
+    else if (!open && at < 0) this.obstacles.push(seal.collider);
   }
 
   private createBrassGear(radius: number, mat: THREE.Material): THREE.Group {
@@ -604,8 +674,14 @@ export class WorldEnvironment {
   /** the island's own flora, rocks, landmarks, water and weather (see islands/Biomes.ts) */
   private buildIslandBiome(): void {
     const taken: { x: number; z: number; r: number }[] = [];
+    if (this.terrain.lakes.some(l => l.x === VILLAGE_FISHING.x && l.z === VILLAGE_FISHING.z && l.waterId))
+      taken.push({ x: VILLAGE_FISHING.windmillX, z: VILLAGE_FISHING.windmillZ, r: 6 });
     for (const i of this.interactables) taken.push({ x: i.position.x, z: i.position.z, r: i.type.startsWith('npc_') ? 2 : 4 });
-    for (const w of [[-5.5, 10.5], [5.5, -33.5], [-48, -22], [41.5, -24], [0, -69.5], [-8.0, -8.0], [9.5, -85.5], [-72, -32], [11, -48], [-18, -68]]) taken.push({ x: w[0], z: w[1], r: 5 });
+    for (const gate of WAYGATES) {
+      taken.push({ x: gate.x, z: gate.z, r: 7 });
+      taken.push({ x: gate.spawnX, z: gate.spawnZ, r: 5 });
+    }
+    for (const w of [[-8, -8], [ASCENSION_GATE.x, ASCENSION_GATE.z], [-72, -32], [11, -48], [-18, -68]]) taken.push({ x: w[0], z: w[1], r: 5 });
     // Keep a navigable eastern approach to the remote lair clear of random scatter.
     for (let segment = 0; segment < LAIR_PATH.length - 1; segment++) {
       const [ax, az] = LAIR_PATH[segment], [bx, bz] = LAIR_PATH[segment + 1];
@@ -615,6 +691,15 @@ export class WorldEnvironment {
         taken.push({ x: ax + (bx - ax) * u, z: az + (bz - az) * u, r: 8 });
       }
     }
+    // Leave the branching wardkeeper routes and battle grounds clear of procedural scatter.
+    for (const route of BASTION_ROUTES) for (let segment = 0; segment < route.length - 1; segment++) {
+      const [ax,az] = route[segment], [bx,bz] = route[segment+1];
+      const steps = Math.ceil(Math.hypot(bx-ax,bz-az)/6);
+      for (let i=0;i<=steps;i++) { const u=i/steps; taken.push({x:ax+(bx-ax)*u,z:az+(bz-az)*u,r:8}); }
+    }
+    for (const g of BASTION_GUARDIANS) taken.push({x:g.x,z:g.z,r:13});
+    for (const p of BASTION_PATROLS) taken.push({x:p.x,z:p.z,r:6});
+    taken.push({x:BASTION.x,z:BASTION.z,r:47});
     // the roamers behind the village keep their waypoints free of trees and rocks
     for (const s of BACKYARD_SPAWNS) for (const [x, z] of s.waypoints) taken.push({ x, z, r: 2.6 });
     for (const wp of ISLAND_BEAST_SLOTS) for (const [x, z] of wp) taken.push({ x, z, r: 2.6 });
@@ -670,6 +755,9 @@ export class WorldEnvironment {
           it.position.y += delta;
         }
       }
+    }
+    for (const it of this.interactables) if (it.type === 'campfire') {
+      this.smoke?.add(new THREE.Vector3(it.position.x, it.position.y + 1.2, it.position.z));
     }
     this.smoke?.finish();
   }
@@ -795,7 +883,7 @@ export class WorldEnvironment {
         name: 'Sovereign War Chest',
         rarity: this.currentIsland.index >= 3 ? 'Mythic' : 'Masterwork',
         x: -15,
-        z: -88,
+        z: BASTION.z + 4,
         gold: Math.round(160 * this.currentIsland.statMultiplier),
         weaponId: this.currentIsland.signatureChestWeaponIds[0],
         armorId: 'sunspire_greathelm',
@@ -1010,6 +1098,7 @@ export class WorldEnvironment {
 
       chestGroup.add(lidPivot, halo, gem);
       this.group.add(chestGroup);
+      replaceChest(chestGroup, lidPivot, [bodyWood, bodyMetal, lidWoodMesh, lidMetalMesh], { velvet, gold: goldMound });
 
       this.interactables.push({
         id: c.id,
@@ -1087,35 +1176,11 @@ export class WorldEnvironment {
       ['vein_citadel', 16, -78],
     ];
 
-    const crystalMat = new THREE.MeshStandardMaterial({
-      color: this.currentIsland.palette.crystalColor,
-      emissive: this.currentIsland.palette.crystalColor,
-      emissiveIntensity: 0.9,
-      roughness: 0.12,
-      metalness: 0.25,
-    });
-
     for (const [id, vx, vz] of veins) {
       const y = this.getTerrainHeight(vx, vz);
-      const grp = new THREE.Group();
+      const grp = createCrystalVein(this.currentIsland.palette.rockColor, this.currentIsland.palette.crystalColor,
+        Math.round(Math.abs(vx * 73 + vz * 37)) + this.currentIsland.index * 1009);
       grp.position.set(vx, y, vz);
-
-      const rockBase = new THREE.Mesh(
-        new THREE.SphereGeometry(0.62, 18, 12),
-        new THREE.MeshStandardMaterial({ color: this.currentIsland.palette.rockColor, roughness: 0.85 })
-      );
-      rockBase.scale.set(1.2, 0.45, 1.1);
-      rockBase.position.y = 0.14;
-      grp.add(rockBase);
-
-      for (let k = 0; k < 4; k++) {
-        const shard = new THREE.Mesh(new THREE.CapsuleGeometry(0.14 - k * 0.015, 0.85 - k * 0.12, 12, 18), crystalMat);
-        shard.position.set((k - 1.5) * 0.22, 0.52, ((k % 2) - 0.5) * 0.22);
-        shard.rotation.z = (k - 1.5) * 0.26;
-        shard.rotation.x = ((k % 2) - 0.5) * 0.2;
-        shard.castShadow = true;
-        grp.add(shard);
-      }
       this.group.add(grp);
 
       this.interactables.push({
@@ -1159,6 +1224,7 @@ export class WorldEnvironment {
       const hoops = new THREE.Mesh(g.metal, bandMat);
       grp.add(cask, hoops);
       this.group.add(grp);
+      replaceBarrel(grp, [cask, hoops]);
 
       this.interactables.push({
         id: `isl_${this.currentIsland.index}_${id}`,
@@ -1219,26 +1285,13 @@ export class WorldEnvironment {
       ['campfire_crossroads', 'Crossroads Ranger Campfire', 11, -48],
       ['campfire_citadel_approach', 'Siege Lookout Campfire', -18, -68],
     ];
-    const logMat = new THREE.MeshStandardMaterial({ color: 0x4a2e1b, roughness: 0.9 });
-    const flameMat = this.glowMaterial(0xff7b00, 0xff8a1f, 2.2);
-
     for (const [id, name, fx, fz] of campfires) {
       const y = this.getTerrainHeight(fx, fz);
       this.addNightLight(fx, y + 1.1, fz, 0xff8a30, 9, 16, 'fire');
-      const grp = new THREE.Group();
+      const fire = new CampfireModel(Math.round(Math.abs(fx * 53 + fz * 23)) + 3);
+      const grp = fire.group;
       grp.position.set(fx, y, fz);
-
-      const log1 = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.3, 6), logMat);
-      log1.rotation.z = Math.PI / 2;
-      log1.position.y = 0.12;
-      const log2 = log1.clone();
-      log2.rotation.y = Math.PI / 2;
-
-      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.95, 6), flameMat);
-      flame.position.y = 0.52;
-      this.beaconCrystals.push(flame);
-
-      grp.add(log1, log2, flame);
+      this.biomeAnimators.push((_t, dt) => fire.update(dt));
       this.group.add(grp);
 
       this.interactables.push({
@@ -1302,14 +1355,6 @@ export class WorldEnvironment {
   }
 
   private placeWaygatePortals(): void {
-    const waygates: { id: string; name: string; x: number; z: number }[] = [
-      { id: 'waygate_oakridge', name: 'Oakridge Haven Waygate', x: -7.5, z: 10.5 },
-      { id: 'waygate_meadows', name: 'Aetherwind Crossroads Waygate', x: 5.5, z: -36 },
-      { id: 'waygate_mistwood', name: 'Mistwood Sanctuary Waygate', x: -50, z: -24 },
-      { id: 'waygate_outlaw', name: 'Redrock Stockade Waygate', x: 44, z: -26 },
-      { id: 'waygate_citadel', name: 'Iron Citadel Approach Waygate', x: 0, z: -72 },
-    ];
-
     const brassMat = new THREE.MeshStandardMaterial({
       color: 0xd4a338,
       metalness: 0.85,
@@ -1326,7 +1371,7 @@ export class WorldEnvironment {
       side: THREE.DoubleSide,
     });
 
-    for (const wg of waygates) {
+    for (const wg of WAYGATES) {
       const y = this.getTerrainHeight(wg.x, wg.z);
       const grp = new THREE.Group();
       grp.position.set(wg.x, y, wg.z);
@@ -1359,8 +1404,8 @@ export class WorldEnvironment {
       this.interactables.push({
         id: wg.id,
         type: 'waygate',
-        name: wg.name,
-        promptText: `Activate ${wg.name} (Fast Travel & Realm Gate) [E]`,
+        name: `${wg.name} Waygate`,
+        promptText: `Activate ${wg.name} Waygate (Fast Travel & Realm Gate) [E]`,
         position: new THREE.Vector3(wg.x, y, wg.z),
         radius: 3.2,
         meshGroup: grp,
@@ -1419,8 +1464,8 @@ export class WorldEnvironment {
       {
         id: 'astral_nexus_citadel',
         name: 'Sovereign Ascension Gate',
-        x: 9.5,
-        z: -85.5,
+        x: ASCENSION_GATE.x,
+        z: ASCENSION_GATE.z,
         ry: 0,
         terrace: false,
       },
@@ -1994,7 +2039,13 @@ export class WorldEnvironment {
       const gem = obj.meshGroup.getObjectByName('chest_gem');
       if (gem) gem.visible = false;
       this.activeInteractAnims.push({ kind: 'chest', obj, elapsed: 0, duration: 0.95 });
-    } else if (obj.type === 'crate' || obj.type === 'aether_vein') {
+    } else if (obj.type === 'crate') {
+      if (!obj.meshGroup.visible) return;
+      obj.meshGroup.visible = false;
+      const seed = Math.round(Math.abs(obj.position.x * 83 + obj.position.z * 37)) + 1;
+      const debris = new BarrelBreak(obj.meshGroup.position, obj.meshGroup.rotation.y, seed);
+      this.barrelBreaks.push(debris); this.group.add(debris.group);
+    } else if (obj.type === 'aether_vein') {
       this.activeInteractAnims.push({ kind: 'shatter', obj, elapsed: 0, duration: 0.52 });
     } else if (obj.type === 'herb_patch') {
       this.activeInteractAnims.push({ kind: 'forage', obj, elapsed: 0, duration: 0.42 });
@@ -2070,6 +2121,11 @@ export class WorldEnvironment {
       b.group.rotation.x = breeze * 0.6 - shake * 0.5;
     }
 
+    // Independent fragments fade away instead of leaving a shrunken barrel behind.
+    for (let i = this.barrelBreaks.length - 1; i >= 0; i--) {
+      const debris = this.barrelBreaks[i];
+      if (debris.update(dt)) { debris.dispose(); this.barrelBreaks.splice(i, 1); }
+    }
     // Advance active 3D World Interaction Animations!
     for (let i = this.activeInteractAnims.length - 1; i >= 0; i--) {
       const anim = this.activeInteractAnims[i];

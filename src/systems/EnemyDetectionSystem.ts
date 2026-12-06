@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WorldEnvironment } from '../world/WorldEnvironment';
+import { segmentIntersectsSightBox } from './LineOfSight';
 
 export interface DetectionCheckParams {
   enemyPos: THREE.Vector3;
@@ -18,6 +19,19 @@ export class EnemyDetectionSystem {
   public visibilityScale = 1;
 
   constructor(private world: WorldEnvironment) {}
+
+  /** Cover uses the same authoritative blocking colliders as movement, plus detailed visual occluders. */
+  public hasClearSight(enemyPos: THREE.Vector3, playerPos: THREE.Vector3, crouching = false, eyeHeight = 1.55): boolean {
+    const origin = new THREE.Vector3(enemyPos.x, enemyPos.y + eyeHeight, enemyPos.z);
+    const target = new THREE.Vector3(playerPos.x, playerPos.y + (crouching ? .95 : 1.35), playerPos.z);
+    for (const box of this.world.obstacles) if (segmentIntersectsSightBox(origin, target, box)) return false;
+    const direction = new THREE.Vector3().subVectors(target, origin);
+    const len = direction.length();
+    if (len < 1e-5) return true;
+    this.raycaster.set(origin, direction.multiplyScalar(1 / len));
+    this.raycaster.far = Math.max(0, len - 1e-4);
+    return this.raycaster.intersectObjects(this.world.occluderMeshes, false).length === 0;
+  }
 
   public canSeePlayer(params: DetectionCheckParams): {
     inRange: boolean;
@@ -51,21 +65,7 @@ export class EnemyDetectionSystem {
       return { inRange: true, inFov: false, hasLineOfSight: false, distance };
     }
 
-    // Raycast Line-of-Sight check from enemy eye height to player chest height
-    const eyeOrigin = new THREE.Vector3(params.enemyPos.x, params.enemyPos.y + (params.eyeHeight ?? 1.55), params.enemyPos.z);
-    const playerTarget = new THREE.Vector3(
-      params.playerPos.x,
-      params.playerPos.y + (params.playerIsCrouching ? 0.95 : 1.35),
-      params.playerPos.z
-    );
-
-    const rayDir = new THREE.Vector3().subVectors(playerTarget, eyeOrigin);
-    const rayLen = rayDir.length();
-    this.raycaster.set(eyeOrigin, rayDir.normalize());
-    this.raycaster.far = rayLen;
-
-    const hits = this.raycaster.intersectObjects(this.world.occluderMeshes, false);
-    const hasLineOfSight = hits.length === 0;
+    const hasLineOfSight = this.hasClearSight(params.enemyPos, params.playerPos, params.playerIsCrouching, params.eyeHeight);
 
     return {
       inRange: true,

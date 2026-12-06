@@ -524,10 +524,23 @@ export class CombatVFX {
     const intoGroup = new THREE.Matrix4().copy(this.group.matrixWorld).invert();
     const ghost = new THREE.Group(); ghost.name = 'pose-afterimage';
     const material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .34, depthWrite: false, side: THREE.DoubleSide });
+    const baked: THREE.BufferGeometry[] = [];
     const collect = (node: THREE.Object3D): void => {
       if (!node.visible) return;
-      if (node instanceof THREE.Mesh && !(node instanceof THREE.SkinnedMesh)) {
-        const part = new THREE.Mesh(node.geometry, material);
+      if (node instanceof THREE.Mesh) {
+        let geometry = node.geometry;
+        if (node.userData.dynamicPoseGeometry && !(node instanceof THREE.SkinnedMesh)) { geometry = node.geometry.clone(); baked.push(geometry); }
+        if (node instanceof THREE.SkinnedMesh) {
+          // Freeze weighted vertices at this frame; sharing a live skeleton would animate the ghost.
+          node.skeleton.update(); geometry = node.geometry.clone();
+          const pos = geometry.getAttribute('position') as THREE.BufferAttribute;
+          const vertex = new THREE.Vector3();
+          for (let i = 0; i < pos.count; i++) {
+            vertex.fromBufferAttribute(pos, i); node.applyBoneTransform(i, vertex); pos.setXYZ(i, vertex.x, vertex.y, vertex.z);
+          }
+          pos.needsUpdate = true; geometry.deleteAttribute('skinIndex'); geometry.deleteAttribute('skinWeight'); baked.push(geometry);
+        }
+        const part = new THREE.Mesh(geometry, material);
         part.matrixAutoUpdate = false;
         part.matrix.multiplyMatrices(intoGroup, node.matrixWorld);
         part.frustumCulled = false;
@@ -541,7 +554,7 @@ export class CombatVFX {
       if (disposed) return;
       disposed = true;
       ghost.removeFromParent();
-      material.dispose(); // the model still owns all shared geometries
+      material.dispose(); baked.forEach(geometry => geometry.dispose()); // rigid geometry remains shared
     };
     const fx: ActiveVfx = { mesh: ghost, life: .68, maxLife: .68, tick: (_dt, k) => { material.opacity = .34 * k; }, onExpire: release };
     this.addEffect(fx);

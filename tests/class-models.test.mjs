@@ -131,14 +131,15 @@ test('cloaks are pinned, deform independently down their length, respond to move
     const start = sample();
     for(let i=0;i<120;i++) rig.updateLocomotion(1/60, 0, false, false, 'melee');
     const idle = sample();
-    assert.deepEqual(idle.slice(0, 19*3), start.slice(0, 19*3), `${cls} shoulder edge pinned`);
-    assert.ok(idle.slice(-19*3).some((v,i) => Math.abs(v-start[start.length-19*3+i]) > .001), `${cls} hem flutters`);
+    for (const i of [38,39,40,41,42,43,44]) assert.deepEqual(idle.slice(i*3,i*3+3), start.slice(i*3,i*3+3), `${cls} shoulder edge pinned`);
+    assert.ok([2,3,4,47,48].some(i => Math.abs(idle[i*3+2]-start[i*3+2]) > .001), `${cls} hem flutters`);
+    assert.equal(surface.userData.sourceAsset, 'KayKit Adventurers cape CC0');
     const beforePause = sample();
     rig.updateLocomotion(0, 0, false, false, 'melee');
     assert.deepEqual(sample(), beforePause, `${cls} pauses`);
     for(let i=0;i<180;i++) rig.updateLocomotion(1/60, 1, false, false, 'melee');
     const run = sample();
-    const middleHemZ = (24*19+9)*3+2;
+    const middleHemZ = 3*3+2;
     assert.ok(run[middleHemZ] < idle[middleHemZ] - .08, `${cls} trails behind during movement`);
     assert.ok(run.every(Number.isFinite));
     rig.setLook({ ...DEFAULT_LOOK, cloak:false }); assert.equal(cape.visible, false);
@@ -175,14 +176,14 @@ test('cape stays behind the backplate and leans into a sustained turn', async ()
   const { FlowingCape } = await vite.ssrLoadModule('/src/world/chunky/FlowingCape.ts');
   const cloth = new FlowingCape(new THREE.MeshBasicMaterial({side:THREE.DoubleSide}), {width:.6,length:1.1});
   const p = cloth.mesh.geometry.attributes.position;
-  for (const row of [4, 6, 8, 10]) {
+  for (const vertex of [6, 14, 21, 26]) {
     // The cape origin is at chest z=-.205. Its middle lies beyond the back plate.
-    assert.ok(-.205 + p.getZ(row * 19 + 9) < -.28, `row ${row} clears the backplate`);
+    assert.ok(-.205 + p.getZ(vertex) < -.28, `vertex ${vertex} clears the backplate`);
   }
   for(let i=0;i<120;i++) cloth.update(1/60, 0, 0);
-  const baseline = p.getX(24*19+9);
+  const baseline = p.getX(3);
   for(let i=0;i<120;i++) cloth.update(1/60, 0, .14);
-  assert.ok(p.getX(24*19+9) - baseline > .08);
+  assert.ok(p.getX(3) - baseline > .08);
   cloth.mesh.geometry.dispose(); cloth.mesh.material.dispose();
 });
 
@@ -769,6 +770,59 @@ test('Bisaya Boxer has a shirtless articulated body, trunks and paired boxing ga
   rig.setHeroClass('boxer',d.swatches[0],d.glow);rig.equipWeaponModel(w);assert.ok(rig.weaponModel.getObjectByName('boxer-glove'));
   assert.ok(rig.skin.leftHand.getObjectByName('boxer-glove'));finiteRig(rig.root);
   const a=new THREE.Vector3();assert.ok(rig.ronin.eyeWorld(a).toArray().every(Number.isFinite));
+});
+
+test('Boxer gauntlet equipment changes both gloves, inventory models, enchantment and reload', async () => {
+  const THREE=await import('three');
+  const { WeaponManager }=await vite.ssrLoadModule('/src/systems/WeaponManager.ts');
+  const { MenuOverlay }=await vite.ssrLoadModule('/src/ui/MenuOverlay.ts');
+  const d=classDef('boxer');
+  const rig=new CharacterRig({archetype:'ronin',coatColor:d.swatches[0],trimColor:d.glow});
+  rig.setHeroClass('boxer',d.swatches[0],d.glow);
+  const weapons=new WeaponManager();weapons.startKit('boxer');
+  weapons.onWeaponChanged(w=>rig.equipWeaponModel(w));rig.equipWeaponModel(weapons.equippedWeapon);
+  const ids=['ring_gloves','spark_gauntlets','ironsoul_knuckles','riftbound_gauntlets','phantom_fists','eclipse_gauntlets','lair_astral_fists'];
+  weapons.ensureOwned(ids);
+  const sounds=[];const menu={d:{weapons,sfx:s=>sounds.push(s),toast(){}},render(){}};
+  menu.actPack=MenuOverlay.prototype.actPack;
+  const bodyColors=new Set(); let oldRight=null,oldLeft=null;
+  for(const id of ids) {
+    const idx=weapons.weapons.findIndex(w=>w.id===id);
+    MenuOverlay.prototype.act.call(menu,'pk',{dataset:{kind:'weapon',idx:String(idx),id}});
+    const right=rig.weaponModel.getObjectByName('boxer-glove'),left=rig.leftHandModel.getObjectByName('boxer-glove');
+    assert.equal(weapons.equippedWeapon.id,id);assert.equal(right.userData.weaponId,id);assert.equal(left.userData.weaponId,id);
+    assert.notEqual(right,oldRight);assert.notEqual(left,oldLeft);
+    if(oldRight) assert.equal(oldRight.parent.parent.parent,null,'old right model detached');
+    if(oldLeft) assert.equal(oldLeft.parent.parent,null,'old left model detached');
+    oldRight=right;oldLeft=left;
+    const color=right.getObjectByName('boxer-glove-body').material.color.getHex();bodyColors.add(color);
+    assert.equal(left.getObjectByName('boxer-glove-body').material.color.getHex(),color);
+    rig.playActionAnimation('boxer_combo',.8);for(let i=0;i<24;i++)rig.updateLocomotion(1/60,0,false,true,'melee');finiteRig(rig.root);
+    assert.equal(rig.weaponModel.getObjectByName('boxer-glove'),right);assert.equal(rig.leftHandModel.getObjectByName('boxer-glove'),left);
+  }
+  assert.equal(bodyColors.size,ids.length,'every gauntlet has a distinct colourway');
+  assert.ok(rig.weaponModel.getObjectByName('boxer-astral-ray'));assert.ok(rig.leftHandModel.getObjectByName('boxer-astral-wing'));
+  const last=weapons.getEquippedIndex();assert.ok(weapons.imbueEnchantment(last,'frost_coil'));
+  for(const hand of [rig.weaponModel,rig.leftHandModel]) assert.equal(hand.getObjectByName('boxer-gauntlet-core').material.color.getHex(),0x38bdf8);
+  const saved=weapons.serialize();const loaded=new WeaponManager();loaded.setClass('boxer');
+  const newRig=new CharacterRig({archetype:'ronin',coatColor:d.swatches[0],trimColor:d.glow});newRig.setHeroClass('boxer',d.swatches[0],d.glow);
+  loaded.onWeaponChanged(w=>newRig.equipWeaponModel(w));loaded.deserialize(saved);
+  assert.equal(loaded.equippedWeapon.id,'lair_astral_fists');assert.equal(loaded.equippedWeapon.enchantmentId,'frost_coil');
+  for(const hand of [newRig.weaponModel,newRig.leftHandModel]) {
+    assert.equal(hand.getObjectByName('boxer-glove').userData.weaponId,'lair_astral_fists');
+    assert.equal(hand.getObjectByName('boxer-gauntlet-core').material.color.getHex(),0x38bdf8);
+  }
+  assert.ok(sounds.every(s=>s==='equip'));
+});
+
+test('gauntlet designs are distinct and Mage retains its own plated fists', async () => {
+  const { boxingGlove, gauntletCap }=await vite.ssrLoadModule('/src/world/ronin/ClassWeapons.ts');
+  const parts={ironsoul_knuckles:'boxer-iron-stud',riftbound_gauntlets:'boxer-rift-mark',phantom_fists:'boxer-phantom-fin',eclipse_gauntlets:'boxer-eclipse-ring',lair_astral_fists:'boxer-astral-ray'};
+  for(const [id,part] of Object.entries(parts)) {
+    const w=cloneWeapon(id), glove=boxingGlove(w), mage=gauntletCap(w);
+    assert.ok(glove.getObjectByName(part),id);assert.equal(glove.userData.weaponId,id);
+    assert.equal(mage.name,'mage-gauntlet');assert.equal(mage.userData.weaponId,id);assert.ok(mage.getObjectByName('mage-gauntlet-finger'));
+  }
 });
 
 test('boxer face features conform to and follow the head, and gloves remain paired', async () => {

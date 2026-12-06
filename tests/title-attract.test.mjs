@@ -62,7 +62,7 @@ test('portrait framing keeps the live hero above the menu', () => {
 test('cinematic sweep keeps the hero framed and clear of village occluders over time', async () => {
   globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ({
     createRadialGradient: () => ({ addColorStop() {} }), createLinearGradient: () => ({ addColorStop() {} }),
-    fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, stroke() {}, fill() {}, arc() {},
+    fillRect() {}, strokeRect() {}, fillText() {}, beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, stroke() {}, fill() {}, arc() {},
     set fillStyle(_value) {},
   }) }) };
   globalThis.window = { matchMedia: () => ({ matches: false }), innerHeight: 720, devicePixelRatio: 1 };

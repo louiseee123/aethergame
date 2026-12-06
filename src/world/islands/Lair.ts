@@ -2,6 +2,7 @@
 // the way in (it faces the village), bone litter, and a few glowing things in the monster's own colour. Dressed per monster
 // ("look"). Everything is merged into three meshes (rock+bone, glow, ground stain): no per-frame work.
 import * as THREE from 'three';
+import { addDungeonPiece } from './ImportedStructure';
 import { MONSTER_BY_ISLAND } from '../../data/monsters';
 import type { MonsterDef } from '../../data/monsters';
 import { Batch, rng } from './Batch';
@@ -82,6 +83,13 @@ export function buildLair(env: BiomeEnv): LairPlan | null {
     rocks.cone(r, h, 5, mix(st.obsidian, 0x000000, 0.25), x, gy(x, z) + h * 0.45, z, { rx: (rnd() - 0.5) * 0.22, rz: (rnd() - 0.5) * 0.22, ry: rnd() * 6 });
     if (look === 'ember' || look === 'void') glow.cone(r * 0.32, h * 0.2, 5, glowC, x, gy(x, z) + h * 0.9, z, { ry: 0 });
     env.collide(x - r, x + r, z - r, z + r, gy(x, z) + h, true);
+  }
+
+  // Ancient fragments perch on the rear ring, leaving the arena and its seal untouched.
+  const ruins = new THREE.Group(); ruins.name = 'lair-ancient-fragments'; env.group.add(ruins);
+  for (const offset of [125, 180, 235]) {
+    const a = a0 + THREE.MathUtils.degToRad(offset), [x,z] = P(a, 12.7);
+    addDungeonPiece(ruins, offset === 180 ? 'wall_broken' : 'pillar_decorated', x, gy(x,z) + 1.4, z, offset === 180 ? 2.1 : 2.8, -a);
   }
 
   // ---- the closing fence: the open arc of the ring is walled up on both sides of the gate, so the only way in is the sealed gate ----------------

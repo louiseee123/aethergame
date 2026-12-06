@@ -106,7 +106,7 @@ export function randomLook(rnd: () => number = Math.random): HeroLook {
   return {
     armor: pick(ARMOR_TONES.length),
     eyes: pick(EYE_TONES.length),
-    helm: pick(3),
+    helm: 0,
     trim: pick(TRIM_TONES.length),
     skin: pick(SKIN_TONES.length),
     capeColor: pick(CAPE_TONES.length),

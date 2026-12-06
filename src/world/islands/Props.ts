@@ -381,16 +381,49 @@ export const bush = (seed: number, c: { a: number; b: number; dots?: number }): 
         for (let i = 0; i < n; i++) {
           const a = rnd() * P * 2;
           const e = 0.3 + rnd() * 0.95;
-          g.sph(0.062, c.dots, x + Math.cos(a) * Math.cos(e) * r * 0.97, cy + Math.sin(e) * r * 0.8 * 0.97, z + Math.sin(a) * Math.cos(e) * r * 0.97, {}, 6, 5);
+          const bx = x + Math.cos(a) * Math.cos(e) * r * 1.02;
+          const by = cy + Math.sin(e) * r * 0.8 * 1.02;
+          const bz = z + Math.sin(a) * Math.cos(e) * r * 1.02;
+          for (let berry = 0; berry < 3; berry++) {
+            const ba = berry * P * 2 / 3;
+            g.sph(.045, c.dots, bx + Math.cos(ba) * .042, by + (berry % 2) * .025, bz + Math.sin(ba) * .042, {}, 6, 5);
+          }
         }
       }
     }
-    // sprigs that break the outline
-    for (let i = 0; i < 10; i++) {
-      const a = rnd() * P * 2;
-      const d = 0.1 + rnd() * 0.5;
-      s.cone(0.06, 0.3, 4, c.b, Math.cos(a) * d, 0.86 - d * 0.45 + rnd() * 0.1, Math.sin(a) * d, { rz: Math.cos(a) * 0.55, rx: -Math.sin(a) * 0.55 });
+    // Faceted individual leaves on the crown and flanks break up the round clumps.
+    // Each is a folded blade with a raised central ridge.
+    const canopy = s.mesh(DUMMY);
+    const ray = new THREE.Raycaster();
+    for (let i = 0; i < 70; i++) {
+      const a = i * 2.399 + rnd() * 0.3;
+      const [cx, , cz, radius] = clumps[i % clumps.length];
+      const dx = Math.cos(a), dz = Math.sin(a);
+      const reach = radius * (.22 + rnd() * .72);
+      ray.set(new THREE.Vector3(cx + dx * reach, 3, cz + dz * reach), new THREE.Vector3(0, -1, 0));
+      const hit = canopy && ray.intersectObject(canopy)[0];
+      if (!hit) continue;
+      const root = hit.point.clone().add(new THREE.Vector3(0, .012, 0));
+      const len = 0.16 + rnd() * 0.16, width = len * (0.28 + rnd() * 0.13);
+      const tip = root.clone().add(new THREE.Vector3(dx * len * 0.8, len * (0.45 + rnd() * 0.4), dz * len * 0.8));
+      const mid = root.clone().lerp(tip, .52);
+      const left = mid.clone().add(new THREE.Vector3(-dz * width, 0, dx * width));
+      const right = mid.clone().add(new THREE.Vector3(dz * width, 0, -dx * width));
+      const ridge = mid.clone().add(new THREE.Vector3(0, width * .22, 0));
+      const pts = [root, left, ridge, root, ridge, right, left, tip, ridge, ridge, tip, right];
+      const pos: number[] = [];
+      for (let j = 0; j < pts.length; j += 3) {
+        const a = pts[j], b = pts[j + 1], c = pts[j + 2];
+        const normal = b.clone().sub(a).cross(c.clone().sub(a));
+        if (normal.y >= 0) pos.push(...a.toArray(), ...b.toArray(), ...c.toArray());
+        else pos.push(...a.toArray(), ...c.toArray(), ...b.toArray());
+      }
+      const leaf = new THREE.BufferGeometry();
+      leaf.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); leaf.computeVertexNormals();
+      const leafColor = new THREE.Color(i % 2 ? c.a : c.b).multiplyScalar(.92 + rnd() * .3).getHex();
+      s.geo(leaf, leafColor); leaf.dispose();
     }
+    canopy?.geometry.dispose();
   });
 
 export const grassTuft = (seed: number, c: { a: number; b: number }, tall = 0.8): Tpl =>

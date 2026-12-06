@@ -368,7 +368,7 @@ const barrage: UltScript = {
   cues: (c) => [
     ...eyeCues(c, 0.05, 0.15),
     { u: 0.3, fn: () => c.sound.playUltTick(0.8) },
-    { u: 0.33, fn: () => c.fx.chargeGlow(c.hero.muzzlePoint, c.color, 0.5, 0.7) },
+    { u: 0.33, fn: () => c.fx.chargeGlow(c.hero.effectTip, c.color, 0.5, 0.7) },
     { u: 0.805, fn: () => c.fx.glint(c.muzzle, 0xffffff, 0.6, 0.4) },
   ],
   hit: (c, i, n) => {
@@ -417,12 +417,12 @@ const blast: UltScript = {
       u: 0.285,
       fn: () => {
         c.sound.playCannonCharge();
-        c.fx.chargeGlow(c.hero.muzzlePoint, c.color, 0.5, 1.7);
-        c.fx.converge(c.hero.muzzlePoint, c.color, 0.9, 20, 1.6);
+        c.fx.chargeGlow(c.hero.effectTip, c.color, 0.5, 1.7);
+        c.fx.converge(c.hero.effectTip, c.color, 0.9, 20, 1.6);
       },
     },
-    { u: 0.45, fn: () => { c.fx.converge(c.hero.muzzlePoint, 0xffffff, 0.7, 14, 1.0); c.sound.playUltTick(1.8); } },
-    { u: 0.64, fn: () => c.fx.chargeGlow(c.hero.muzzlePoint, c.color, 0.4, 1.4) },
+    { u: 0.45, fn: () => { c.fx.converge(c.hero.effectTip, 0xffffff, 0.7, 14, 1.0); c.sound.playUltTick(1.8); } },
+    { u: 0.64, fn: () => c.fx.chargeGlow(c.hero.effectTip, c.color, 0.4, 1.4) },
   ],
   hit: (c, i) => {
     const shotgun = c.weapon.subType === 'Shotgun';
@@ -481,7 +481,7 @@ const slam: UltScript = {
       u: 0.3,
       fn: () => {
         c.vfx.spawnAuraRing(c.hp, c.color);
-        c.fx.chargeGlow(c.hero.weaponSocket, c.color, 0.7, 1.4);
+        c.fx.chargeGlow(c.hero.actionHandSocket, c.color, 0.7, 1.4);
         c.sound.playUltTick(0.5);
       },
     },
@@ -495,7 +495,7 @@ const slam: UltScript = {
       },
     },
     { u: 0.52, fn: () => c.fx.glint(c.muzzle, 0xffffff, 1.1, 0.5) },
-    { u: 0.575, fn: () => { c.fx.chargeGlow(c.hero.muzzlePoint, c.color, 0.45, 1.8); CineOverlay.speed(true); } },
+    { u: 0.575, fn: () => { c.fx.chargeGlow(c.hero.effectTip, c.color, 0.45, 1.8); CineOverlay.speed(true); } },
   ],
   hit: (c) => {
     const Pi = V().copy(c.E).addScaledVector(c.f, -(c.foeR + 1.25));
@@ -562,12 +562,12 @@ const reap: UltScript = {
       fn: () => {
         c.sound.playReap();
         c.fx.vortex(c.hp, 2.4, 3.4, c.color, 1.9, c.hero.root);
-        c.fx.converge(c.hero.weaponSocket, c.color, 1.2, 22, 2.2);
+        c.fx.converge(c.hero.actionHandSocket, c.color, 1.2, 22, 2.2);
       },
     },
     { u: 0.44, fn: () => { c.trail(1.6); c.sound.playSwordSlash(true); } },
     { u: 0.555, fn: () => c.sound.playSwordSlash(true) },
-    { u: 0.7, fn: () => { c.sound.playSwordSlash(true); c.fx.chargeGlow(c.hero.muzzlePoint, c.color, 0.35, 1.6); } },
+    { u: 0.7, fn: () => { c.sound.playSwordSlash(true); c.fx.chargeGlow(c.hero.effectTip, c.color, 0.35, 1.6); } },
   ],
   hit: (c, i, n) => {
     const last = i === n - 1;
@@ -774,7 +774,7 @@ const horizon: UltScript = {
   hit: (c, i, n) => {
     const last = i === n - 1;
     c.sound.playSwordSlash(last); c.sound.playHit(last);
-    const tip = c.hero.muzzlePoint.getWorldPosition(new THREE.Vector3());
+    const tip = c.hero.effectTip.getWorldPosition(new THREE.Vector3());
     c.vfx.spawnSpearThrust(tip, c.foeNow.clone(), c.color);
     c.vfx.spawnImpactSparks(c.E, last);
     c.react(last ? 'flinch' : 'shake', last ? .8 : .35);
@@ -784,7 +784,7 @@ const horizon: UltScript = {
   tick: (c, u) => {
     const yaw = Math.atan2(c.f.x, c.f.z);
     if (c.st.horizonVisible === undefined) c.st.horizonVisible = c.hero.root.visible;
-    const model = c.hero.weaponModel;
+    const model = c.hero.visibleWeaponModel;
     const parent = c.hero.root.parent;
     // Clone shares the equipped weapon's geometry/materials: removing it must
     // never dispose those resources, which still belong to the hero.
@@ -934,8 +934,8 @@ const judge: UltScript = {
     {
       u: 0.3,
       fn: () => {
-        c.fx.chargeGlow(c.hero.muzzlePoint, c.color, 1.5, 2.4);
-        c.fx.converge(c.hero.muzzlePoint, c.color, 1.2, 26, 2.2);
+        c.fx.chargeGlow(c.hero.effectTip, c.color, 1.5, 2.4);
+        c.fx.converge(c.hero.effectTip, c.color, 1.2, 26, 2.2);
         c.vfx.spawnAuraRing(c.hp, c.color);
       },
     },
@@ -946,7 +946,7 @@ const judge: UltScript = {
       fn: () => {
         c.trail(0.6);
         c.fx.pillar(c.E, 46, 1.9 * Math.min(c.k, 2.6), c.color, 1.5);
-        c.fx.crescent(c.hero.muzzlePoint.getWorldPosition(V()), new THREE.Euler(0, Math.atan2(c.f.x, c.f.z) + Math.PI / 2, 0), 2.4, c.color, 0.5);
+        c.fx.crescent(c.hero.effectTip.getWorldPosition(V()), new THREE.Euler(0, Math.atan2(c.f.x, c.f.z) + Math.PI / 2, 0), 2.4, c.color, 0.5);
       },
     },
   ],
@@ -1043,7 +1043,7 @@ function boxerGun(c: UltCtx): THREE.Object3D {
   part(.085,.075,.25,0,.055,.46,metal);
   part(.045,.03,.035,0,.12,.56,metal);
   const muzzle = new THREE.Object3D(); muzzle.name = 'boxer-pistol-muzzle'; muzzle.position.set(0,.055,.59); gun.add(muzzle);
-  c.hero.weaponSocket.add(gun);
+  c.hero.actionHandSocket.add(gun);
   c.st.boxerGun = gun;
   return gun;
 }
@@ -1066,7 +1066,7 @@ function boxerGunPoint(c: UltCtx): THREE.Vector3 {
     gun.updateWorldMatrix(true, false);
     return gun.localToWorld(new THREE.Vector3(0, .07, .34));
   }
-  return c.hero.weaponSocket.getWorldPosition(new THREE.Vector3());
+  return c.hero.actionHandSocket.getWorldPosition(new THREE.Vector3());
 }
 
 /** Aim for the upper body even when the target's bounds include low weapons or limbs. */
@@ -1140,8 +1140,7 @@ const boxerRoll: UltScript = {
     }
     if (u >= .54) boxerGun(c);
     if (u >= .68 && u < .91) {
-      c.hero.headGroup.updateWorldMatrix(true,false);
-      c.hero.headGroup.lookAt(c.cam.position);
+      c.hero.lookAtCamera(c.cam.position);
     }
   },
   end: c => {

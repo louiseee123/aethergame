@@ -5,6 +5,7 @@ import type { HeroLook } from '../../data/heroLook';
 
 export interface HeroSkin extends HumanoidSkin {
   eyeScale: number;
+  importedHeadOrnaments?(): { parent: THREE.Object3D; parts: THREE.Object3D[]; glow?: THREE.Object3D };
   setCustomization(coatColor: number, hairColor: number): void;
   /** plate tone, eye colour, helm style and cloak */
   applyLook(look: HeroLook): void;

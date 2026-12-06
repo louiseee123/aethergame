@@ -32,6 +32,7 @@ export type RoninAction =
   | 'jump_shot'
   | 'guard'
   | 'cast'
+  | 'fish'
   | 'spear_jab' | 'spear_flurry' | 'spear_heavy'
   | 'boxer_jab' | 'boxer_cross' | 'boxer_hook' | 'boxer_body' | 'boxer_combo' | 'boxer_flurry' | 'boxer_guard' | 'boxer_step'
   | 'light_palm'
@@ -1957,7 +1958,9 @@ export class RoninAnimator {
     const type = typeOverride ?? inp.action;
     const hold = type === 'windup' || type === 'aim';
     const isUlt = type.startsWith('ult_');
-    const aw = isUlt
+    const aw = type === 'fish'
+      ? sstep(0, .035, u) * (1 - sstep(.95, 1, u))
+      : isUlt
       ? sstep(0, 0.035, u) * (1 - sstep(0.9, 1.0, u))
       : type === 'death'
       ? sstep(0, 0.05, u)
@@ -2095,6 +2098,20 @@ export class RoninAnimator {
       A.swordF.set(0, .1, 1); A.swordUp.set(0, 1, 0);
       A.twoHand = 0; A.carry = 1; A.leftOnRope = 0;
       A.footL.x = .3; A.footL.z = .26; A.footR.x = -.28; A.footR.z = -.25;
+    } else if (type === 'fish') {
+      // Wind back, flick forward, hold for five seconds, then yank and reel.
+      const sec = u * 8.25;
+      const back = sstep(.05, .35, sec) * (1 - sstep(.36, .85, sec));
+      const yank = sstep(6, 6.22, sec) * (1 - sstep(7.3, 7.9, sec));
+      const reel = sec > 6.25 ? Math.sin((sec - 6.25) * 13) * (1 - sstep(7.3, 7.9, sec)) : 0;
+      A.pelvisY = -.04 - .12 * yank; A.pelvisYaw = -.12 * back + .18 * yank;
+      A.chestPitch = -.18 * back - .28 * yank; A.chestYaw = -.22 * back + .24 * yank;
+      A.handR.set(-.32, .4 + .38 * back + .38 * yank, .42 - .26 * back - .15 * yank);
+      A.handL.set(.08 + .05 * reel, .31 + .08 * reel + .24 * yank, .39 - .12 * yank);
+      A.poleR.set(-.9, -.2, -.6); A.poleL.set(.9, -.2, -.6);
+      A.swordF.set(0, .42 + .48 * back + .55 * yank, 1 - 1.45 * back - .55 * yank);
+      A.swordUp.set(0, 1, 0); A.carry = 1; A.twoHand = 0; A.leftOnRope = 0;
+      A.footL.x = .23; A.footL.z = .24; A.footR.x = -.24; A.footR.z = -.24;
     } else if (type === 'cast') {
       const lift = Math.sin(u * Math.PI);
       A.pelvisY = 0.1 * lift - 0.02;
@@ -2914,7 +2931,7 @@ export class RoninAnimator {
     // apply: socket orientation relative to forearm so hand+blade follow the spring
     _q1.copy(qChest).multiply(qForeChest).invert();
     rig.weaponSocket.quaternion.copy(_q1).multiply(this.sword.q);
-    if (this.isHero && rig.heroClass === 'boxer' && this.fists) {
+    if (this.isHero && rig.heroClass === 'boxer' && this.fists && inp.action !== 'fish') {
       // Boxing gloves are worn over the hand, not gripped like a sword:
       // +Z points down the forearm's -Y axis and stays there during strikes.
       rig.weaponSocket.quaternion.setFromAxisAngle(X_AXIS, Math.PI / 2);
@@ -2960,7 +2977,7 @@ export class RoninAnimator {
     const qForeL = _q3.copy(_qU).multiply(_qL); // chest frame
     _q1.copy(qChest).multiply(qForeL).invert().multiply(this.sword.q); // grip orientation in forearm frame
     this.model.leftHand.quaternion.copy(WRIST_FORWARD).slerp(_q1, sstep(0.05, 0.9, grip));
-    if (this.isHero && rig.heroClass === 'boxer' && this.fists) {
+    if (this.isHero && rig.heroClass === 'boxer' && this.fists && inp.action !== 'fish') {
       this.model.leftHand.quaternion.setFromAxisAngle(X_AXIS, Math.PI / 2);
     }
     if (this.isHero && rig.heroClass === 'celestial' && this.light) {

@@ -7,6 +7,12 @@
 import type { EnemySpawnConfig } from '../systems/EnemyAIController';
 import { EXTRA_COMPANION_IDS } from './companionsExtra';
 
+/** Keep the road brigand away from the village entrance and skyfall arrival. */
+export const VILLAGE_ROAD_PATROL: EnemySpawnConfig = {
+  instanceId: 'enemy_road_1', definitionId: 'highway_scavenger',
+  waypoints: [[-24, -110], [-30, -115]], detectionRadius: 12.5, fovDegrees: 84,
+};
+
 export const BACKYARD_SPAWNS: EnemySpawnConfig[] = [
   // ---- roaming wild beasts (tamable; teal sight cones) ----
   { instanceId: 'wild_wolf_back_w', definitionId: 'wild_timber_wolf', waypoints: [[-45, 37], [-43, 31], [-48, 44]], detectionRadius: 11.5 },
@@ -37,7 +43,7 @@ export const ISLAND_BEAST_SLOTS: [number, number][][] = [
   [[-50, 10], [-44, 2], [-54, 18]],
   [[50, 8], [58, 0], [56, 16]],
   [[-20, -64], [-12, -72], [-28, -70]],
-  [[24, -66], [32, -74], [16, -74]],
+  [[55, -75], [61, -82], [52, -84]],
   [[-62, 34], [-56, 26], [-64, 42]],
 ];
 

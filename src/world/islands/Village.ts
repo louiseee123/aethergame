@@ -6,6 +6,9 @@ import { rng, solidMat } from './Batch';
 import { barrelGeometries } from './ModelKit';
 import { broadleaf, conifer } from './Props';
 import { FountainFlow } from './FountainFlow';
+import { addDungeonPiece } from './ImportedStructure';
+import { replaceBarrel } from './LootAssets';
+import { buildVillageHome, buildVillageService } from './VillageHomes';
 import type { Kit } from './kits';
 
 export interface VillageEnv {
@@ -60,9 +63,15 @@ export function buildVillage(env: VillageEnv, kit: Kit, islandSeed: number): voi
   };
 
   // ---- the four service buildings keep their old slots ---------------------------------------------------
-  house(0, 18, 12, 7.5, 5.2, 'hall', 1);
-  house(-13, 1, 6.8, 6.0, 4.2, 'shop', 2);
-  house(12, 6, 7.5, 6.5, 4.2, 'forge', 3);
+  const service = (x: number, z: number, w: number, d: number, h: number, role: 'hall' | 'shop' | 'forge', seed: number): void => {
+    if (islandSeed !== 0) { house(x, z, w, d, h, role, seed); return; }
+    const face = faceTo(x, z);
+    buildVillageService(env.group, kit, x, env.h(x,z), z, face, w, d, h, seed, role);
+    footprint(x, z, w, d, h, face);
+  };
+  service(0, 18, 12, 7.5, 5.2, 'hall', 1);
+  service(-13, 1, 6.8, 6.0, 4.2, 'shop', 2);
+  service(12, 6, 7.5, 6.5, 4.2, 'forge', 3);
   house(11, 14.8, 6.4, 4.6, 3.4, 'stable', 4);
 
   // ---- clock tower with its spinning gear ------------------------------------------------------------------
@@ -84,7 +93,14 @@ export function buildVillage(env: VillageEnv, kit: Kit, islandSeed: number): voi
     [-31, -7, 5.4, 4.6, 3.4],
     [30, -8, 5.6, 4.8, 3.5],
   ];
-  homes.forEach(([x, z, w, d, h], i) => house(x, z, w, d, h, 'home', 10 + i));
+  homes.forEach(([x, z, w, d, h], i) => {
+    if (islandSeed !== 0) { house(x, z, w, d, h, 'home', 10 + i); return; }
+    const face = faceTo(x, z);
+    // Expand the physical footprint with the visual, so collision stays honest.
+    const size = 1.08 + (i % 3) * .02;
+    buildVillageHome(env.group, kit, x, env.h(x, z), z, face, w * size, d * size, h * size, 10 + i);
+    footprint(x, z, w * size, d * size, h * size, face);
+  });
 
   // ---- plaza paving ----------------------------------------------------------------------------------------
   c.at(0, 0, 5, 0);
@@ -181,8 +197,13 @@ export function buildVillage(env: VillageEnv, kit: Kit, islandSeed: number): voi
   weaponRack(c, kit, 7.4, 8.6, -P / 2);
   // apothecary yard
   table(c, kit, -7.4, -0.8, P / 2, 'bottles');
-  barrel(c, kit, -8.3, 3.7);
-  barrel(c, kit, -8.1, 4.6);
+  if (islandSeed === 0) {
+    villageBarrel(env, -8.3, 3.7);
+    villageBarrel(env, -8.1, 4.6);
+  } else {
+    barrel(c, kit, -8.3, 3.7);
+    barrel(c, kit, -8.1, 4.6);
+  }
   barrel(c, kit, -7.3, 4.9, true);
   // watch yard
   dummy(c, kit, -6.3, 15.4);
@@ -249,14 +270,43 @@ function tower(env: VillageEnv, c: Ctx, kit: Kit, x: number, z: number): void {
   b.box(4.9, 0.3, 4.9, kit.trim, 0, by + 0.15, 0);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(0.4, 2.2, 0.4, kit.trim, sx * 2.0, by + 1.4, sz * 2.0);
   b.sph(0.55, kit.accent2, 0, by + 1.2, 0, { sy: 1.2 }, 8, 6);
-  // clock faces on the four sides (glowing at night)
+  // A single clockwork drives four legible faces. These live outside the static
+  // village batch so both hands can actually turn rather than being painted on.
+  const clock = new THREE.Group(); clock.name = 'village-clockwork';
+  clock.position.set(x, y, z); clock.rotation.y = f; env.group.add(clock);
+  const hands: { minute: THREE.Group; hour: THREE.Group }[] = [];
+  const handMaterial = new THREE.MeshStandardMaterial({ color: kit.trim, metalness: .65, roughness: .35 });
   for (let i = 0; i < 4; i++) {
     c.push(0, 8.2, 0, (i * P) / 2);
     b.cyl(0.95, 0.95, 0.14, 16, kit.trim, 0, 0, 2.26, { rx: P / 2 });
     c.win.cyl(0.82, 0.82, 0.1, 16, kit.glow, 0, 0, 2.3, { rx: P / 2 });
-    b.box(0.07, 0.62, 0.05, kit.trim, 0, 0.25, 2.36);
-    b.box(0.5, 0.07, 0.05, kit.trim, 0.2, 0, 2.36, { rz: 0.5 });
+    for (let mark = 0; mark < 12; mark++) {
+      const a = mark * P / 6;
+      b.box(mark % 3 === 0 ? .1 : .06, mark % 3 === 0 ? .16 : .1, .035, kit.trim,
+        Math.sin(a) * .68, Math.cos(a) * .68, 2.37, { rz: -a });
+    }
     c.pop();
+    const face = new THREE.Group(); face.rotation.y = i * P / 2; face.position.y = 8.2; clock.add(face);
+    const makeHand = (length: number, width: number): THREE.Group => {
+      const pivot = new THREE.Group(); pivot.position.z = 2.39;
+      const hand = new THREE.Mesh(new THREE.BoxGeometry(width, length, .055), handMaterial);
+      hand.position.y = length * .38; pivot.add(hand); face.add(pivot); return pivot;
+    };
+    const minute = makeHand(.68, .055), hour = makeHand(.45, .09);
+    hour.position.z += .065;
+    hands.push({ minute, hour });
+    const hub = new THREE.Mesh(new THREE.SphereGeometry(.09, 8, 6), handMaterial); hub.position.z = 2.43; face.add(hub);
+  }
+  let clockTime = 0;
+  env.animate(dt => { clockTime += Math.max(0, dt); for (const {minute, hour} of hands) {
+    minute.rotation.z = -clockTime * P * 2 / 120;
+    hour.rotation.z = -.7 - clockTime * P * 2 / 1440;
+  } });
+  // KayKit metal shields lend the lower storey some heraldic detail without
+  // changing the tower's footprint or adding a new obstacle.
+  for (const i of [0, 2]) {
+    const a = i * P / 2;
+    addDungeonPiece(clock, 'banner_shield_brown', Math.sin(a) * 2.25, 2.15, Math.cos(a) * 2.25, 1.25, a);
   }
   for (let i = 0; i < 4; i += 2) {
     c.push(0, 4.6, 0, (i * P) / 2);
@@ -445,6 +495,17 @@ function table(c: Ctx, kit: Kit, x: number, z: number, ry: number, load: 'bottle
     c.b.cyl(0.05, 0.05, 0.16, 5, 0xd8d2c0, -0.7 + i * 0.28, 1.24, (i % 2) * 0.2 - 0.1);
   }
   if (load === 'wares') c.b.box(0.5, 0.3, 0.5, kit.accent, 0.6, 1.05, 0);
+}
+
+/** Individual fallback means the imported casks can replace just their own
+ * visuals without rebuilding the rest of the batched village. */
+function villageBarrel(env: VillageEnv, x: number, z: number): void {
+  const root = new THREE.Group(); root.name = 'village-cask';
+  root.position.set(x, env.h(x, z), z); root.rotation.y = x * 3.1;
+  const geo = barrelGeometries({ seed: Math.round(Math.abs(x * 31 + z * 17)) + 1 });
+  const wood = new THREE.Mesh(geo.wood, solidMat(true)), metal = new THREE.Mesh(geo.metal, solidMat(true));
+  wood.castShadow = metal.castShadow = true; root.add(wood, metal); env.group.add(root);
+  replaceBarrel(root, [wood, metal]);
 }
 
 /** a cooper's barrel by the apothecary's table (lying = a small keg on its side) */

@@ -271,7 +271,7 @@ export class UltimateDirector {
       frame: (power, kind, angle, cross = null) =>
         ImpactFx.trigger({ kind, power, at: c.foeNow.clone(), angle, cross, tint: c.color }),
       trail: (dur) => {
-        this.vfx.startBladeTrail(hero.muzzlePoint, hero.trailBase ?? hero.weaponSocket, c.color, dur);
+        this.vfx.startBladeTrail(hero.effectTip, hero.effectBase, c.color, dur);
         if (hero.offhandMuzzlePoint && hero.offhandTrailBase) this.vfx.startBladeTrail(hero.offhandMuzzlePoint, hero.offhandTrailBase, c.color, dur);
       },
       moveHero: (to, w) => {
@@ -321,7 +321,7 @@ export class UltimateDirector {
       c.fp.copy(o.enemy.root.position);
       hero.eyeWorld(c.eye, c.eyeDir);
       hero.scabbardWorld(c.mouth, c.axis);
-      hero.muzzlePoint.getWorldPosition(c.muzzle);
+      hero.effectTip.getWorldPosition(c.muzzle);
       hero.chestGroup.getWorldPosition(c.chest);
       c.foeNow.copy(c.fp).setY(c.fp.y + foeMid);
       if (beast) c.bp.copy(beast.root.position);

@@ -3,7 +3,7 @@
 // marble veins, neon grid ...). The village, colosseum, citadel and fixed camps are flattened so gameplay stays put.
 import * as THREE from 'three';
 import type { IslandDefinition } from '../../data/islands';
-import { COLOSSEUM, DEN_X, DEN_Z, frontierPath } from '../../data/worldLayout';
+import { COLOSSEUM, DEN_X, DEN_Z, WAYGATES, BASTION, BASTION_GUARDIANS, VILLAGE_FISHING, bastionRoute, frontierPath } from '../../data/worldLayout';
 
 type Pal = IslandDefinition['palette'];
 
@@ -124,7 +124,6 @@ const SITES: [number, number, number, number][] = [
   [-52, -74, 12, 24], // clockwork mill
   [-72, -32, 7, 15], // shrine
   [-48, -22, 5, 11], // woods waygate
-  [41.5, -24, 5, 11], // stockade waygate
 ];
 
 /** distance to the nearest of the two main roads (N-S highway, E-W cross road) */
@@ -168,7 +167,7 @@ export interface LakeSite {
   x: number;
   z: number;
   r: number;
-  /** Stable identifier for a liquid-water site, available to future fishing systems. */
+  /** Stable identifier for a liquid-water site. */
   waterId?: string;
   /** height of the water surface (ponds that sit in a bowl) */
   level?: number;
@@ -217,11 +216,11 @@ export function makeTerrain(index: number, pal: Pal): TerrainDef {
   // Only liquid-water biomes receive the new lake and fishing-ready IDs. Ice, lava and
   // the broad bog water sheet have different semantics and are deliberately excluded.
   if (WET) {
-    lakes.push({ ...HIGHLAND_LAKE });
+    lakes.push({ ...HIGHLAND_LAKE }, { x: VILLAGE_FISHING.x, z: VILLAGE_FISHING.z, r: VILLAGE_FISHING.radius });
     lakes.forEach((lake) => { lake.waterId = `island_${index}_lake_${lake.x}_${lake.z}`; });
   }
 
-  const ground = (x: number, z: number): number => {
+  const baseGround = (x: number, z: number): number => {
     const r = Math.hypot(x, z);
     if (r < 25) return 0;
     // Preserve the old landscape while keeping the newly reachable outer highlands walkable.
@@ -240,9 +239,18 @@ export function makeTerrain(index: number, pal: Pal): TerrainDef {
       // frozen ponds sit a little lower than the snow around them
       for (const l of lakes) h -= (1 - ss(l.r * 0.6, l.r + 3, Math.hypot(x - l.x, z - l.z))) * 0.5;
     }
-    const dC = Math.hypot(x, z + 92);
-    const w = 1 - ss(22, 36, dC);
-    h = h * (1 - w) + 2.1 * w;
+    const route = bastionRoute(x, z);
+    const routeBlend = 1 - ss(7, 30, route.distance);
+    const approachHeight = .6 + 9.4 * route.progress;
+    h = h * (1 - routeBlend) + approachHeight * routeBlend;
+    for (const guardian of BASTION_GUARDIANS) {
+      const blend = 1 - ss(10, 29, Math.hypot(x - guardian.x, z - guardian.z));
+      const level = .6 + 9.4 * bastionRoute(guardian.x, guardian.z).progress;
+      h = h * (1 - blend) + level * blend;
+    }
+    const dC = Math.hypot(x, z - BASTION.z);
+    const w = 1 - ss(47, 67, dC);
+    h = h * (1 - w) + 10 * w;
     // A level remote den with a continuous, dry route from the eastern road on every biome.
     const lr = Math.hypot(DEN_X, DEN_Z);
     const lrim = Math.pow(Math.max(0, Math.min(lr, 140) - 96) * 0.11, 1.65);
@@ -253,6 +261,20 @@ export function makeTerrain(index: number, pal: Pal): TerrainDef {
     h = h * (1 - path) + roadHeight * path;
     const denBlend = 1 - ss(18, 30, Math.hypot(x - DEN_X, z - DEN_Z));
     h = h * (1 - denBlend) + denLevel * denBlend;
+    return h;
+  };
+  // Safe landing terraces use the *already-shaped* landscape, so a gate beside
+  // the lair trail does not create an abrupt step across its walking route.
+  const ground = (x: number, z: number): number => {
+    let h = baseGround(x, z);
+    for (const gate of WAYGATES) {
+      if (!gate.frontier) continue;
+      const d = Math.hypot(x - gate.x, z - gate.z);
+      if (d >= 13) continue;
+      const level = Math.max(.65, baseGround(gate.x, gate.z));
+      const blend = 1 - ss(6, 13, d);
+      h = h * (1 - blend) + level * blend;
+    }
     return h;
   };
 
@@ -303,11 +325,11 @@ export function makeTerrain(index: number, pal: Pal): TerrainDef {
     const onEast = z > -30 && z < -20 && x >= 0 && x < 58;
     const onWest = z > -28 && z < -18 && x <= 0 && x > -62;
     if (Math.hypot(x, z - 4) < 20) out.copy(cTown);
-    else if (Math.hypot(x, z + 92) < 28) out.copy(cCit);
+    else if (Math.hypot(x, z - BASTION.z) < 48) out.copy(cCit);
     else if (onMain || onEast || onWest) out.copy(cRoad);
     else {
       const { distance } = frontierPath(x, z);
-      out.lerp(cRoad, (1 - ss(3.5, 7, distance)) * 0.78);
+      out.lerp(cRoad, (1 - ss(3.5, 7, Math.min(distance, bastionRoute(x, z).distance))) * 0.78);
     }
     // wet mud on the bed and the bank of every pond
     if (WET) {

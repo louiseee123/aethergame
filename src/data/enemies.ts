@@ -27,6 +27,7 @@ export const ENEMIES_DB: Record<string, EnemyDefinition> = {
       { itemId: 'health_potion', chance: 0.55 },
       { itemId: 'capture_snare', chance: 0.5 },
       { itemId: 'aether_gear', chance: 0.45 },
+      { weaponId: 'kaykit_watch_sword', chance: 0.2 },
     ],
     challengeQuote: 'Empty your coin pouch, traveler—or cross steel right here!',
     visual: {
@@ -62,6 +63,7 @@ export const ENEMIES_DB: Record<string, EnemyDefinition> = {
       { itemId: 'adrenaline', chance: 0.4 },
       { itemId: 'aether_gear', chance: 0.6 },
       { weaponId: 'coach_shotgun', chance: 0.28 },
+      { weaponId: 'kaykit_hand_crossbow', chance: 0.2 },
     ],
     challengeQuote: 'Ha! Let us see if you can dodge twin barrels of hot lead!',
     visual: {
@@ -98,6 +100,7 @@ export const ENEMIES_DB: Record<string, EnemyDefinition> = {
       { itemId: 'silver_snare', chance: 0.4 },
       { itemId: 'aether_gear', chance: 0.7 },
       { weaponId: 'knight_longsword', chance: 0.3 },
+      { weaponId: 'kaykit_war_greatsword', chance: 0.2 },
     ],
     challengeQuote: 'None shall pass this outpost! My armor has turned a hundred blades.',
     visual: {
@@ -168,6 +171,7 @@ export const ENEMIES_DB: Record<string, EnemyDefinition> = {
       { itemId: 'silver_snare', chance: 0.5 },
       { itemId: 'aether_gear', chance: 0.75 },
       { weaponId: 'windsteel_katana', chance: 0.35 },
+      { weaponId: 'kaykit_twin_daggers', chance: 0.2 },
     ],
     challengeQuote: 'Your stance carries purpose. Draw your weapon—honor demands a duel!',
     visual: {
@@ -206,6 +210,7 @@ export const ENEMIES_DB: Record<string, EnemyDefinition> = {
       { itemId: 'aether_shard', chance: 0.85 },
       { armorId: 'cavalier_plume_hat', chance: 0.65 },
       { weaponId: 'repeater_rifle', chance: 0.5 },
+      { weaponId: 'kaykit_adept_staff', chance: 0.2 },
     ],
     challengeQuote: 'Halt in the name of the Iron Foundry! Defy me and fall in smoke and brass!',
     visual: {

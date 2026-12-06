@@ -183,7 +183,7 @@ export const CAST: Record<NpcRole, Person>[] = [
 // ================================================================================================================
 // conversations
 // ================================================================================================================
-export type DlgAct = 'heal' | 'forge' | 'shop' | 'beasts' | 'gift' | 'accept_side_quest' | 'end';
+export type DlgAct = 'heal' | 'forge' | 'shop' | 'beasts' | 'gift' | 'accept_side_quest' | 'fishing_rod' | 'end';
 
 export interface DlgOption {
   label: string;
@@ -204,6 +204,13 @@ export interface DlgNode {
 export interface DlgScript {
   start: string;
   nodes: Record<string, DlgNode>;
+}
+
+/** The fisher keeps offering a replacement if the player has no rod. */
+export function fisherDialogue(hasRod: boolean): DlgScript {
+  if (hasRod) return { start:'root', nodes:{ root:{ say:'Try the dock behind me. You can cast again whenever you like.', opts:[{label:'Thanks',icon:'close',act:'end'}] } } };
+  return { start:'root', nodes:{ root:{ say:'Welcome to Reedwater. I have a spare rod; would you like it?', opts:[{label:'Take the rod',icon:'fish',act:'fishing_rod',goto:'rod'}, {label:'Not now',icon:'close',act:'end'}] },
+    rod:{ say:'It is yours! Walk onto the dock and cast where you see the float. Fresh fish restore your health, or feed one to a beast for XP and bond.', opts:[{label:'Thank you',icon:'close',act:'end'}] } } };
 }
 
 export interface DlgCtx {

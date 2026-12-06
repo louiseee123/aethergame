@@ -246,15 +246,35 @@ export class CompanionManager {
     return { bond: c.bond, gained, tier: after.name, tierUp: after.name !== before.name };
   }
 
+  /** A fresh catch is a training snack for any beast in the roster, summoned or not. */
+  public feedFish(index: number): { name: string; xp: number; healed: number; bond: number; leveledUp: boolean; newLevel: number } | null {
+    const c = this.roster[index];
+    if (!c) return null;
+    const beforeHp = c.hp;
+    const xp = Math.round(30 * bondTier(c.bond).xp);
+    c.hp = Math.min(c.maxHp, c.hp + Math.ceil(c.maxHp * .25));
+    c.bond = Math.min(100, c.bond + 8);
+    const leveledUp = this.addXp(c, xp);
+    const rig = index === this.activeIndex ? this.activeRig : index === this.second?.getActiveIndex() ? this.second.activeRig : null;
+    rig?.setHappy(1.4);
+    rig?.playAction('taunt', 1.0);
+    this.notifyChanged();
+    return { name: c.nickname, xp, healed: c.hp - beforeHp, bond: c.bond, leveledUp, newLevel: c.level };
+  }
+
   public awardCompanionXp(xpAmount: number): { leveledUp: boolean; newLevel: number; name: string } | null {
     const c = this.activeCompanion;
     if (!c) return null;
-
-    // a beast that trusts you learns faster
-    c.xp += Math.round(xpAmount * bondTier(c.bond).xp);
+    const xp = Math.round(xpAmount * bondTier(c.bond).xp);
     c.bond = Math.min(100, c.bond + 4);
-    let leveledUp = false;
+    const leveledUp = this.addXp(c, xp);
+    this.notifyChanged();
+    return { leveledUp, newLevel: c.level, name: c.nickname };
+  }
 
+  private addXp(c: OwnedCompanion, xp: number): boolean {
+    c.xp += xp;
+    let leveledUp = false;
     while (c.xp >= c.xpToNext) {
       c.xp -= c.xpToNext;
       c.level += 1;
@@ -266,9 +286,7 @@ export class CompanionManager {
       c.speed += 2;
       leveledUp = true;
     }
-
-    this.notifyChanged();
-    return { leveledUp, newLevel: c.level, name: c.nickname };
+    return leveledUp;
   }
 
   // =================================================================================================================

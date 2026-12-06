@@ -394,8 +394,8 @@ export class CombatChoreography {
         // blade ribbon + swoosh as the swing begins
         if (!trailStarted && attacker.human && !spec.ranged && !strike.startsWith('boxer_') && u >= Math.max(0.04, spec.impacts[0] - 0.22)) {
           trailStarted = true;
-          this.vfx.startBladeTrail(attacker.human.muzzlePoint, attacker.human.trailBase ?? attacker.human.weaponSocket, h.color, dur * (pairedDaggers ? 0.3 : 0.62));
-          if (attacker.human.offhandMuzzlePoint && attacker.human.offhandTrailBase)
+          this.vfx.startBladeTrail(attacker.human.effectTip, attacker.human.effectBase, h.color, dur * (pairedDaggers ? 0.3 : 0.62));
+          if (!attacker.human.usesFullImportedHero && attacker.human.offhandMuzzlePoint && attacker.human.offhandTrailBase)
             this.vfx.startBladeTrail(attacker.human.offhandMuzzlePoint, attacker.human.offhandTrailBase, h.color, dur * 0.3);
         }
         if (strike.startsWith('boxer_')) {
@@ -530,13 +530,13 @@ export class CombatChoreography {
       const muzzle = _b;
       const celestial = strike.startsWith('light_');
       if (celestial) attacker.human.handWorld(muzzle, strike === 'light_palm_left' || (count > 1 && index % 2 === 1) ? 'left' : 'right');
-      else attacker.human.muzzlePoint.getWorldPosition(muzzle);
+      else attacker.human.effectTip.getWorldPosition(muzzle);
       const k = count > 1 ? index / (count - 1) - 0.5 : 0;
       const lateral = (spec.spread ?? 0) * k * 2 + (connects ? 0 : (index % 2 ? 1 : -1) * 1.1);
       const aim = tp.clone().addScaledVector(side, lateral);
       aim.y = tp.y + 0.2 + Math.random() * 1.0;
       const aimFlat = aim.clone();
-      const kind = attacker.human.rangedKind;
+      const kind = attacker.human.visualRangedKind;
       if (celestial) this.vfx.spawnCelestialLance(muzzle.clone(), aimFlat, attacker.human.rangedTint ?? h.color, h.heavy || strike === 'light_nova');
       else this.vfx.spawnMuzzleFlashAndTracer(muzzle.clone(), new THREE.Vector3(aimFlat.x, aimFlat.y, aimFlat.z), h.crit && lastHit, attacker.human.rangedTint, kind);
       if (celestial) this.sound.playCastBolt(h.heavy);
@@ -569,7 +569,7 @@ export class CombatChoreography {
         if (strike.startsWith('boxer_')) {
           this.vfx.spawnAuraRing(tp, h.color);
         } else if (strike.startsWith('spear_') && attacker.human) {
-          const tip = attacker.human.muzzlePoint.getWorldPosition(new THREE.Vector3());
+          const tip = attacker.human.effectTip.getWorldPosition(new THREE.Vector3());
           this.vfx.spawnSpearThrust(tip, target.root.position.clone().setY(tp.y + .95), h.color);
         } else this.vfx.spawnSlashArc(tp.clone().addScaledVector(side, spinTilt), h.color, h.heavy || strike === 'jump_slash', attacker.root.position, CUT_TILT[strike] ?? 0.5);
         this.vfx.spawnImpactSparks(tp, h.crit && lastHit);
@@ -581,7 +581,7 @@ export class CombatChoreography {
         // The swing remains visible on a miss, but no hit flash or contact sparks are shown.
         const whiff = tp.clone().addScaledVector(side, 0.8);
         if (strike.startsWith('boxer_')) { /* fist travels visibly; no blade arc on a whiff */ }
-        else if (strike.startsWith('spear_') && attacker.human) this.vfx.spawnSpearThrust(attacker.human.muzzlePoint.getWorldPosition(new THREE.Vector3()), whiff.clone().setY(tp.y + .95), h.color);
+        else if (strike.startsWith('spear_') && attacker.human) this.vfx.spawnSpearThrust(attacker.human.effectTip.getWorldPosition(new THREE.Vector3()), whiff.clone().setY(tp.y + .95), h.color);
         else this.vfx.spawnSlashArc(whiff, h.color, false, attacker.root.position, CUT_TILT[strike] ?? 0.5);
         this.sound.playMiss();
       }
