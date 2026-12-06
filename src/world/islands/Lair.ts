@@ -3,6 +3,8 @@
 // ("look"). Everything is merged into three meshes (rock+bone, glow, ground stain): no per-frame work.
 import * as THREE from 'three';
 import { addDungeonPiece } from './ImportedStructure';
+import { replaceNatureVisual } from './NatureAssets';
+import { deadTree as deadTreeTemplate } from './Props';
 import { MONSTER_BY_ISLAND } from '../../data/monsters';
 import type { MonsterDef } from '../../data/monsters';
 import { Batch, rng } from './Batch';
@@ -250,6 +252,9 @@ export function buildLair(env: BiomeEnv): LairPlan | null {
   // ---- the monster's blighted outskirts: dead trunks, splintered branches and scattered remains ----
   // No new colliders here: the route, sealed gate and boss arena must stay playable.
   // Respect the established approach and interactables when dressing the outer ring.
+  const deadTpl = deadTreeTemplate(776, { trunk: 0x302923, branch: 0x43362e });
+  const treeMatrices: THREE.Matrix4[] = [];
+  const treeTransform = new THREE.Object3D();
   let deadTrees = 0;
   for (let attempt = 0; attempt < 180 && deadTrees < 28; attempt++) {
     const a = rnd() * Math.PI * 2;
@@ -258,19 +263,23 @@ export function buildLair(env: BiomeEnv): LairPlan | null {
     if (!env.free(x, z, 2.3)) continue;
     const y = gy(x, z);
     const h = 3.8 + rnd() * 4.5;
-    const wood = mix(0x17191a, 0x51443b, rnd() * 0.48);
-    const lean = (rnd() - 0.5) * 0.18;
-    rocks.cyl(0.12, 0.48, h, 5, wood, x, y + h * 0.48, z, { rz: lean });
-    // Jagged forked limbs instead of foliage, silhouetted against the sky.
-    for (const side of [-1, 1]) {
-      const branchH = h * (0.34 + rnd() * 0.13);
-      rocks.cyl(0.035, 0.13, branchH, 5, wood, x + side * 0.48, y + h * 0.68, z, { rz: side * 0.72 + lean, rx: (rnd() - 0.5) * 0.45 });
-    }
+    treeTransform.position.set(x, y, z);
+    treeTransform.rotation.set(0, rnd() * Math.PI * 2, (rnd() - .5) * .12);
+    treeTransform.scale.setScalar(h / deadTpl.h);
+    treeTransform.updateMatrix(); treeMatrices.push(treeTransform.matrix.clone());
     if (deadTrees % 3 === 0) {
       rocks.cone(0.7 + rnd() * 0.4, 1.4 + rnd(), 5, 0x27272a, x + 1.2, y + 0.65, z - 0.6, { rz: 0.25, ry: rnd() * 6 });
       rocks.cyl(0.08, 0.12, 1.5, 5, boneC, x - 0.8, y + 0.12, z + 0.8, { rx: Math.PI / 2, ry: rnd() * 6 });
     }
     deadTrees++;
+  }
+  if (deadTpl.solid && treeMatrices.length) {
+    const trees = new THREE.InstancedMesh(deadTpl.solid, env.mats.solid, treeMatrices.length);
+    trees.name = 'lair-dead-trees';
+    treeMatrices.forEach((matrix, i) => trees.setMatrixAt(i, matrix));
+    trees.instanceMatrix.needsUpdate = true; trees.castShadow = true; trees.receiveShadow = true;
+    trees.computeBoundingSphere(); env.group.add(trees);
+    replaceNatureVisual(trees, 'CommonTree_Dead_1', deadTpl.h);
   }
   // Bleached ribs and black, broken shards frame the seal without blocking its opening.
   for (const side of [-1, 1]) {

@@ -34,14 +34,15 @@ async function load(name) {
   return (await new GLTFLoader().parseAsync(JSON.stringify(gltf), '')).scene;
 }
 const templates = new Map();
-for (const name of new Set(Object.values(HERO_ASSET))) templates.set(name, await load(name));
+// ImportedHeroPose is the legacy RPG-body adapter; Cavalier now uses FullImportedHero's knight adapter.
+for (const name of new Set(Object.values(HERO_ASSET).filter(name=>name!=='Knight'))) templates.set(name, await load(name));
 function finite(object) {
   object.updateWorldMatrix(true,true);
   object.traverse(o => assert.ok(o.matrixWorld.elements.every(Number.isFinite), o.name || o.type));
 }
 
 test('imported bodies and scaled heads follow class poses while preserving attachments and ornaments', () => {
-  for (const cls of ['samurai','marksman','cavalier','mage','assassin','celestial']) {
+  for (const cls of ['samurai','marksman','mage','assassin','celestial']) {
     const d = classDef(cls), rig = new CharacterRig({archetype:'ronin', coatColor:d.swatches[0],trimColor:d.glow});
     rig.setHeroClass(cls,d.swatches[0],d.glow); const weapon=cloneWeapon(d.equip); rig.equipWeaponModel(weapon);
     const template=templates.get(HERO_ASSET[cls]);
@@ -70,14 +71,14 @@ test('imported bodies and scaled heads follow class poses while preserving attac
     for (const name of ['jointed-sode','jointed-pauldron']) for (const arm of [rig.leftArm,rig.rightArm]) {
       const old=arm.getObjectByName(name); if(old) old.traverse(o=>{if(o.isMesh)assert.equal(o.visible,false,`${cls} old shoulder shell is hidden`)});
     }
-    if (['samurai','cavalier','marksman'].includes(cls)) {
+    if (['samurai','marksman'].includes(cls)) {
       const eyes = head.children.filter(o => o.name === 'imported-face-eye');
       assert.equal(eyes.length, 2, `${cls} blank source face has fitted eyes`);
       assert.equal(head.children.filter(o => o.name === 'imported-face-brow').length, 2);
       assert.ok(head.getObjectByName('imported-face-mouth'));
     }
     assert.equal(template.getObjectByName('imported-hero-model'),undefined, 'template is not modified');
-    if(cls==='celestial') assert.equal(rig.root.getObjectByName('celestial-wing-left').visible,true);
+    if(cls==='celestial') assert.equal(rig.root.getObjectByName('celestial-wing-left'),undefined);
     for(const [speed,crouch,combat] of [[0,false,false],[1,false,false],[0,true,false],[0,false,true]]) {
       for(let i=0;i<25;i++){ rig.updateLocomotion(1/60,speed,crouch,combat,weapon.category); copy.update(); }
       finite(copy.model);

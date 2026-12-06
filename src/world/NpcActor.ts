@@ -87,7 +87,7 @@ export function buildNpcRig(look: NpcLook, meta: RoleMeta, region: number): Char
 
 /** portrait photo for the dialogue box (cached per person) */
 export function npcPortrait(key: string, look: NpcLook, meta: RoleMeta, region: number): string {
-  const template = readyVillager(villagerKind(look, meta));
+  const template = readyVillager(villagerKind(look, meta, region));
   let portraitVisual: VillagerVisual | null = null;
   const result = bustPhoto(`npc:${key}:${template ? 'imported' : 'fallback'}`, () => {
     if (template) {
@@ -160,6 +160,7 @@ export class NpcActor {
   public readonly rig: CharacterRig;
   private readonly marker: THREE.Mesh | null;
   private visual: VillagerVisual | null = null;
+  private groundShadow: THREE.Mesh | null = null;
   private disposed = false;
   private yaw: number;
   private readonly home: number;
@@ -176,7 +177,14 @@ export class NpcActor {
   private panicT = 0;
   private panicDuration = 0;
   private panicDirection = new THREE.Vector3();
-  private intro: { start: THREE.Vector3; end: THREE.Vector3; elapsed: number; delay: number; line: string; started: boolean; ground: (x: number, z: number) => number } | null = null;
+  private intro: {
+    position: THREE.Vector3; direction: THREE.Vector3; focus: THREE.Vector3;
+    originalPosition: THREE.Vector3; originalYaw: number; originalVisible: boolean; originalRigVisible: boolean;
+    markerVisible: boolean; alarmVisible: boolean; bubbleVisible: boolean;
+    elapsed: number; delay: number; line: string; started: boolean; running: boolean; index: number;
+    ground: (x: number, z: number) => number;
+    move: (position: THREE.Vector3, dx: number, dz: number) => void;
+  } | null = null;
 
   constructor(public readonly person: Person, public readonly meta: RoleMeta, region: number, x: number, y: number, z: number) {
     this.rig = buildNpcRig(person.look, meta, region);
@@ -205,9 +213,10 @@ export class NpcActor {
       blob.rotation.x = -Math.PI / 2;
       blob.position.y = 0.04;
       this.root.add(blob);
+      this.groundShadow = blob;
     }
     const prop = this.rig.weaponSocket.getObjectByName('npc-trade-prop') ?? null;
-    if (typeof window !== 'undefined' && window.location) void loadVillager(villagerKind(person.look, meta)).then(template => {
+    if (typeof window !== 'undefined' && window.location) void loadVillager(villagerKind(person.look, meta, region)).then(template => {
       if (this.disposed) return;
       const visual = new VillagerVisual(template, person.look, prop, meta.marker);
       // Hide only the old visual meshes, not the root or gameplay joints.
@@ -260,63 +269,91 @@ export class NpcActor {
     this.shout(line, 3.5);
   }
 
-  /** Keep interaction anchors fixed while a cinematic-only crowd flees across the square. */
-  public prepareIntro(index: number, ground: (x: number, z: number) => number): void {
-    const side = index % 2 ? 1 : -1;
-    const row = Math.floor(index / 2);
-    // Cross the hero's eyeline at street level before scattering toward the side lanes.
-    // The anchored NPCs remain in place; only their visible rigs take this cinematic path.
-    const start = new THREE.Vector3(side * (1.6 + (row % 3) * 1.15), 0, -3.2 + row * 1.9);
-    const end = new THREE.Vector3(side * (20 + row * 1.1), 0, 2.5 + row * 2.3);
-    this.intro = { start, end, elapsed: -1, delay: row * 0.22 + (index % 2) * 0.1, line: ['Run!', 'A monster!', 'Take cover!', 'Help us!'][index % 4], started: false, ground };
-    this.rig.root.visible = false;
+  /** Keep quest anchors fixed: animate only the visible actor during the film. */
+  public prepareIntro(index: number, ground: (x: number, z: number) => number, focus: THREE.Vector3,
+    move: (position: THREE.Vector3, dx: number, dz: number) => void): void {
+    if (this.intro) return;
+    const position = this.root.position.clone().add(this.rig.root.position);
+    const side = position.x < -2 ? -1 : position.x > 2 ? 1 : index % 2 ? 1 : -1;
+    const direction = new THREE.Vector3(side * (1 + (index % 3) * .12), 0, .25 + (index % 4) * .2).normalize();
+    this.intro = {
+      position, direction, focus: focus.clone(), originalPosition: this.rig.root.position.clone(),
+      originalYaw: this.rig.root.rotation.y, originalVisible: this.root.visible, originalRigVisible: this.rig.root.visible,
+      markerVisible: this.marker?.visible ?? false, alarmVisible: this.alarm?.visible ?? false, bubbleVisible: this.bubble?.visible ?? false,
+      elapsed: -1, delay: (index % 7) * .16, index,
+      line: ['Run!', 'A monster!', 'Take cover!', 'Help us!'][index % 4], started: false, running: false, ground, move,
+    };
+    this.rig.stopActionAnimation();
+    this.root.visible = true;
+    this.rig.root.visible = true;
     if (this.marker) this.marker.visible = false;
     if (this.alarm) this.alarm.visible = false;
     if (this.bubble) this.bubble.visible = false;
   }
 
   public cueIntroCrowd(): void {
-    if (this.intro) this.intro.elapsed = 0;
+    if (this.intro && this.intro.elapsed < 0) this.intro.elapsed = 0;
   }
 
   public restoreAfterIntro(): void {
-    if (!this.intro) return;
+    const intro = this.intro;
+    if (!intro) return;
     this.intro = null;
     this.panicT = 0;
     this.panicDuration = 0;
-    this.rig.root.position.set(0, 0, 0);
-    this.rig.root.rotation.y = this.home;
-    this.yaw = this.home;
-    this.rig.root.visible = true;
-    this.root.visible = true;
+    this.rig.root.position.copy(intro.originalPosition);
+    if (this.groundShadow) this.groundShadow.position.set(0, .04, 0);
+    this.rig.root.rotation.y = intro.originalYaw;
+    this.yaw = intro.originalYaw;
+    this.rig.root.visible = intro.originalRigVisible;
+    this.root.visible = intro.originalVisible;
     this.rig.stopActionAnimation();
-    if (this.marker) this.marker.visible = true;
-    if (this.alarm) this.alarm.visible = false;
-    if (this.bubble) { this.bubble.visible = false; this.bubble.position.set(0, 2.95, 0); }
+    if (this.marker) this.marker.visible = intro.markerVisible;
+    if (this.alarm) this.alarm.visible = intro.alarmVisible;
+    if (this.bubble) { this.bubble.visible = intro.bubbleVisible; this.bubble.position.set(0, 2.95, 0); }
     this.bubbleT = 0;
   }
 
   private updateIntro(dt: number): void {
     const intro = this.intro!;
-    if (intro.elapsed < 0) return;
-    intro.elapsed += dt;
-    const travel = Math.max(0, intro.elapsed - intro.delay);
-    if (travel <= 0) return;
-    if (!intro.started) {
-      intro.started = true;
-      this.rig.root.visible = true;
-      this.shout(intro.line, 4.2);
-      this.rig.stopActionAnimation(); // locomotion rather than a stationary waving pose
+    const delta = Math.max(0, Math.min(dt, .1));
+    let speed = 0, gesture = 'none';
+    let want = Math.atan2(intro.focus.x - intro.position.x, intro.focus.z - intro.position.z);
+    if (intro.elapsed >= 0) {
+      intro.elapsed += delta;
+      const phase = intro.elapsed - intro.delay;
+      if (phase >= 0 && !intro.started) {
+        intro.started = true;
+        this.rig.playActionAnimation('hit', .65);
+        this.shout(intro.line, 3.5);
+      }
+      if (phase >= 0 && phase < .65) gesture = 'startle';
+      if (phase >= .65 && phase < 5.65) {
+        if (!intro.running) { intro.running = true; this.rig.stopActionAnimation(); }
+        const previousX = intro.position.x, previousZ = intro.position.z;
+        const pace = 2.3 + (intro.index % 4) * .22;
+        intro.move(intro.position, intro.direction.x * pace * delta, intro.direction.z * pace * delta);
+        intro.position.y = intro.ground(intro.position.x, intro.position.z);
+        const dx = intro.position.x - previousX, dz = intro.position.z - previousZ;
+        speed = delta > 0 ? Math.min(1.15, Math.hypot(dx, dz) / delta / 2.5) : 0;
+        if (Math.hypot(dx, dz) > .001) want = Math.atan2(dx, dz);
+        gesture = speed > .1 ? 'flee' : 'startle';
+      } else if (phase >= 5.65) {
+        gesture = 'talk'; // catch their breath and look back toward the arrival
+      }
+    } else if (intro.index % 4 === 0) {
+      gesture = 'talk';
     }
-    const u = Math.min(1, travel / 8.2);
-    const pos = intro.start.clone().lerp(intro.end, u);
-    this.rig.root.position.set(pos.x - this.root.position.x, intro.ground(pos.x, pos.z) - this.root.position.y, pos.z - this.root.position.z);
-    this.rig.root.rotation.y = Math.atan2(intro.end.x - intro.start.x, intro.end.z - intro.start.z);
-    this.rig.updateLocomotion(dt, u < 1 ? 1.15 : 0, false, false, 'melee');
-    this.visual?.update(dt, u < 1 ? 1.15 : 0, this.rig.currentAction);
-    if (this.bubble) {
+    this.rig.root.position.set(intro.position.x - this.root.position.x, intro.position.y - this.root.position.y, intro.position.z - this.root.position.z);
+    let turn = want - this.yaw; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+    this.yaw += turn * Math.min(1, delta * (speed > .1 ? 5 : 2.2));
+    this.rig.root.rotation.y = this.yaw;
+    if (this.groundShadow) this.groundShadow.position.set(this.rig.root.position.x, this.rig.root.position.y + .04, this.rig.root.position.z);
+    this.rig.updateLocomotion(delta, speed, false, false, 'melee');
+    this.visual?.update(delta, speed, gesture);
+    if (this.bubble && this.bubble.visible) {
       this.bubble.position.set(this.rig.root.position.x, this.rig.root.position.y + 2.95, this.rig.root.position.z);
-      this.bubbleT -= dt;
+      this.bubbleT -= delta;
       if (this.bubbleT <= 0) this.bubble.visible = false;
     }
   }

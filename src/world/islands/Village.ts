@@ -5,6 +5,7 @@ import type { HouseSpec, Role } from './Architecture';
 import { rng, solidMat } from './Batch';
 import { barrelGeometries } from './ModelKit';
 import { broadleaf, conifer } from './Props';
+import { addVillageProp } from './VillagePropAssets';
 import { FountainFlow } from './FountainFlow';
 import { addDungeonPiece } from './ImportedStructure';
 import { replaceBarrel } from './LootAssets';
@@ -62,6 +63,17 @@ export function buildVillage(env: VillageEnv, kit: Kit, islandSeed: number): voi
     return top;
   };
 
+  // Each imported prop swaps its own independent fallback, without touching the
+  // static village batch or the existing collision/interaction layout.
+  const propFallback = (build: (ctx: Ctx, group: THREE.Group) => void): THREE.Group => {
+    const group = new THREE.Group(); group.name = 'village-prop-fallback'; env.group.add(group);
+    const sub = new Ctx(kit, c.emit); build(sub, group);
+    const solid = sub.b.mesh(solidMat(true)); if (solid) group.add(solid);
+    const fireMat = new THREE.MeshBasicMaterial({vertexColors:true}); env.register(fireMat,'fire');
+    const fire = sub.fire.mesh(fireMat,false,false); if (fire) group.add(fire);
+    sub.b.dispose(); sub.win.dispose(); sub.fire.dispose(); return group;
+  };
+
   // ---- the four service buildings keep their old slots ---------------------------------------------------
   const service = (x: number, z: number, w: number, d: number, h: number, role: 'hall' | 'shop' | 'forge', seed: number): void => {
     if (islandSeed !== 0) { house(x, z, w, d, h, role, seed); return; }
@@ -70,9 +82,13 @@ export function buildVillage(env: VillageEnv, kit: Kit, islandSeed: number): voi
     footprint(x, z, w, d, h, face);
   };
   service(0, 18, 12, 7.5, 5.2, 'hall', 1);
-  service(-13, 1, 6.8, 6.0, 4.2, 'shop', 2);
+  service(-13, 1, 7.3, 6.4, 4.6, 'shop', 2);
   service(12, 6, 7.5, 6.5, 4.2, 'forge', 3);
-  house(11, 14.8, 6.4, 4.6, 3.4, 'stable', 4);
+  if (islandSeed === 0) {
+    const stable = buildVillageHome(env.group, kit, 11, env.h(11,14.8), 14.8, faceTo(11,14.8), 6.4, 4.6, 3.4, 4);
+    addVillageProp(env.group, stable, 'barn', [11,env.h(11,14.8),14.8], 5.3, faceTo(11,14.8));
+    footprint(11, 14.8, 6.4, 5.5, 4.2, faceTo(11,14.8));
+  } else house(11, 14.8, 6.4, 4.6, 3.4, 'stable', 4);
 
   // ---- clock tower with its spinning gear ------------------------------------------------------------------
   tower(env, c, kit, -12, 12);
@@ -96,11 +112,50 @@ export function buildVillage(env: VillageEnv, kit: Kit, islandSeed: number): voi
   homes.forEach(([x, z, w, d, h], i) => {
     if (islandSeed !== 0) { house(x, z, w, d, h, 'home', 10 + i); return; }
     const face = faceTo(x, z);
+    if (i === 4) {
+      const fallback = buildVillageHome(env.group, kit, x, env.h(x,z), z, face, w, d, h, 10 + i);
+      addVillageProp(env.group, fallback, 'chapel', [x,env.h(x,z),z], 5.2, face);
+      footprint(x,z,w,d,7,face);
+      return;
+    }
+    if (i === 7) {
+      const fallback = buildVillageHome(env.group, kit, x, env.h(x,z), z, face, w, d, h, 10 + i);
+      addVillageProp(env.group, fallback, 'windmill', [x,env.h(x,z),z], 5.2, face, root => {
+        const sails = root.getObjectByName('sails');
+        if (sails) env.animate(dt => { sails.rotation.z += dt * .28; });
+      });
+      footprint(x, z, w, d, 9, face);
+      return;
+    }
     // Expand the physical footprint with the visual, so collision stays honest.
     const size = 1.08 + (i % 3) * .02;
     buildVillageHome(env.group, kit, x, env.h(x, z), z, face, w * size, d * size, h * size, 10 + i);
     footprint(x, z, w * size, d * size, h * size, face);
   });
+
+  if (islandSeed === 0) {
+    // The carpenter's workshop combines the four modular wall pieces. Until all
+    // are ready, a complete house remains visible rather than a half-built shed.
+    const x = -6, z = 28.5, y = env.h(x,z);
+    const fallback = buildVillageHome(env.group, kit, x, y, z, 0, 5.6, 5.6, 3.6, 35);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(3.95,1.7,4), new THREE.MeshStandardMaterial({color:0x8c6650,roughness:.9}));
+    roof.name = 'polyfork-workshop-roof'; roof.position.set(x,y+4.35,z); roof.rotation.y=P/4;
+    roof.castShadow=true; roof.receiveShadow=true; roof.visible=false; env.group.add(roof);
+    const pieces: THREE.Group[] = []; let ready = 0;
+    const done = (): void => {
+      if (++ready !== 4) return;
+      fallback.visible = false; roof.visible = true; pieces.forEach(part => { part.visible = true; });
+    };
+    for (const [kind,px,pz,width,yaw] of [
+      ['wall-corner',x,z,4.7,0], ['wall-window',x,z+2.35,4.7,0],
+      ['wall-door',x+2.35,z-1.175,2.35,P/2], ['wall-straight',x+2.35,z+1.175,2.35,P/2],
+    ] as const) {
+      const part = addVillageProp(env.group,null,kind,[px,y,pz],width,yaw,done); part.visible=false; pieces.push(part);
+    }
+    footprint(x,z,5.6,5.6,5.4,0);
+    addVillageProp(env.group,null,'wheelbarrow',[-10,env.h(-10,30),30],1.45,-.6);
+    addVillageProp(env.group,null,'crate',[-9,env.h(-9,29),29],.85,.2);
+  }
 
   // ---- plaza paving ----------------------------------------------------------------------------------------
   c.at(0, 0, 5, 0);
@@ -165,19 +220,28 @@ export function buildVillage(env: VillageEnv, kit: Kit, islandSeed: number): voi
   // Gate towers frame the open road, with lit beacons and timber bracing.
   for (const x of [-8, 8]) {
     const y = env.h(x, -20);
-    c.at(x, y, -20, 0);
-    c.b.box(3.6, 5.9, 3.6, kit.base, 0, 2.85, 0);
-    c.b.box(4.0, 0.35, 4.0, kit.trim, 0, 5.9, 0);
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) c.b.box(0.65, 0.9, 0.65, kit.wall, sx * 1.6, 6.48, sz * 1.6);
-    c.b.box(0.22, 4, 0.18, kit.trim, 0, 3.2, -1.84, { rz: 0.55 });
-    c.b.cyl(0.38, 0.3, 0.36, 8, kit.trim, 0, 6.35, 0);
-    c.fire.sph(0.4, kit.glow, 0, 6.75, 0, { sy: 1.5 }, 7, 6);
+    const buildTower = (t: Ctx): void => {
+      t.at(x, y, -20, 0);
+      t.b.box(3.6, 5.9, 3.6, kit.base, 0, 2.85, 0);
+      t.b.box(4.0, 0.35, 4.0, kit.trim, 0, 5.9, 0);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) t.b.box(0.65, 0.9, 0.65, kit.wall, sx * 1.6, 6.48, sz * 1.6);
+      t.b.box(0.22, 4, 0.18, kit.trim, 0, 3.2, -1.84, { rz: 0.55 });
+      t.b.cyl(0.38, 0.3, 0.36, 8, kit.trim, 0, 6.35, 0);
+      t.fire.sph(0.4, kit.glow, 0, 6.75, 0, { sy: 1.5 }, 7, 6);
+    };
+    if (islandSeed === 0) {
+      const fallback = propFallback(sub => buildTower(sub));
+      addVillageProp(env.group, fallback, 'watchtower', [x,y,-20], 3.6, x < 0 ? P : 0);
+    } else buildTower(c);
     env.light(x, y + 6.7, -20, kit.glow, 1.0, 14, 'fire');
     footprint(x, -20, 3.6, 3.6, 7, 0);
   }
 
   // ---- fountain ---------------------------------------------------------------------------------------------
-  fountain(env, c, kit);
+  const fountainFallback = propFallback((sub, group)=>fountain({...env,group}, sub, kit));
+  addVillageProp(env.group,fountainFallback,'Fountain',[0,env.h(0,5),5],5.4,0,root=>{
+    const flow=new FountainFlow(); root.add(flow.group);env.animate(dt=>flow.update(dt));
+  });
 
   // ---- street lights -----------------------------------------------------------------------------------------
   c.at(0, 0, 0, 0);
@@ -185,16 +249,38 @@ export function buildVillage(env: VillageEnv, kit: Kit, islandSeed: number): voi
   for (const [lx, lz] of [[-7.5, 8], [7.5, 2], [-7, -3]] as [number, number][]) lanternPost(c, lx, lz, 2.8);
 
   // ---- market stall, well, boards, benches, hay ----------------------------------------------------------------
-  stall(c, kit, 5.9, -0.4, -0.75);
+  const stallFallback = propFallback(sub=>stall(sub,kit,5.9,-.4,-.75));
+  addVillageProp(env.group,stallFallback,'MarketStand',[5.9,env.h(5.9,-.4),-.4],3.2,-.75,root=>{
+    for(const [x,z] of [[-.8,-.05],[-.4,.1],[0,-.1],[.4,.08],[.8,-.05]] as [number,number][])
+      addVillageProp(root,null,'Apple',[x,.86,z],.27,Math.random()*Math.PI*2);
+  });
   footprint(5.9, -0.4, 3.4, 3.4, 2.4, 0, false);
-  well(c, kit, 9, -4.5);
+  const wellFallback = propFallback(sub=>well(sub,kit,9,-4.5));
+  addVillageProp(env.group,wellFallback,islandSeed === 0 ? 'well' : 'Well',[9,env.h(9,-4.5),-4.5],2.1);
   env.collide(7.9, 10.1, -5.6, -3.4, 1.4, false);
   noticeBoard(c, kit, 5.4, 10.0);
   for (const [bx, bz, br] of [[-3.8, 0.6, P / 2], [-4.2, 9.2, P / 2], [3.8, -2.0, -P / 2]] as [number, number, number][]) bench(c, kit, bx, bz, br);
   // blacksmith yard
-  anvil(c, kit, 6.1, 6.5);
-  trough(c, kit, 6.6, 3.7);
+  const anvilFallback = propFallback(sub=>anvil(sub,kit,6.1,6.5));
+  addVillageProp(env.group,anvilFallback,islandSeed === 0 ? 'anvil' : 'Anvil',[6.1,env.h(6.1,6.5),6.5],1.3,.3);
+  if (islandSeed === 0) { const fallback = propFallback(sub => trough(sub, kit, 6.6, 3.7)); addVillageProp(env.group, fallback, 'water-trough', [6.6,env.h(6.6,3.7),3.7], 1.6); }
+  else trough(c, kit, 6.6, 3.7);
   weaponRack(c, kit, 7.4, 8.6, -P / 2);
+  if (islandSeed === 0) {
+    // A full-sized smithy beside the existing forge, with matching collision.
+    addVillageProp(env.group, null, 'blacksmith', [19,env.h(19,1),1], 5.0, -P/2);
+    footprint(19, 1, 5, 4, 4, -P/2);
+    addVillageProp(env.group, null, 'bread-oven', [-25.5,env.h(-25.5,10.5),10.5], 1.3, P/2);
+    addVillageProp(env.group, null, 'cart', [31.5,env.h(31.5,16.5),16.5], 2.1, P/2);
+    for (const [x,z] of [[-35,3],[-34,26],[34,3],[34,27],[-19,29],[20,30]] as [number,number][])
+      addVillageProp(env.group, null, 'bush', [x,env.h(x,z),z], 1.2, x*.2);
+    for (const [x,z,yaw] of [[14,18,.5],[15,19.3,2.2],[13.6,19.6,-1.1]] as [number,number,number][]) {
+      addVillageProp(env.group, null, 'chicken', [x,env.h(x,z),z], .47, yaw, root => {
+        const head = root.getObjectByName('Head');
+        if (head) { const base = head.rotation.x; let t = yaw; env.animate(dt => { t += dt; head.rotation.x = base + Math.sin(t*2.1)*.1; }); }
+      });
+    }
+  }
   // apothecary yard
   table(c, kit, -7.4, -0.8, P / 2, 'bottles');
   if (islandSeed === 0) {
@@ -211,7 +297,8 @@ export function buildVillage(env: VillageEnv, kit: Kit, islandSeed: number): voi
   banner(c, kit, -3.8, 11.0, 0);
   // stable yard
   for (const [hx, hz] of [[6.4, 14.0], [7.0, 15.2]] as [number, number][]) hay(c, kit, hx, hz, rnd());
-  trough(c, kit, 14.8, 12.9);
+  if (islandSeed === 0) { const fallback = propFallback(sub => trough(sub, kit, 14.8, 12.9)); addVillageProp(env.group, fallback, 'water-trough', [14.8,env.h(14.8,12.9),12.9], 1.7); }
+  else trough(c, kit, 14.8, 12.9);
   // Watch supplies and defensive stores set just inside the northern wall.
   for (const [x, z] of [[-27, -16], [27, -16]] as [number, number][]) {
     crates(c, kit, x, z, rnd());

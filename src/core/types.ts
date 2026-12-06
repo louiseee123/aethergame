@@ -359,10 +359,13 @@ export interface EnemyDefinition {
   bossIsland?: number;
   /** big move used below 65% HP (default: Clockwork Overdrive) */
   signatureSkillId?: string;
+  hostileCreatureId?: string; // Visual/combat creature, explicitly never tameable.
   wildSpeciesId?: string; // Present when this encounter is a capturable Wild Animal!
   /** island monsters: colossal non-humanoid threats that stalk a town (rig id in world/monster) */
   isMonster?: boolean;
   monsterId?: string;
+  /** Independent frontier encounter; never advances the island's story monster. */
+  optionalMonster?: boolean;
   /** monsters fight with their own body instead of a carried weapon (overrides the stats of `weaponId`) */
   naturalWeapon?: Partial<WeaponDefinition>;
   visual: {

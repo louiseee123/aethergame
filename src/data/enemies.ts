@@ -1,3 +1,4 @@
+import { hostileEnemyDefinitions } from "./hostileCreatures";
 import { EnemyDefinition } from '../core/types';
 import { EXTRA_COMPANIONS } from './companionsExtra';
 
@@ -427,3 +428,6 @@ for (const c of Object.values(EXTRA_COMPANIONS)) {
     visual: { coatColor: c.visual.primaryColor, trimColor: c.visual.secondaryColor, hatType: 'bandana', scale: 1.0 },
   };
 }
+
+// Hostiles have their own visual key, never a wildSpeciesId/capture flag.
+for (const hostile of hostileEnemyDefinitions()) ENEMIES_DB[hostile.id] = hostile;

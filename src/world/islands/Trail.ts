@@ -9,7 +9,6 @@ type Point = readonly [number, number];
 interface Sample { x: number; z: number; dx: number; dz: number }
 const segments = LAIR_PATH.slice(1).map(([x, z], i) => Math.hypot(x - LAIR_PATH[i][0], z - LAIR_PATH[i][1]));
 export const LAIR_TRAIL_LENGTH = segments.reduce((a, b) => a + b, 0);
-export const WARNING_DISTANCES = [58, 82, 105, 134, 163, 192, 221, 250, 275] as const;
 
 /** Position and forward tangent along the same route used by terrain and scatter exclusion. */
 export function sampleLairTrail(distance: number): Sample {
@@ -53,22 +52,6 @@ function clear(env: TrailEnv, x: number, z: number, r: number): boolean {
   return env.terrain.waterLevel === null || h > env.terrain.waterLevel + .15;
 }
 
-let signTexture: THREE.CanvasTexture | undefined;
-function warningTexture(): THREE.CanvasTexture {
-  if (signTexture) return signTexture;
-  const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#482919'; ctx.fillRect(0, 0, 512, 256);
-  ctx.strokeStyle = '#e4bd75'; ctx.lineWidth = 9; ctx.strokeRect(7, 7, 498, 242);
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#ffd270'; ctx.font = 'bold 65px sans-serif'; ctx.fillText('BEWARE', 256, 59);
-  ctx.fillStyle = '#fff1ce'; ctx.font = 'bold 58px sans-serif'; ctx.fillText('BOSS LAIR', 256, 133);
-  ctx.fillStyle = '#ffc069'; ctx.font = 'bold 33px sans-serif'; ctx.fillText('FOLLOW THE STONES', 256, 205);
-  signTexture = new THREE.CanvasTexture(canvas); signTexture.colorSpace = THREE.SRGBColorSpace;
-  signTexture.anisotropy = 4;
-  return signTexture;
-}
-
 /** Builds all decorative route objects after the fixed and biome colliders exist. */
 export function buildTrail(env: TrailEnv): void {
   const group = new THREE.Group(); group.name = 'frontier-trail'; env.group.add(group);
@@ -110,7 +93,7 @@ export function buildTrail(env: TrailEnv): void {
   });
   stones.instanceMatrix.needsUpdate = true; group.add(stones);
 
-  // Small arrowheads point forward even between signs, including at the distant straight approach.
+  // Small arrowheads point forward, including at the distant straight approach.
   const vertices = new Float32Array([
     -.65, 0, .15, .65, 0, .15, 0, 0, .9,
     -.22, 0, -.7, .22, 0, -.7, -.22, 0, .15,
@@ -125,32 +108,4 @@ export function buildTrail(env: TrailEnv): void {
   }
   arrows.count = arrowCount; arrows.instanceMatrix.needsUpdate = true; group.add(arrows);
 
-  const wood = new THREE.MeshStandardMaterial({ color: 0x513321, roughness: .92 });
-  const trim = new THREE.MeshStandardMaterial({ color: 0x9f6938, roughness: .8 });
-  const face = new THREE.MeshBasicMaterial({ map: warningTexture() });
-  const postGeo = new THREE.BoxGeometry(.22, 3.3, .22);
-  const boardGeo = new THREE.BoxGeometry(3.2, 1.64, .2);
-  const faceGeo = new THREE.PlaneGeometry(3, 1.5);
-  const capGeo = new THREE.ConeGeometry(.22, .38, 4);
-  for (const distance of WARNING_DISTANCES) {
-    const p = sampleLairTrail(distance);
-    let chosen: { x: number; z: number } | undefined;
-    for (const offset of [4.2, -4.2, 5.5, -5.5, 6.5, -6.5]) {
-      const x = p.x - p.dz * offset, z = p.z + p.dx * offset;
-      if (!clear(env, x, z, 1.25)) continue;
-      if (env.interactables.some(it => Math.hypot(x - it.position.x, z - it.position.z) < 3.3)) continue;
-      chosen = { x, z }; break;
-    }
-    if (!chosen) continue;
-    const sign = new THREE.Group(); sign.name = 'lair-warning-sign';
-    sign.userData = { distance, direction: [p.dx, p.dz] };
-    sign.position.set(chosen.x, visibleGround(env.terrain, chosen.x, chosen.z), chosen.z);
-    // The text faces travellers approaching from the village; arrows on the ground show the actual turn.
-    sign.rotation.y = Math.atan2(-p.dx, -p.dz);
-    const post = new THREE.Mesh(postGeo, wood); post.position.y = 1.65;
-    const board = new THREE.Mesh(boardGeo, trim); board.position.y = 2.55;
-    const label = new THREE.Mesh(faceGeo, face); label.position.set(0, 2.55, .11);
-    const cap = new THREE.Mesh(capGeo, trim); cap.position.y = 3.5; cap.rotation.y = Math.PI / 4;
-    sign.add(post, board, label, cap); group.add(sign);
-  }
 }

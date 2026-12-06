@@ -10,7 +10,8 @@ const cache = new Map<HomeKind, Promise<THREE.Group>>();
 function loadHome(kind: HomeKind): Promise<THREE.Group> {
   let promise = cache.get(kind);
   if (!promise) {
-    promise = new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}assets/kaykit-homes/building_${kind}.gltf`).then(g => g.scene);
+    const url = kind.startsWith('home_') ? `${import.meta.env.BASE_URL}assets/polyfork-village/cottage-small.glb` : `${import.meta.env.BASE_URL}assets/kaykit-homes/building_${kind}.gltf`;
+    promise = new GLTFLoader().loadAsync(url).then(g => g.scene);
     cache.set(kind, promise);
     promise.catch(() => { if (cache.get(kind) === promise) cache.delete(kind); });
   }
@@ -52,7 +53,7 @@ function buildImportedVillageBuilding(group: THREE.Group, kit: Kit, x: number, y
   void load(kind).then(template => {
     // World rebuilds detach the containing group before the load resolves.
     if (!root.parent || !group.parent) return;
-    const model = template.clone(true); model.name = role === 'home' ? 'kaykit-village-home' : 'kaykit-village-service';
+    const model = template.clone(true); model.name = role === 'home' ? 'polyfork-village-home' : 'kaykit-village-service';
     model.traverse(node => {
       const mesh = node as THREE.Mesh;
       if (!mesh.isMesh) return;

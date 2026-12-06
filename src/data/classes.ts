@@ -38,9 +38,9 @@ export const GLOW_SWATCHES = [0x8f5cff, 0xb48cff, 0x6d7cff, 0xd926a9, 0xe0245e, 
 export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
   samurai: {
     id: 'samurai',
-    name: 'Samurai',
+    name: 'Berserker',
     tag: 'Swords',
-    blurb: 'One blade, one breath. Katanas, longswords and greatswords.',
+    blurb: 'A fearless frontline fighter wielding swords and heavy blades.',
     // (twin sabers belong to the Assassin)
     subTypes: ['Short Sword', 'Katana', 'Longsword', 'Heavy Blade'],
     glow: 0xe0245e,

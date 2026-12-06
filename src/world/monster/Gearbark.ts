@@ -1,5 +1,6 @@
 // 0 · Oakridge — the GEARBARK COLOSSUS: an ancient oak the Foundry wound up with brass cogs and a furnace heart.
 import * as THREE from 'three';
+import { ImportedMonster } from './ImportedMonster';
 import type { CreatureAction } from '../creature/QuadrupedAnimator';
 import { MonsterBase, type Ch } from './MonsterBase';
 import { G, Limb, cogGeometry, grp, hornGeometry, lerp, mesh, spike, wob } from './MonsterKit';
@@ -25,9 +26,10 @@ export class GearbarkColossus extends MonsterBase {
   private eyeMat!: THREE.MeshBasicMaterial;
   private pelvis!: THREE.Mesh;
 
-  constructor(S = 1) {
+  constructor(S = 1, imported: 'treegolem' | 'golem' | 'Cyclops' | 'Yeti' | 'Trex' | 'Spider' | 'Cactoro' | 'MushroomKing' | 'Dragon_Evolved' = 'treegolem') {
     super(S);
     this.build();
+    this.importedVisual = new ImportedMonster(this.root, this.body, imported, this.H * S);
   }
 
   attackAction(heavy: boolean): CreatureAction {

@@ -31,9 +31,9 @@ test('village homes replace their own fallback, fit their footprint and ignore l
   const scene=new THREE.Scene(),group=new THREE.Group();scene.add(group);const source=template();
   const home=buildVillageHome(group,KITS[0],10,3,5,0,6,5,4,10,async()=>source);
   assert.ok(home.getObjectByName('village-home-fallback'));await flush();
-  const model=home.getObjectByName('kaykit-village-home');assert.ok(model);assert.equal(home.getObjectByName('village-home-fallback'),undefined);
+  const model=home.getObjectByName('polyfork-village-home');assert.ok(model);assert.equal(home.getObjectByName('village-home-fallback'),undefined);
   scene.updateMatrixWorld(true);const box=new THREE.Box3().setFromObject(model), size=box.getSize(new THREE.Vector3());
   assert.ok(size.x<=6 && size.z<=5 && size.y<=6);assert.ok(Math.abs(box.min.y-3)<.001);
   let resolve;const slow=new Promise(r=>{resolve=r});const stale=buildVillageHome(group,KITS[0],0,0,0,0,6,5,4,11,()=>slow);group.remove(stale);resolve(source);await flush();
-  assert.equal(stale.getObjectByName('kaykit-village-home'),undefined);assert.ok(stale.getObjectByName('village-home-fallback'));
+  assert.equal(stale.getObjectByName('polyfork-village-home'),undefined);assert.ok(stale.getObjectByName('village-home-fallback'));
 });

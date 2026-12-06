@@ -9,7 +9,7 @@ import { CLASS_SCALE, createHeroSkin } from './chunky/ClassHero';
 import { DEFAULT_LOOK, HEIGHT_SCALE, sanitizeLook } from '../data/heroLook';
 import type { HeroLook } from '../data/heroLook';
 import type { HeroSkin } from './chunky/HeroSkin';
-import { loadImportedHero } from './chunky/ImportedHeroAssets';
+import { loadImportedHero, type ImportedHeroAsset } from './chunky/ImportedHeroAssets';
 import { FullImportedHero } from './chunky/FullImportedHero';
 import { attachImportedWeapon, disposeImportedWeapon } from './ronin/ImportedWeapon';
 import { buildClassWeapon, buildWraithBlade, gauntletCap, boxingGlove, buildBoxingGlove } from './ronin/ClassWeapons';
@@ -31,6 +31,8 @@ export interface CharacterModelOptions {
   archetype?: 'ronin' | 'duelist' | 'foe';
   /** appearance for archetype 'foe' (enemy humanoids): outfit chosen by hat, palette, build */
   foeStyle?: FoeStyle;
+  /** Optional asset loader for isolated previews and deterministic tests. */
+  heroLoader?: (cls: HeroClassId) => Promise<ImportedHeroAsset>;
 }
 
 export class CharacterRig {
@@ -76,7 +78,11 @@ export class CharacterRig {
   /** Non-null for the bespoke ronin hero: replaces the duelist mesh set + FK animation (see ./ronin). */
   private ronin: HeroSkin | null = null;
   private importedHero: FullImportedHero | null = null;
+  private readonly heroLoader: (cls: HeroClassId) => Promise<ImportedHeroAsset>;
   private importedRevision = 0;
+  private pendingProxyVisibility: boolean | null = null;
+  /** Whether the full class model is still loading, visible, or unavailable. */
+  public importedHeroState: 'loading' | 'ready' | 'fallback' = 'fallback';
   /** Static inventory previews can repaint when the asynchronous model arrives. */
   public onImportedHeroReady: (() => void) | null = null;
   /** the hero class whose body is worn (samurai until chosen) */
@@ -111,6 +117,7 @@ export class CharacterRig {
   private actionSide = 1;
 
   constructor(opts: CharacterModelOptions) {
+    this.heroLoader = opts.heroLoader ?? loadImportedHero;
     const scale = opts.scale ?? 1.0;
     this.baseScale = scale;
     this.root.scale.setScalar(scale);
@@ -591,25 +598,47 @@ export class CharacterRig {
     this.root.scale.setScalar(this.baseScale * CLASS_SCALE[this.heroClass] * HEIGHT_SCALE[this.lastLook.height]);
   }
 
+  private revealProxyAfterLoad(): void {
+    if (this.pendingProxyVisibility !== null) {
+      this.bodyPivot.visible = this.pendingProxyVisibility;
+      this.pendingProxyVisibility = null;
+    }
+  }
+
   private requestImportedHero(): void {
     const skin = this.ronin, cls = this.heroClass, revision = ++this.importedRevision;
     // Non-browser tools keep the existing gameplay rig as a complete fallback.
-    if (!skin || typeof window === 'undefined' || typeof window.fetch !== 'function') return;
-    void loadImportedHero(cls).then(template => {
+    if (!skin || (this.heroLoader === loadImportedHero && (typeof window === 'undefined' || typeof window.fetch !== 'function'))) return;
+    // The legacy skeleton still runs as the gameplay/ultimate proxy, but it must not flash
+    // on screen while the real model is being fetched or during a quick class switch.
+    if (this.pendingProxyVisibility === null) this.pendingProxyVisibility = this.bodyPivot.visible;
+    this.bodyPivot.visible = false;
+    this.importedHeroState = 'loading';
+    void this.heroLoader(cls).then(template => {
       if (revision !== this.importedRevision || this.ronin !== skin || this.heroClass !== cls) return;
       this.importedHero?.dispose(); this.importedHero = null;
       const replacement = new FullImportedHero(template, this, skin, cls);
       this.importedHero = replacement;
       replacement.setAppearance(this.lastCoat, this.lastLook); replacement.setEyeGlow(this.eyeGlowK);
       replacement.setWeaponVisible(this.weaponRequestedVisible && this.weaponTemporaryHides === 0);
+      this.importedHeroState = 'ready';
+      this.revealProxyAfterLoad();
       this.onImportedHeroReady?.();
-    }).catch(error => console.warn(`Could not load ${cls} imported character; keeping the original rig.`, error));
+    }).catch(error => {
+      // Stale loads must not reveal the proxy of a newer class or undo its state.
+      if (revision !== this.importedRevision || this.ronin !== skin || this.heroClass !== cls) return;
+      this.importedHeroState = 'fallback';
+      this.revealProxyAfterLoad();
+      this.onImportedHeroReady?.();
+      console.warn(`Could not load ${cls} imported character; keeping the original rig.`, error);
+    });
   }
 
   /** Release owned model copies and invalidate in-flight loads (e.g. when a preview closes). */
   public disposeImportedHero(): void {
     this.weaponRevision++;
     this.importedRevision++; this.importedHero?.dispose(); this.importedHero = null;
+    this.revealProxyAfterLoad(); this.importedHeroState = 'fallback';
     this.onImportedHeroReady = null;
   }
 
@@ -1441,6 +1470,8 @@ export class CharacterRig {
     if (this.actionPoseTimer <= 0 || this.actionPoseType === 'none') return -1;
     return Math.min(1, Math.max(0, 1 - this.actionPoseTimer / this.actionPoseDuration));
   }
+
+  public get actionDuration(): number { return this.actionPoseDuration; }
 
   public get currentAction(): RoninAction {
     return this.actionPoseTimer > 0 ? this.actionPoseType : 'none';

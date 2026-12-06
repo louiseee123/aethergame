@@ -1,3 +1,4 @@
+import { HOSTILE_SPAWNS } from './data/hostileCreatures';
 import { TimeScale } from './core/TimeScale';
 import { COLOSSEUM, BASTION, BASTION_GUARDIANS, BASTION_PATROLS, bastionProgress } from './data/worldLayout';
 import { TitleAttract } from './world/TitleAttract';
@@ -14,10 +15,10 @@ import { VoiceBank } from './core/VoiceBank';
 import { MusicEngine } from './core/MusicEngine';
 import { TutorialOverlay } from './ui/TutorialOverlay';
 import { ENEMIES_DB } from './data/enemies';
-import { BACKYARD_SPAWNS, VILLAGE_ROAD_PATROL, islandBeastSpawns } from './data/backyard';
+import { backyardSpawnsForIsland, VILLAGE_ROAD_PATROL, islandBeastSpawns } from './data/backyard';
 import { ISLANDS_DB, IslandDefinition } from './data/islands';
 import { BOSSES } from './data/bosses';
-import { MONSTER_BY_ISLAND, monsterEnemyDef } from './data/monsters';
+import { MONSTER_BY_ISLAND, frontierBossesForIsland, monsterEnemyDef } from './data/monsters';
 import type { MonsterDef } from './data/monsters';
 import { ITEMS_DB } from './data/items';
 import { ENCHANTMENTS_DB } from './data/enchantments';
@@ -285,7 +286,7 @@ export class Game {
         this.openTutorial();
       } else if (!this.ui.isModalOpen() && !this.ui.isDialogueOpen()) this.player.setControlsEnabled(true);
       this.ui.showToast('Find the Marshal', 4200, 'chat');
-    }, () => this.world.cueIntroCrowd(), () => this.world.prepareIntroCrowd(), () => this.world.restoreIntroCrowd());
+    }, () => this.world.cueIntroCrowd(), () => this.world.prepareIntroCrowd(this.player.position), () => this.world.restoreIntroCrowd());
     this.aftermathFilm = new AftermathCinematic(this.cameraCtrl, this.sound, this.player);
     this.unseal = new UnsealCinematic(this.cameraCtrl, this.sound);
     this.legendFilm = new LegendCinematic(this.scene, this.cameraCtrl, this.sound, this.vfx);
@@ -630,9 +631,9 @@ export class Game {
           if (afterWard.remaining.length < beforeWard.remaining.length) {
             this.ui.showToast(afterWard.open ? 'Both wards broken — the Bastion is open' : afterWard.remaining.length ? `Ward broken — ${afterWard.remaining.length} wardkeeper remaining` : `Wards broken — reach level ${afterWard.requiredLevel} to enter`, 3800, 'lock');
           }
-          this.recordBattleQuestProgress(summary.enemyArchetype, Boolean(summary.capturedBeastName), !!summary.enemyIsMonster);
+          this.recordBattleQuestProgress(summary.enemyArchetype, Boolean(summary.capturedBeastName), !!summary.enemyIsMonster && !summary.enemyIsOptionalMonster);
           if (summary.enemyArchetype === 'Boss' && !summary.enemyIsMonster && !summary.capturedBeastName) this.onSovereignFelled();
-          if (summary.enemyIsMonster) {
+          if (summary.enemyIsMonster && !summary.enemyIsOptionalMonster) {
             // the monster is the last fight of the island: felling it opens the way on (once)
             const first = this.unlockedIslandIndex <= this.currentIslandIndex;
             this.onMonsterFelled();
@@ -645,6 +646,7 @@ export class Game {
             // nobody is carried off: the hoard in the den waits to be opened first (the way on is offered after it)
             if (first) summary.hoard = LAIR_HOARD[this.currentIslandIndex]?.name;
           }
+          if (summary.enemyIsOptionalMonster) this.saveGameToStorage(true);
           for (const wName of summary.weaponsObtained) {
             this.ui.pushLootFeed(
               wName,
@@ -978,7 +980,8 @@ export class Game {
   private spawnWorldEnemies(): void {
     const spawns: EnemySpawnConfig[] = [
       // the land behind the village: more roaming beasts and patrols (data/backyard.ts), only where the ground is dry and gentle
-      ...BACKYARD_SPAWNS.filter((s) => s.waypoints.every(([x, z]) => this.world.isRoamable(x, z))),
+      ...backyardSpawnsForIsland(this.currentIslandIndex).filter((s) => s.waypoints.every(([x, z]) => this.world.isRoamable(x, z))),
+      ...HOSTILE_SPAWNS.filter((s) => s.waypoints.every(([x, z]) => this.world.isRoamable(x, z))),
       // the extra beasts: a different five on every island
       ...islandBeastSpawns(this.currentIslandIndex).filter((s) => s.waypoints.every(([x, z]) => this.world.isRoamable(x, z))),
       // === CAPTURABLE WILD FRONTIER ANIMALS (Teal Sight Cones) ===
@@ -1193,6 +1196,10 @@ export class Game {
 
       const ctrl = new EnemyAIController(this.scene, this.world, scaledDef, scopedCfg);
       if (ctrl.humanRig && !scaledDef.isBoss) ctrl.onShout = (k) => this.foeShout(ctrl, k);
+      else if (ctrl.animalRig && !ctrl.isMonster) ctrl.onShout = kind => {
+        const distance = Math.hypot(ctrl.position.x-this.player.position.x, ctrl.position.z-this.player.position.z);
+        if (distance < 45) this.sound.playCreatureCall(ctrl.animalRig?.audioKind, (1-distance/45) * (kind==='spot'?.9:.55));
+      };
       if (scaledDef.isBoss && scaledDef.bossIsland !== undefined) {
         // a Sovereign's cry carries (the reveal cinematic cues it)
         ctrl.onRoar = (p, loud) => {
@@ -1202,6 +1209,21 @@ export class Game {
           this.cameraCtrl.triggerShake(0.05 + 0.12 * (1 - d / 90) * loud, 0.4);
         };
       }
+      this.enemies.push(ctrl);
+    }
+
+    // These encounters are saved by their island-scoped instance ID, not the story monster flags.
+    for (const boss of frontierBossesForIsland(isl.index)) {
+      const instanceId = `isl_${isl.index}_frontier_boss_${boss.id}`;
+      if (this.globalDefeatedEnemyIds.has(instanceId)) continue;
+      const base = monsterEnemyDef(boss.base);
+      const def: EnemyDefinition = { ...base, optionalMonster: true, level: base.level + lvlAdd,
+        attributes: { ...base.attributes, maxHp: Math.round(base.attributes.maxHp * mult), hp: Math.round(base.attributes.maxHp * mult), attack: Math.round(base.attributes.attack * mult), defense: Math.round(base.attributes.defense * (1 + (mult - 1) * .65)), speed: base.attributes.speed + Math.floor(lvlAdd * .6) },
+        xpReward: Math.round(base.xpReward * mult), goldReward: Math.round(base.goldReward * mult) };
+      const [x,z] = boss.position;
+      const ctrl = new EnemyAIController(this.scene, this.world, def, { instanceId, definitionId: base.id,
+        waypoints: [[x,z]], detectionRadius: 24, fovDegrees: 130, reactionTime: .85 });
+      this.wireMonster(ctrl);
       this.enemies.push(ctrl);
     }
 
@@ -1256,13 +1278,13 @@ export class Game {
 
   /** the island's monster while it lives (null on islands without one, or once it is felled) */
   private liveMonster(): EnemyAIController | null {
-    for (const e of this.enemies) if (e.isMonster && e.state !== 'defeated') return e;
+    for (const e of this.enemies) if (e.isMonster && !e.def.optionalMonster && e.state !== 'defeated') return e;
     return null;
   }
 
   /** footfalls shake the ground, roars shake the camera and send the townsfolk shouting */
   private wireMonster(ctrl: EnemyAIController): void {
-    const info = MONSTER_BY_ISLAND[this.currentIslandIndex];
+    const info = ctrl.def.optionalMonster ? undefined : MONSTER_BY_ISLAND[this.currentIslandIndex];
     ctrl.onStep = (p, k) => {
       const d = Math.hypot(p.x - this.player.position.x, p.z - this.player.position.z);
       if (d > 70) return;

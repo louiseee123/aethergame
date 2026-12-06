@@ -45,7 +45,7 @@ test('enemy visual retains the actual weapon and combat/death state, and cancels
     const scene = new THREE.Group(), hand = new THREE.Group(); hand.name = 'hand_r'; scene.add(hand);
     const body = new THREE.Mesh(new THREE.BoxGeometry(1,2,.5),new THREE.MeshStandardMaterial()); body.position.y=1; scene.add(body);
     const sword=new THREE.Mesh(new THREE.BoxGeometry(.1,1,.1),new THREE.MeshStandardMaterial()); sword.name='Espada'; hand.add(sword);
-    const names=['Idle_Loop','Walk_Loop','Jog_Fwd_Loop','Sword_Attack','Hit_Chest','Death01'];
+    const names=['Idle_Loop','Walk_Loop','Jog_Fwd_Loop','Sprint_Loop','Sword_Attack','Punch_Jab','Punch_Cross','Roll','Hit_Chest','Death01'];
     return {scene,clips:names.map(name=>new THREE.AnimationClip(name,1,[]))};
   };
   const rig = new CharacterRig({archetype:'foe', coatColor:0x775533, trimColor:0xaa8844});
@@ -59,7 +59,10 @@ test('enemy visual retains the actual weapon and combat/death state, and cancels
   assert.equal(weapon.visible,true);
   assert.equal(rig.root.getObjectByName('Espada').visible,false);
   rig.playActionAnimation('slash',1); rig.updateLocomotion(.1,0,false,true,'melee'); visual.update(.1,0);
-  assert.equal(rig.currentAction,'slash'); assert.equal(rig.weaponSocket.parent.name,'hand_r');
+  assert.equal(rig.currentAction,'slash'); assert.equal(rig.weaponSocket.parent.name,'hand_r');assert.equal(visual.name,'Sword_Attack');assert.equal(visual.current.timeScale,1);
+  rig.playActionAnimation('boxer_cross',.5);rig.updateLocomotion(.05,0,false,true,'melee');visual.update(.05,0);assert.equal(visual.name,'Punch_Cross');assert.equal(visual.current.timeScale,2);
+  rig.playActionAnimation('dodge',.5);rig.updateLocomotion(.05,0,false,true,'melee');visual.update(.05,0);assert.equal(visual.name,'Roll');
+  rig.stopActionAnimation();visual.update(.05,1);assert.equal(visual.name,'Sprint_Loop');
   rig.playDeath(); rig.updateLocomotion(.1,0,false,true,'melee'); visual.update(.1,0);
   assert.equal(rig.isDead,true);
   rig.revive(); rig.updateLocomotion(.1,0,false,false,'melee'); visual.update(.1,0); assert.equal(rig.isDead,false);

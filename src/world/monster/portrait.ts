@@ -18,8 +18,14 @@ const FRAME: Record<string, { size: number; yaw?: number; lift?: number }> = {
 };
 
 export function monsterPortrait(id: string): string {
+  if (['thornking', 'sporecrown', 'starwyrm'].includes(id)) return `${import.meta.env.BASE_URL}assets/ultimate-monsters/icons/${id}.png`;
+  if (id === 'tyrant' || id === 'spider_queen') return `${import.meta.env.BASE_URL}assets/frontier-creatures/icons/${id}.png`;
+  // The two imported bosses have matching pre-rendered busts; the photo booth is synchronous.
+  if (id === 'gearbark' || id === 'oni' || id === 'cyclops' || id === 'yeti') return `${import.meta.env.BASE_URL}assets/fantasy-creatures/icons/${id}.png`;
   return bustPhoto(`monster:${id}`, () => {
     const m = createMonster(id);
+    // Portraits are synchronous and use the procedural bust; do not attach a late async model.
+    m.disposeImported();
     for (let i = 0; i < 3; i++) m.updateAnimation(0.05, 0, false);
     m.root.updateMatrixWorld(true);
     const head = new THREE.Vector3();

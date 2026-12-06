@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { replaceNatureVisual } from './NatureAssets';
 import type { BiomeEnv } from './Biomes';
 
 // Short foreground detail complements each island's larger, scattered plants without adding colliders.
@@ -64,6 +65,7 @@ export class GroundCover {
     this.mesh.castShadow = false;
     this.mesh.receiveShadow = false;
     env.group.add(this.mesh);
+    if (env.island === 0 || env.island === 4 || env.island === 6) replaceNatureVisual(this.mesh, 'Grass_Short', 1, true);
   }
 
   public update(focus?: THREE.Vector3): void {

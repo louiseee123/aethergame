@@ -231,9 +231,9 @@ function flora(env: BiomeEnv, rnd: () => number): void {
   switch (env.island) {
     case 0: {
       const pines = [T.pine(11, { trunk: 0x4a3525, a: 0x264e2c, b: 0x326137 }), T.pine(12, { trunk: 0x4a3525, a: 0x2b5a31, b: 0x3b6e3e })];
-      pines.forEach((t) => S(t, { n: 52, sway: 0.15, collide: 0.6, groups: 9, spread: 22, s0: 0.85, s1: 1.45 }));
+      pines.forEach((t) => S(t, { n: 52, sway: 0.15, collide: 0.6, groups: 9, spread: 22, s0: 0.85, s1: 1.45, imported: 'PineTree_1' }));
       const oaks = [T.oak(21, { trunk: 0x5a4030, a: 0x4a8a3c, b: 0x5a9a44 }), T.oak(22, { trunk: 0x5a4030, a: 0x3f7d3a, b: 0x56a042 })];
-      oaks.forEach((t) => S(t, { n: 20, sway: 0.1, collide: 0.5, groups: 6, spread: 14 }));
+      oaks.forEach((t) => S(t, { n: 20, sway: 0.1, collide: 0.5, groups: 6, spread: 14, imported: 'CommonTree_2' }));
       S(T.birch(31, { a: 0x9bcf6a, b: 0xb5dc7a }), { n: 30, sway: 0.1, collide: 0.5, groups: 5, spread: 12 });
       S(T.boulder(41, 0x7a7f86, 0x6a6f76, 0.7, 0x5f8a45), { n: 34, collide: 0.7, s0: 0.7, s1: 1.8, where: flat, imported: 'Rock_1' });
       S(T.bush(51, { a: new THREE.Color(pal.foliageColor).getHex(), b: 0x4d8a3f, dots: 0xf43f5e }), { n: 70, sway: 0.4, s0: 0.7, s1: 1.4 });
@@ -248,7 +248,7 @@ function flora(env: BiomeEnv, rnd: () => number): void {
       S(T.saguaro(102), { n: 14, sway: 0.05, collide: 0.7, where: flat, s0: 0.7, s1: 1.3 });
       S(T.barrelCactus(111), { n: 60, where: flat, s0: 0.8, s1: 1.4 });
       S(T.palm(121), { n: 12, sway: 0.1, collide: 0.8, groups: 3, spread: 16, where: flat });
-      S(T.deadTree(131, { trunk: 0x6b5a46, branch: 0x7a6850 }), { n: 22, collide: 0.6, where: flat });
+      S(T.deadTree(131, { trunk: 0x6b5a46, branch: 0x7a6850 }), { n: 22, collide: 0.6, where: flat, imported: 'CommonTree_Dead_1' });
       S(T.sandstone(141, { a: 0xd9a366, b: 0xc4864a, c: 0xe2b57a }), { n: 26, collide: 0.8, s0: 0.8, s1: 2.0, where: flat });
       S(T.sandstone(142, { a: 0xe0b074, b: 0xb97a40, c: 0xd9a366 }), { n: 18, collide: 0.8, s0: 0.6, s1: 1.4, where: flat });
       S(T.grassTuft(151, { a: 0xc9b45a, b: 0xb09a46 }, 0.9), { n: 150, sway: 0.9, cast: false });
@@ -272,7 +272,7 @@ function flora(env: BiomeEnv, rnd: () => number): void {
       break;
     }
     case 3: {
-      S(T.deadTree(301, { trunk: 0x1d1819, branch: 0x2a2224 }), { n: 40, collide: 0.5, where: flat });
+      S(T.deadTree(301, { trunk: 0x1d1819, branch: 0x2a2224 }), { n: 40, collide: 0.5, where: flat, imported: 'CommonTree_Dead_1' });
       S(T.deadTree(302, { trunk: 0x2a2224, branch: 0x372c2e }), { n: 22, collide: 0.5, where: flat });
       S(T.basalt(311, { a: 0x3a3436, b: 0x2c2628, glow: 0xff6a1a }), { n: 24, collide: 0.8, s0: 0.7, s1: 1.6, where: flat });
       S(T.shard(321, { a: 0x1a1618, glow: 0xff5a1a }, 3.6), { n: 36, collide: 0.7, where: flat });
@@ -856,10 +856,10 @@ function outerWilds(env: BiomeEnv): void {
   ];
   const dry = (_x: number, _z: number, h: number, slope: number): boolean =>
     slope < 0.8 && (env.terrain.waterLevel === null || h > env.terrain.waterLevel + 0.15);
-  scatter(env, rnd, (plants[env.island] ?? plants[0])(), { n: 110, outer: true, collide: 0.5, s0: 0.8, s1: 1.4, where: dry });
+  scatter(env, rnd, (plants[env.island] ?? plants[0])(), { n: 110, outer: true, collide: 0.5, s0: 0.8, s1: 1.4, where: dry, imported: env.island === 0 ? 'PineTree_1' : env.island === 3 ? 'CommonTree_Dead_1' : undefined });
   scatter(env, rnd, T.boulder(9020 + env.island, pal.rockColor, pal.hillColor), { n: 75, outer: true, collide: 0.7, s0: 0.8, s1: 1.7, where: dry });
   scatter(env, rnd, T.grassTuft(9040 + env.island, { a: pal.foliageColor, b: pal.hillColor }), { n: 180, outer: true, cast: false, sway: 0.6, where: dry });
-  scatter(env, rnd, (plants[env.island] ?? plants[0])(), { n: 85, further: true, collide: 0.5, s0: 0.8, s1: 1.4, where: dry });
+  scatter(env, rnd, (plants[env.island] ?? plants[0])(), { n: 85, further: true, collide: 0.5, s0: 0.8, s1: 1.4, where: dry, imported: env.island === 0 ? 'CommonTree_2' : env.island === 3 ? 'CommonTree_Dead_1' : undefined });
   scatter(env, rnd, T.boulder(9060 + env.island, pal.rockColor, pal.hillColor), { n: 60, further: true, collide: 0.7, s0: 0.8, s1: 1.7, where: dry });
   scatter(env, rnd, T.grassTuft(9080 + env.island, { a: pal.foliageColor, b: pal.hillColor }), { n: 140, further: true, cast: false, sway: 0.6, where: dry });
 }

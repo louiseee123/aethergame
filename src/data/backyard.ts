@@ -25,6 +25,28 @@ export const BACKYARD_SPAWNS: EnemySpawnConfig[] = [
   // A tamable fire-lion cub in the first realm, away from the town walls.
   { instanceId: 'wild_fire_lion', definitionId: 'wild_fire_lion', waypoints: [[-58, 66], [-64, 72], [-52, 72]], detectionRadius: 11 },
 
+  { instanceId: 'wild_sporeling_grove', definitionId: 'wild_sporeling', waypoints: [[-75, 20], [-78, 26], [-70, 25]], detectionRadius: 10 },
+  { instanceId: 'wild_pricklet_grove', definitionId: 'wild_pricklet', waypoints: [[74, 25], [78, 32], [70, 31]], detectionRadius: 10 },
+  { instanceId: 'wild_sunwing_grove', definitionId: 'wild_sunwing', waypoints: [[-74, -36], [-80, -42], [-68, -42]], detectionRadius: 11 },
+
+  { instanceId: 'wild_starling_grove', definitionId: 'wild_starling', waypoints: [[-102, 46], [-108, 52], [-98, 52]], detectionRadius: 10 },
+  { instanceId: 'wild_duskbat_grove', definitionId: 'wild_duskbat', waypoints: [[105, 38], [111, 44], [100, 46]], detectionRadius: 11 },
+
+  { instanceId: 'wild_emberfox_orchard', definitionId: 'wild_emberfox', waypoints: [[-13, 92], [-18, 96], [-10, 98]], detectionRadius: 11 },
+  { instanceId: 'wild_raptor_frontier', definitionId: 'wild_raptor', waypoints: [[95, 85], [101, 90], [92, 92]], detectionRadius: 12 },
+  { instanceId: 'wild_amberwasp_orchard', definitionId: 'wild_amberwasp', waypoints: [[16, 98], [21, 102], [12, 104]], detectionRadius: 11 },
+
+  // Five fantastical friends in the first realm, with no dependence on island rotation.
+  { instanceId:'wild_glimmerbee', definitionId:'wild_glimmerbee', waypoints:[[-190,-30],[-187,-28],[-192,-27]], detectionRadius:10 },
+  { instanceId:'wild_cloudpuff', definitionId:'wild_cloudpuff', waypoints:[[-160,-30],[-157,-28],[-162,-27]], detectionRadius:10 },
+  { instanceId:'wild_ripplefin', definitionId:'wild_ripplefin', waypoints:[[185,-60],[188,-58],[183,-57]], detectionRadius:10 },
+  { instanceId:'wild_cycloon', definitionId:'wild_cycloon', waypoints:[[185,-120],[188,-118],[183,-117]], detectionRadius:10 },
+  { instanceId:'wild_cindrake', definitionId:'wild_cindrake', waypoints:[[-190,-60],[-187,-58],[-192,-57]], detectionRadius:10 },
+
+  { instanceId:'wild_wispkin', definitionId:'wild_wispkin', waypoints:[[-190,-180],[-187,-178],[-192,-177]], detectionRadius:10 },
+  { instanceId:'wild_pebblit', definitionId:'wild_pebblit', waypoints:[[155,-180],[158,-178],[153,-177]], detectionRadius:10 },
+  { instanceId:'wild_bubbletide', definitionId:'wild_bubbletide', waypoints:[[110,-45],[113,-43],[108,-42]], detectionRadius:10 },
+
   // Distant frontier patrols, away from the marked road and lair entrance.
   { instanceId: 'wild_frontier_stag', definitionId: 'wild_aether_stag', waypoints: [[-180, 120], [-190, 128], [-176, 135]], detectionRadius: 12 },
   { instanceId: 'wild_frontier_bear', definitionId: 'wild_ironhide_bear', waypoints: [[165, -155], [174, -146], [182, -160]], detectionRadius: 12 },
@@ -36,6 +58,12 @@ export const BACKYARD_SPAWNS: EnemySpawnConfig[] = [
   { instanceId: 'enemy_back_marksman', definitionId: 'clockwork_marksman', waypoints: [[24, 78], [32, 72]], detectionRadius: 14 },
   { instanceId: 'enemy_back_ronin', definitionId: 'ronin_duelist', waypoints: [[-26, 78], [-18, 84]], detectionRadius: 13.5 },
 ];
+
+// The bubble-like companion is tameable, not a boss, but belongs in the tide realm
+// rather than roaming the first village. Other backyard encounters are unchanged.
+export function backyardSpawnsForIsland(island: number): EnemySpawnConfig[] {
+  return BACKYARD_SPAWNS.filter(spawn => spawn.definitionId !== 'wild_bubbletide' || island === 7);
+}
 
 // ---- the extra beasts (data/companionsExtra.ts): five roaming slots round the village; each island fields a different set ----
 // Slots keep clear of the plaza safe zone, the front road and the monster den (x within 27 of the middle, z 43..77).

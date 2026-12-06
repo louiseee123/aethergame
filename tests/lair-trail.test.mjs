@@ -8,7 +8,7 @@ after(() => vite.close());
 const { WorldEnvironment } = await vite.ssrLoadModule('/src/world/WorldEnvironment.ts');
 const { makeTerrain } = await vite.ssrLoadModule('/src/world/islands/Terrain.ts');
 const { LAIR_PATH, WORLD_SIZE } = await vite.ssrLoadModule('/src/data/worldLayout.ts');
-const { LAIR_TRAIL_LENGTH, WARNING_DISTANCES, sampleLairTrail, visibleGround } = await vite.ssrLoadModule('/src/world/islands/Trail.ts');
+const { LAIR_TRAIL_LENGTH, sampleLairTrail, visibleGround } = await vite.ssrLoadModule('/src/world/islands/Trail.ts');
 const { ISLANDS_DB } = await vite.ssrLoadModule('/src/data/islands.ts');
 const context = new Proxy({ createRadialGradient: () => ({ addColorStop() {} }), createLinearGradient: () => ({ addColorStop() {} }) }, {
   get: (target, key) => target[key] ?? (() => {}), set: (target, key, value) => { target[key] = value; return true; },
@@ -40,25 +40,14 @@ test('trail follows the authored route and the visible height matches the actual
   }
 });
 
-test('warning signs, stones and forward markers are present, clear and lead to the gate on all islands', () => {
+test('stones and forward markers lead to the gate without warning signs on all islands', () => {
   const world = new WorldEnvironment(new THREE.Scene());
   for (const island of ISLANDS_DB) {
     if (island.index) world.rebuildForIsland(island.index);
     const trail = world.group.getObjectByName('frontier-trail'); assert.ok(trail);
     const stones = trail.getObjectByName('worn-road-stones'), arrows = trail.getObjectByName('lair-direction-arrows');
     assert.ok(stones.count > 400); assert.ok(arrows.count > 15);
-    const signs = trail.children.filter(c => c.name === 'lair-warning-sign');
-    assert.equal(signs.length, WARNING_DISTANCES.length, `missing sign on island ${island.index}`);
-    assert.ok(signs[0].userData.distance >= 58, 'warnings start away from the village');
-    assert.ok(LAIR_TRAIL_LENGTH - signs.at(-1).userData.distance < 10);
-    for (let i = 0; i < signs.length; i++) {
-      const sign = signs[i]; const { x, z } = sign.position;
-      const p = sampleLairTrail(sign.userData.distance);
-      assert.ok(Math.hypot(x - p.x, z - p.z) < 7);
-      assert.ok(Math.abs(sign.userData.direction[0] - p.dx) < 1e-8 && Math.abs(sign.userData.direction[1] - p.dz) < 1e-8);
-      assert.ok(i === 0 || sign.userData.distance - signs[i-1].userData.distance <= 30);
-      for (const o of world.obstacles) assert.ok(!(x > o.minX - 1.2 && x < o.maxX + 1.2 && z > o.minZ - 1.2 && z < o.maxZ + 1.2), `sign in obstacle on island ${island.index}`);
-    }
+    assert.equal(trail.children.filter(c => c.name === 'lair-warning-sign').length, 0);
     // The marked centreline remains physically traversable until the sealed entrance.
     for (let d = 0; d < LAIR_TRAIL_LENGTH - 1; d += 2) {
       const p = sampleLairTrail(d);

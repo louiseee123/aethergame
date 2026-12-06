@@ -1,5 +1,6 @@
 // 6 · Sakura Zenith — KUROGANE-ONI, the IRON OGRE: a seven-metre red-skinned oni with a spiked kanabo, tiger-pelt and a roar like a temple bell.
 import * as THREE from 'three';
+import { ImportedMonster } from './ImportedMonster';
 import type { CreatureAction } from '../creature/QuadrupedAnimator';
 import { MonsterBase, type Ch } from './MonsterBase';
 import { G, Limb, coneAt, grp, hornGeometry, lerp, mergeGeos, mesh, rbox, spike, wob } from './MonsterKit';
@@ -27,6 +28,7 @@ export class Oni extends MonsterBase {
   constructor(S = 1) {
     super(S);
     this.build();
+    this.importedVisual = new ImportedMonster(this.root, this.body, 'demon', this.H * S);
   }
 
   attackAction(heavy: boolean): CreatureAction {

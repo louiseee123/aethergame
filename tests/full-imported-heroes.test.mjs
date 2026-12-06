@@ -9,12 +9,13 @@ globalThis.document={createElement:()=>({width:0,height:0,getContext:()=>({creat
 const vite=await createServer({configFile:false,server:{middlewareMode:true},appType:'custom'});after(()=>vite.close());
 const {CharacterRig}=await vite.ssrLoadModule('/src/world/CharacterRig.ts');
 const {FullImportedHero}=await vite.ssrLoadModule('/src/world/chunky/FullImportedHero.ts');
-const {HERO_ASSET}=await vite.ssrLoadModule('/src/world/chunky/ImportedHeroAssets.ts');
+const {HERO_ASSET,assembleKnight}=await vite.ssrLoadModule('/src/world/chunky/ImportedHeroAssets.ts');
 const {classDef}=await vite.ssrLoadModule('/src/data/classes.ts');
 const {cloneWeapon}=await vite.ssrLoadModule('/src/data/weapons.ts');
 const {FishingSequence}=await vite.ssrLoadModule('/src/systems/FishingSequence.ts');
 const assets=new Map();
 for(const name of new Set(Object.values(HERO_ASSET))){
+ if(name==='Knight') {const parts=[];for(const n of ['Knight','Helmet','Sword']) {const b=fs.readFileSync(`public/assets/knight/${n}.glb`);parts.push(await new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength),''));}assets.set(name,assembleKnight(...parts));continue;}
  const json=JSON.parse(fs.readFileSync(`public/assets/quaternius-rpg/${name}.gltf`));delete json.images;delete json.textures;delete json.samplers;
  for(const mat of json.materials??[]){if(mat.pbrMetallicRoughness){delete mat.pbrMetallicRoughness.baseColorTexture;delete mat.pbrMetallicRoughness.metallicRoughnessTexture}delete mat.normalTexture;delete mat.occlusionTexture;delete mat.emissiveTexture;}
  assets.set(name,await new GLTFLoader().parseAsync(JSON.stringify(json),''));
@@ -30,10 +31,11 @@ test('all seven playable classes use the full independent lab model, original eq
   assert.equal(full.model.parent,rig.root);assert.equal(rig.weaponModel.visible,false,`${cls} equipped weapon hidden`);
   if(cls==='boxer')assert.equal(full.weapon,null);else assert.ok(full.weapon?.visible,`${cls} original weapon visible`);
   const head=full.model.getObjectByName('Head');assert.ok(head);assert.deepEqual(head.scale.toArray(),source.scene.getObjectByName('Head').scale.toArray());
+  if(['samurai','marksman'].includes(cls)){assert.equal(head.children.filter(o=>o.name==='imported-face-eye').length,2);assert.ok(head.getObjectByName('imported-face-mouth'));}
   step(rig);assert.ok(full.currentName.startsWith('Idle') || full.currentName === 'Attacking_Idle',`${cls} idle`);
   step(rig,30,1);assert.ok(full.currentName.startsWith('Run'),`${cls} run`);
-  rig.playActionAnimation(cls==='boxer'?'boxer_cross':'slash',1);step(rig);assert.equal(full.currentName,({boxer:'Attack2',marksman:'Bow_Shoot',mage:'Staff_Attack',celestial:'Staff_Attack',assassin:'Dagger_Attack',samurai:'Sword_Attack',cavalier:'Sword_Attack'})[cls]);
-  rig.playActionAnimation('hit',.5);step(rig);assert.equal(full.currentName,'RecieveHit');
+  rig.playActionAnimation(cls==='boxer'?'boxer_cross':'slash',1);step(rig);assert.equal(full.currentName,({boxer:'Attack2',marksman:'Bow_Shoot',mage:'Staff_Attack',celestial:'Staff_Attack',assassin:'Dagger_Attack',samurai:'Sword_Attack',cavalier:'Run_swordAttack'})[cls]);
+  rig.playActionAnimation('hit',.5);step(rig);assert.equal(full.currentName,cls==='cavalier'?'Idle_swordRight':'RecieveHit');
   rig.playDeath(.5);step(rig,40);assert.equal(full.currentName,'Death',`${cls} stays dead`);rig.revive();step(rig);assert.notEqual(full.currentName,'Death');
   rig.playActionAnimation(cls==='boxer'?'ult_boxer_roll':'ult_iaido',2);step(rig,20);assert.ok(full.inProxyPose,`${cls} cinematic uses custom poses`);
   assert.ok(meshBounds(full.model)>-.08,`${cls} feet remain near ground`);
@@ -74,4 +76,49 @@ test('first-person arrival keeps proxy arms visible without showing the hidden e
  const {rig}=create('samurai'),scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera();scene.add(rig.root);
  const view=new ArrivalViewModel(scene,camera,rig);let rendered=0;view.root.traverse(o=>{if(o.isMesh && o.visible)rendered++});assert.ok(rendered>5,'proxy arms are available for the first-person camera');
  assert.equal(rig.weaponModel.visible,false);view.dispose();rig.disposeImportedHero();
+});
+
+test('loading hides the old class body, stale completions cannot reveal it, and failures restore the fallback', async () => {
+ const pending=[];const loader=cls=>new Promise((resolve,reject)=>pending.push({cls,resolve,reject}));
+ const rig=new CharacterRig({archetype:'ronin',coatColor:0x444444,trimColor:0xffffff,heroLoader:loader});
+ assert.equal(rig.importedHeroState,'loading');assert.equal(rig.bodyPivot.visible,false);
+ rig.setHeroClass('boxer');assert.equal(rig.bodyPivot.visible,false);assert.equal(pending.length,2);
+ pending[0].resolve(assets.get('Warrior'));await new Promise(r=>setTimeout(r,0));
+ assert.equal(rig.importedHeroState,'loading');assert.equal(rig.bodyPivot.visible,false);assert.equal(rig.usesFullImportedHero,false);
+ pending[1].resolve(assets.get('Monk'));await new Promise(r=>setTimeout(r,0));
+ assert.equal(rig.importedHeroState,'ready');assert.equal(rig.bodyPivot.visible,true);assert.equal(rig.usesFullImportedHero,true);
+ let visible=0;rig.bodyPivot.traverse(o=>{if((o.isMesh||o.isSprite)&&o.visible)visible++});assert.equal(visible,0,'proxy meshes remain hidden after the model appears');
+ rig.setHeroClass('mage');assert.equal(rig.bodyPivot.visible,false);assert.equal(rig.importedHeroState,'loading');
+ const warning=console.warn;console.warn=()=>{};try {pending[2].reject(new Error('offline'));await new Promise(r=>setTimeout(r,0));} finally {console.warn=warning;}
+ assert.equal(rig.importedHeroState,'fallback');assert.equal(rig.bodyPivot.visible,true);assert.equal(rig.usesFullImportedHero,false);
+ rig.setHeroClass('assassin');assert.equal(rig.bodyPivot.visible,false);rig.disposeImportedHero();assert.equal(rig.bodyPivot.visible,true);
+ pending[3].resolve(assets.get('Rogue'));await new Promise(r=>setTimeout(r,0));assert.equal(rig.usesFullImportedHero,false);
+});
+
+test('hero texture refinement preserves authored filtering and color space', async () => {
+ const {improveModelTextures}=await vite.ssrLoadModule('/src/world/chunky/ModelQuality.ts');
+ const texture=new THREE.Texture();texture.colorSpace=THREE.SRGBColorSpace;const oldFilter=texture.minFilter;
+ const root=new THREE.Group();root.add(new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial({map:texture})));
+ improveModelTextures(root);assert.equal(texture.anisotropy,8);assert.equal(texture.colorSpace,THREE.SRGBColorSpace);assert.equal(texture.minFilter,oldFilter);
+});
+
+test('every hero runs at a speed-sensitive cadence and uses a grounded dash pose before recovering',()=>{
+ for(const cls of Object.keys(HERO_ASSET)){
+  const {rig,full}=create(cls);step(rig,20,.7);const slow=full.current.timeScale;step(rig,20,1);assert.ok(full.current.timeScale>slow,cls);
+  rig.playActionAnimation('dodge',.5);step(rig,12);assert.equal(full.inProxyPose,false,`${cls} keeps its own skeleton during the step`);assert.match(full.currentName,/^Run/,`${cls} uses its run clip`);full.model.updateMatrixWorld(true);
+  full.model.traverse(o=>assert.ok(o.matrixWorld.elements.every(Number.isFinite),`${cls}: ${o.name}`));assert.ok(meshBounds(full.model)>-.08,`${cls} grounded`);
+  step(rig,40);assert.equal(full.inProxyPose,false,`${cls} returns to locomotion`);rig.disposeImportedHero();
+ }
+});
+
+test('legacy hero dash uses the original run skeleton, not distorted proxy IK',()=>{
+ for(const cls of Object.keys(HERO_ASSET)){
+  const a=create(cls),b=create(cls);
+  step(a.rig,15,.8);step(b.rig,15,.8);a.rig.playActionAnimation('dodge',.34);
+  for(let i=0;i<20;i++){
+   step(a.rig,1,1.6);step(b.rig,1,1.6);assert.equal(a.full.inProxyPose,false,cls);
+   a.full.model.traverse(bone=>{if(!bone.isBone)return;const expected=b.full.model.getObjectByName(bone.name);assert.ok(expected,`${cls}: ${bone.name}`);assert.ok(bone.quaternion.clone().normalize().angleTo(expected.quaternion.clone().normalize())<1e-4,`${cls}: ${bone.name} rotation`);assert.ok(bone.position.distanceTo(expected.position)<1e-5,`${cls}: ${bone.name} position`);});
+  }
+  step(a.rig,20,0);assert.equal(a.full.inProxyPose,false);a.rig.disposeImportedHero();b.rig.disposeImportedHero();
+ }
 });

@@ -31,6 +31,20 @@ export class CombatVFX {
   private group: THREE.Group = new THREE.Group();
   private effects: ActiveVfx[] = [];
   private trails: BladeTrail[] = [];
+  private dashTextures: {spark:THREE.Texture; smoke:THREE.Texture; magic:THREE.Texture; trace:THREE.Texture} | null = null;
+
+  /** Kenney CC0 sprites are shared by all short-lived dash motes, never disposed with an individual sprite. */
+  private dashParticle(kind: 'spark' | 'smoke' | 'magic' | 'trace', pos: THREE.Vector3, color: number, size: number, life: number, velocity: THREE.Vector3): void {
+    if (typeof document === 'undefined' || typeof window === 'undefined' || typeof Image === 'undefined') return;
+    if (!this.dashTextures) {
+      const loader=new THREE.TextureLoader(), base=`${import.meta.env.BASE_URL}assets/dash-particles/`;
+      const load=(name:string)=>{const t=loader.load(`${base}${name}.png`);t.colorSpace=THREE.SRGBColorSpace;return t;};
+      this.dashTextures={spark:load('spark_01'),smoke:load('smoke_05'),magic:load('magic_03'),trace:load('trace_01')};
+    }
+    const material=new THREE.SpriteMaterial({map:this.dashTextures[kind],color,transparent:true,opacity:kind==='smoke'?.42:.85,depthWrite:false,blending:kind==='smoke'?THREE.NormalBlending:THREE.AdditiveBlending});
+    const sprite=new THREE.Sprite(material);sprite.name=`dash-particle-${kind}`;sprite.position.copy(pos);sprite.scale.set(size,size,1);
+    this.addEffect({mesh:sprite,life,maxLife:life,onExpire:()=>material.dispose(),tick:(dt,k)=>{sprite.position.addScaledVector(velocity,dt);material.opacity=(kind==='smoke'?.42:.85)*k;sprite.scale.setScalar(size*(1+(1-k)*.65));}});
+  }
 
   constructor(scene: THREE.Scene) {
     scene.add(this.group);
@@ -566,19 +580,7 @@ export class CombatVFX {
   }
 
   public spawnDashAfterimage(pos: THREE.Vector3, yaw: number, colorHex = 0x38bdf8): void {
-    // Sleek Aether-Step silhouette trail + wind ring!
-    const ghost = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.28, 0.34, 1.45, 8),
-      new THREE.MeshBasicMaterial({
-        color: colorHex,
-        transparent: true,
-        opacity: 0.48,
-      })
-    );
-    ghost.position.copy(pos).add(new THREE.Vector3(0, 0.9, 0));
-    ghost.rotation.y = yaw;
-    this.group.add(ghost);
-    this.effects.push({ dispose: true, mesh: ghost, life: 0.28, maxLife: 0.28, scaleGrow: -0.4 });
+    this.dashParticle('magic',pos.clone().add(new THREE.Vector3(0,.75,0)),colorHex,.75,.25,new THREE.Vector3(-Math.sin(yaw)*2,.3,-Math.cos(yaw)*2));
   }
 
   /** Launch of an Aether-step: a ring kicked out of the ground where the hero stood + wind streaks thrown forward. */
@@ -593,19 +595,13 @@ export class CombatVFX {
     ring.position.copy(pos).add(new THREE.Vector3(0, 0.07, 0));
     this.group.add(ring);
     this.effects.push({ dispose: true, mesh: ring, life: 0.34, maxLife: 0.34, scaleGrow: 6.5 });
-    for (let i = 0; i < 7; i++) {
-      const len = 1.0 + Math.random() * 1.5;
-      const streak = new THREE.Mesh(
-        new THREE.BoxGeometry(0.035, 0.035, len),
-        new THREE.MeshBasicMaterial({ color: i % 2 ? 0xffffff : colorHex, transparent: true, opacity: 0.8, depthWrite: false })
-      );
-      const side = (Math.random() - 0.5) * 1.2;
-      const fwd = 0.2 + Math.random() * 0.7;
-      streak.position.set(pos.x + fz * side + fx * fwd, pos.y + 0.2 + Math.random() * 1.25, pos.z - fx * side + fz * fwd);
-      streak.rotation.y = yaw;
-      this.group.add(streak);
-      this.effects.push({ dispose: true, mesh: streak, life: 0.2 + Math.random() * 0.08, maxLife: 0.28, velocity: new THREE.Vector3(fx * 10, 0, fz * 10) });
+    for (let i=0;i<9;i++) {
+      const angle=i*Math.PI*2/9, side=Math.cos(angle), forward=Math.sin(angle);
+      const at=pos.clone().add(new THREE.Vector3(fz*side*.35,.18+(i%3)*.2,-fx*side*.35));
+      const velocity=new THREE.Vector3(fz*side*3-fx*(1+forward),1+(i%3),-fx*side*3-fz*(1+forward));
+      this.dashParticle(i%3===0?'smoke':'spark',at,i%3===0?0xcad7da:colorHex,i%3===0?.55:.28,.32+i*.015,velocity);
     }
+    this.dashParticle('magic',pos.clone().add(new THREE.Vector3(0,.5,0)),colorHex,1,.3,new THREE.Vector3());
     this.spawnFootstepDust(pos, true);
   }
 
@@ -613,26 +609,10 @@ export class CombatVFX {
   public spawnDashStreak(pos: THREE.Vector3, yaw: number, colorHex = 0x38bdf8): void {
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
-    const ghost = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.2, 0.95, 3, 8),
-      new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.42, depthWrite: false })
-    );
-    // leaning into the dash the way the body does (pitch first, then yaw)
-    ghost.rotation.set(1.0, yaw, 0, 'YXZ');
-    ghost.position.set(pos.x + fx * 0.15, pos.y + 0.74, pos.z + fz * 0.15);
-    this.group.add(ghost);
-    this.effects.push({ dispose: true, mesh: ghost, life: 0.24, maxLife: 0.24, scaleGrow: -0.5 });
-    for (let i = 0; i < 2; i++) {
-      const len = 1.3 + Math.random() * 1.1;
-      const line = new THREE.Mesh(
-        new THREE.BoxGeometry(0.03, 0.03, len),
-        new THREE.MeshBasicMaterial({ color: i ? 0xffffff : colorHex, transparent: true, opacity: 0.7, depthWrite: false })
-      );
-      const side = (Math.random() - 0.5) * 0.9;
-      line.position.set(pos.x + fz * side - fx * 0.5, pos.y + 0.3 + Math.random() * 1.0, pos.z - fx * side - fz * 0.5);
-      line.rotation.y = yaw;
-      this.group.add(line);
-      this.effects.push({ dispose: true, mesh: line, life: 0.16, maxLife: 0.16 });
+    for(let i=0;i<3;i++) {
+      const side=(i-1)*.28;
+      const at=new THREE.Vector3(pos.x+fz*side-fx*.3,pos.y+.35+i*.3,pos.z-fx*side-fz*.3);
+      this.dashParticle(i===1?'trace':'spark',at,i===1?colorHex:0xe7fbff,i===1?.48:.22,.22,new THREE.Vector3(-fx*3,.25,-fz*3));
     }
   }
 
