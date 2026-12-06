@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { CharacterRig } from './CharacterRig';
 import { bustPhoto } from '../ui/icons/ItemIcons';
 import type { NpcLook, NpcProp, Person, RoleMeta } from '../data/npcs';
+import { loadVillager, readyVillager, VillagerVisual, villagerKind } from './VillagerAssets';
 
 const mat = (color: number, rough = 0.7, metal = 0.1): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
 
@@ -80,22 +81,38 @@ export function buildNpcRig(look: NpcLook, meta: RoleMeta, region: number): Char
     },
   });
   const prop = makeNpcProp(meta.prop, look.trim);
-  if (prop) rig.weaponSocket.add(prop);
+  if (prop) { prop.name = 'npc-trade-prop'; rig.weaponSocket.add(prop); }
   return rig;
 }
 
 /** portrait photo for the dialogue box (cached per person) */
 export function npcPortrait(key: string, look: NpcLook, meta: RoleMeta, region: number): string {
-  return bustPhoto(`npc:${key}`, () => {
+  const template = readyVillager(villagerKind(look, meta));
+  let portraitVisual: VillagerVisual | null = null;
+  const result = bustPhoto(`npc:${key}:${template ? 'imported' : 'fallback'}`, () => {
+    if (template) {
+      const visual = new VillagerVisual(template, look, null, false);
+      portraitVisual = visual; visual.update(.05, 0, 'none'); visual.model.updateMatrixWorld(true);
+      const head = visual.model.getObjectByName('Head') ?? visual.model;
+      const center = head.getWorldPosition(new THREE.Vector3()); center.y += .10;
+      return { obj: visual.model, focus: head, opts: { center, size: .8, dist: 1.0, yaw: .28, lift: 0, fov: 24, aim: 0 } };
+    }
     const rig = buildNpcRig(look, meta, region);
     rig.updateLocomotion(0.05, 0, false, false, 'melee');
     rig.updateLocomotion(0.05, 0, false, false, 'melee');
     rig.root.updateMatrixWorld(true);
-    const head = new THREE.Vector3();
-    rig.headGroup.getWorldPosition(head);
-    head.y += 0.12;
+    const head = new THREE.Vector3(); rig.headGroup.getWorldPosition(head); head.y += 0.12;
     return { obj: rig.root, focus: rig.headGroup, opts: { center: head, size: 1.0, dist: 1.0, yaw: 0.28, lift: 0.0, fov: 24, aim: 0.0 } };
   });
+  if (portraitVisual) {
+    const visual = portraitVisual as VillagerVisual;
+    visual.dispose(); visual.model.traverse(node => {
+      if (!(node instanceof THREE.Mesh)) return;
+      node.geometry.dispose();
+      if (Array.isArray(node.material)) node.material.forEach(m => m.dispose()); else node.material.dispose();
+    });
+  }
+  return result;
 }
 
 // ---- stakes: while a monster stalks the town its citizens watch it, wave their arms and call for help --------------------
@@ -142,6 +159,8 @@ export class NpcActor {
   public readonly root = new THREE.Group();
   public readonly rig: CharacterRig;
   private readonly marker: THREE.Mesh | null;
+  private visual: VillagerVisual | null = null;
+  private disposed = false;
   private yaw: number;
   private readonly home: number;
   private idleT: number;
@@ -187,8 +206,21 @@ export class NpcActor {
       blob.position.y = 0.04;
       this.root.add(blob);
     }
+    const prop = this.rig.weaponSocket.getObjectByName('npc-trade-prop') ?? null;
+    if (typeof window !== 'undefined' && window.location) void loadVillager(villagerKind(person.look, meta)).then(template => {
+      if (this.disposed) return;
+      const visual = new VillagerVisual(template, person.look, prop, meta.marker);
+      // Hide only the old visual meshes, not the root or gameplay joints.
+      this.rig.root.traverse(node => { if (node instanceof THREE.Mesh || node instanceof THREE.Sprite) node.visible = false; });
+      this.rig.root.add(visual.model); this.visual = visual;
+    }).catch(error => console.warn('Could not load villager model; keeping the existing NPC.', error));
     // settle into the idle pose
     for (let i = 0; i < 3; i++) this.rig.updateLocomotion(0.05, 0, false, false, 'melee');
+  }
+
+  public dispose(): void {
+    this.disposed = true;
+    this.visual?.dispose(); this.visual = null;
   }
 
   public speak(): void {
@@ -281,6 +313,7 @@ export class NpcActor {
     this.rig.root.position.set(pos.x - this.root.position.x, intro.ground(pos.x, pos.z) - this.root.position.y, pos.z - this.root.position.z);
     this.rig.root.rotation.y = Math.atan2(intro.end.x - intro.start.x, intro.end.z - intro.start.z);
     this.rig.updateLocomotion(dt, u < 1 ? 1.15 : 0, false, false, 'melee');
+    this.visual?.update(dt, u < 1 ? 1.15 : 0, this.rig.currentAction);
     if (this.bubble) {
       this.bubble.position.set(this.rig.root.position.x, this.rig.root.position.y + 2.95, this.rig.root.position.z);
       this.bubbleT -= dt;
@@ -350,6 +383,7 @@ export class NpcActor {
         }
       }
       this.rig.updateLocomotion(dt, fleeing ? 0.65 : 0, false, false, 'melee');
+      this.visual?.update(dt, fleeing ? .65 : 0, this.rig.currentAction);
     }
     // the red alarm mark over the head of a frightened citizen
     if (alarmed && !this.alarm) {

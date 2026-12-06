@@ -53,6 +53,7 @@ export class CharacterPreview {
     this.scene.add(this.ring);
     this.rig = new CharacterRig({ archetype: 'ronin', coatColor: stats.coatColor, hairOrHatColor: stats.hairColor, trimColor: 0xc8d0da });
     this.rig.previewRig = true;
+    this.rig.onImportedHeroReady = () => this.draw();
     // Match the world hero: equipment affects stats, not the character's appearance.
     this.rig.gearOverlay = false;
     this.scene.add(this.rig.root);
@@ -150,6 +151,7 @@ export class CharacterPreview {
     c.removeEventListener('pointerup', this.up); c.removeEventListener('pointercancel', this.up); c.removeEventListener('wheel', this.wheel);
     this.platform.geometry.dispose(); (this.platform.material as THREE.Material).dispose();
     this.ring.geometry.dispose(); (this.ring.material as THREE.Material).dispose();
+    this.rig.disposeImportedHero();
     // Preview owns its generated geometry and materials. Textures may be shared with the world, so do not dispose them.
     const geometries = new Set<THREE.BufferGeometry>();
     const materials = new Set<THREE.Material>();

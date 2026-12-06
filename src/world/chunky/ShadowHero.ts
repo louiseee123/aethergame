@@ -7,6 +7,7 @@
 //   samurai  - the black-lacquer ronin: kabuto with a lit crescent crest, demon-mask face, layered sode, lit lacing, a sun sigil
 // They are skins on the shared skeleton (RN) like every other body, so RoninAnimator drives them unchanged.
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CharacterRig } from '../CharacterRig';
 import type { HeroClassId } from '../../core/types';
 import { GLOW_SWATCHES } from '../../data/classes';
@@ -59,6 +60,15 @@ const ANGEL_FEATHER = (() => {
   return geo;
 })();
 
+let wingAsset: Promise<THREE.Group> | undefined;
+function loadWingAsset(): Promise<THREE.Group> {
+  if (!wingAsset) {
+    const request = new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}assets/aether-wings/wing.glb`).then(gltf => gltf.scene);
+    wingAsset = request; request.catch(() => { if (wingAsset === request) wingAsset = undefined; });
+  }
+  return wingAsset;
+}
+
 type WingLayer = { geometry: THREE.BufferGeometry; rest: Float32Array; side: number; phase: number };
 
 export class ShadowHero extends ChunkySkin implements HeroSkin {
@@ -95,6 +105,7 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
   private readonly celestialWingTips: THREE.Group[] = [];
   private readonly wingLayers: WingLayer[] = [];
   private wingSpread = 0;
+  private assetWings: THREE.Object3D[] = [];
   private castingFist: THREE.Group | null = null;
   private castingHand: THREE.Group | null = null;
   private rightCastingHand: THREE.Group | null = null;
@@ -166,7 +177,7 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
       assassin: { width: .55, length: 1.05, split: .16 },
       celestial: { width: .51, length: 1.02, split: .12 },
     };
-    const g = grp(chest, [0, .56, -.205]);
+    const g = grp(chest, [0, .70, -.205]);
     g.name = `${this.kind}-back-cloth`;
     const cloth = this.kind === 'assassin' ? this.mat.robe : this.kind === 'mage' || this.kind === 'celestial' ? this.mat.clothDark : this.mat.cloth;
     this.capeGroup = g;
@@ -462,6 +473,25 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
       const a = i * Math.PI / 4;
       this.dressing.push(this.bar(chest, [Math.sin(a) * .105, .33 + Math.cos(a) * .105, .254], [.009, .045, .008], [0, 0, -a], .3));
     }
+    // The CC0 Aether wing frame supplements our flexible feathers. Keep a
+    // mounted sentinel so an async load cannot attach to a switched class.
+    const assetMount = grp(chest, [0, .57, -.52]);
+    assetMount.name = 'celestial-wing-asset';
+    if (typeof window !== 'undefined' && window.location) void loadWingAsset().then(template => {
+      if (!assetMount.parent) return;
+      const model = template.clone(true); model.name = 'imported-aether-wings';
+      model.scale.setScalar(.9); model.rotation.y = Math.PI;
+      model.traverse(node => {
+        if (!(node instanceof THREE.Mesh)) return;
+        node.geometry = node.geometry.clone(); node.userData.rigOwnedGeometry = true;
+        const source = Array.isArray(node.material) ? node.material[0] : node.material;
+        node.material = source.name.includes('Gold') ? m.trim : m.feather;
+        node.castShadow = true; node.receiveShadow = true;
+      });
+      assetMount.add(model);
+      this.assetWings = ['LeftWingPivot', 'RightWingPivot'].map(name => model.getObjectByName(name)).filter((x): x is THREE.Object3D => !!x);
+      this.rig.onImportedHeroReady?.();
+    }).catch(error => console.warn('Could not load celestial wing asset; keeping existing feathers.', error));
     for (const side of [-1, 1]) {
       // Layered wing-shaped pauldrons rather than the mage's spiked shoulders.
       this.dressing.push(mesh(chest, G.sphere(10), m.celestialBlue, [side * .29, .54, 0], [.18, .09, .15], [0, 0, side * .2], true));
@@ -544,6 +574,11 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
       const tip = this.celestialWingTips[i];
       tip.rotation.y = side * (beat * .85 + .025 * Math.sin(time * 1.7 - .65) + fold * .9);
       tip.rotation.z = side * (beat * .6 - fold * .75);
+    });
+    this.assetWings.forEach((wing, i) => {
+      const side = i === 0 ? -1 : 1;
+      wing.rotation.y = side * (fold * .88 + beat);
+      wing.rotation.z = side * (-fold * .58 + beat * .8);
     });
     // The feather surfaces bend behind the joints, like flexible cloth; they
     // are unique to this rig and returned to their authored rest shape at zero.
@@ -1466,6 +1501,11 @@ export class ShadowHero extends ChunkySkin implements HeroSkin {
       m.color.copy(c);
       if (gm) m.color.lerp(WHITE, gm.hot).multiplyScalar(gm.dim);
     }
+  }
+
+  /** Optional ornaments can remain visible above an imported face without its old helmet shell. */
+  public importedHeadOrnaments(): { parent: THREE.Object3D; parts: THREE.Object3D[]; glow: THREE.Object3D | undefined } {
+    return { parent: this.legacyHead, parts: [...this.helmAll].filter(o => !o.name.startsWith('blender-')), glow: this.eye?.node };
   }
 
   private refreshHelm(): void {

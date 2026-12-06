@@ -10,6 +10,7 @@ import { AnglerRig, SerpentRig } from './creature/SerpentAngler';
 import { KoiRig, MantaRig } from './creature/KoiManta';
 import type { SoftRig } from './creature/SoftRig';
 import { glowTexture } from './creature/Wisps';
+import { ImportedAnimal } from './creature/ImportedAnimal';
 
 /** the species that are boneless / dragon rigs (the legendary beasts that can only be earned) */
 const SOFT_SPECIES: Record<string, new (def: CompanionDefinition, root: THREE.Object3D) => SoftRig> = {
@@ -136,11 +137,12 @@ export class AnimalRig {
   private readonly anim: Backend;
   private readonly flashMats: THREE.MeshStandardMaterial[];
   private readonly aura: EvolutionAura | null = null;
+  private importedAnimal: ImportedAnimal | null = null;
   private hitFlashTimer = 0;
   private glow = 0;
   private readonly glowColor = new THREE.Color(0xffffff);
 
-  constructor(def: CompanionDefinition) {
+  constructor(def: CompanionDefinition, options: { imported?: boolean } = {}) {
     this.root.scale.setScalar(def.visual.scale);
     this.species = def.species;
     this.stage = def.stage ?? 0;
@@ -200,6 +202,9 @@ export class AnimalRig {
       }
     }
     this.root.add(this.bodyPivot);
+    // Evolution-specific meshes stay intact; only replace base wolves and stags.
+    if (options.imported !== false && this.stage === 0 && (def.species === 'wolf' || def.species === 'stag'))
+      this.importedAnimal = new ImportedAnimal(this.root, this.bodyPivot, def, def.species);
     if (this.stage > 0) {
       this.aura = new EvolutionAura(def.visual.eyeOrGlowColor, this.stage, centerY, this.headGroup, this.root);
       this.root.add(this.aura.group);
@@ -219,6 +224,7 @@ export class AnimalRig {
   /** lie down (walkers) while the hero stands still */
   public setResting(resting: boolean): void {
     this.anim.setResting?.(resting);
+    this.importedAnimal?.setResting(resting);
   }
 
   /** a burst of joy: wagging and bouncing for a moment */
@@ -242,18 +248,22 @@ export class AnimalRig {
 
   public playAction(kind: CreatureAction, duration: number): void {
     this.anim.playAction(kind, duration);
+    this.importedAnimal?.playAction(kind, duration);
   }
 
   public cancelAction(): void {
     this.anim.cancelAction();
+    this.importedAnimal?.cancelAction();
   }
 
   public die(): void {
     this.anim.die();
+    this.importedAnimal?.die();
   }
 
   /** takes the beast out of the scene for good and frees its GPU buffers (a swapped-out, dismissed or lost companion) */
   public dispose(): void {
+    this.importedAnimal?.dispose(); this.importedAnimal = null;
     this.root.removeFromParent();
     this.root.traverse((o) => {
       const m = o as THREE.Mesh;
@@ -266,6 +276,7 @@ export class AnimalRig {
 
   public revive(): void {
     this.anim.revive();
+    this.importedAnimal?.revive();
   }
 
   /** Attack animation matching the species' natural weapons */
@@ -303,6 +314,7 @@ export class AnimalRig {
       for (const mat of this.flashMats) mat.emissive.setHex(0x000000);
     }
     this.anim.update(dt, moveSpeedRatio, isCombatIdle);
+    this.importedAnimal?.update(dt, moveSpeedRatio, this.hitFlashTimer > 0, this.glow, this.glowColor);
     this.aura?.update(dt);
   }
 }

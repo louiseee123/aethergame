@@ -39,6 +39,7 @@ export class ArrivalViewModel {
 
     for (const child of rig.leftForearm.children) {
       const copy = child.clone(true);
+      rig.restoreArrivalCopy(child, copy);
       if (child === rig.leftHandModel) {
         copy.rotation.set(rig.heroClass === 'boxer' ? Math.PI / 2 : 0, 0, 0);
         copy.scale.multiplyScalar(1.12);
@@ -87,11 +88,13 @@ export class ArrivalViewModel {
     }
     for (const child of rig.rightForearm.children) {
       const copy = child.clone(true);
+      rig.restoreArrivalCopy(child, copy);
       if (child === rig.weaponSocket) {
         // The first-person forearm points forward. Turn the grip so the weapon rises into view.
         copy.rotation.set(Math.PI / 2, 0, 0.12);
         const index = rig.weaponModel ? rig.weaponSocket.children.indexOf(rig.weaponModel) : -1;
         const weapon = index >= 0 ? copy.children[index] : null;
+        if (weapon && rig.usesFullImportedHero) weapon.visible = false;
         if (weapon) {
           const size = new THREE.Box3().setFromObject(weapon).getSize(new THREE.Vector3());
           const longest = Math.max(size.x, size.y, size.z);
@@ -103,7 +106,9 @@ export class ArrivalViewModel {
     // Continue the cloned sleeves below the frame so the hands do not read as floating forearms.
     for (const [upper, forearm, view] of [[rig.leftArm, rig.leftForearm, this.left], [rig.rightArm, rig.rightForearm, this.right]] as const) {
       const sleeve = new THREE.Group();
-      for (const child of upper.children) if (child !== forearm) sleeve.add(child.clone(true));
+      for (const child of upper.children) if (child !== forearm) {
+        const copy = child.clone(true); rig.restoreArrivalCopy(child, copy); sleeve.add(copy);
+      }
       sleeve.rotation.z = Math.PI;
       sleeve.scale.y = 3;
       view.add(sleeve);

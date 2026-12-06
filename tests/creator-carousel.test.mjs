@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
@@ -24,4 +25,14 @@ test('class selection updates defaults and previews once, preserving unrelated c
   assert.equal(fake.state.name,'Hero');assert.equal(fake.state.look.skin,4);assert.equal(fake.state.look.helm,0);assert.equal(fake.open,null);
   assert.equal(paints,1);assert.deepEqual(changes,[true]);
   CreatorPanel.prototype.selectClass.call(fake,'boxer');assert.equal(paints,1);assert.deepEqual(changes,[true]);
+});
+
+
+test('creator omits helm choice while preserving saved helm and cloak controls', async () => {
+  const text=fs.readFileSync('src/ui/CreatorPanel.ts','utf8');
+  assert.doesNotMatch(text,/helm-opts|HELM_NAMES/);
+  for(const id of ['cape-swatches','cape-style-opts','cloak-switch']) assert.ok(text.includes(id));
+  const {sanitizeLook,randomLook}=await vite.ssrLoadModule('/src/data/heroLook.ts');
+  assert.equal(sanitizeLook({helm:2}).helm,2);
+  for(let i=0;i<30;i++) assert.equal(randomLook().helm,0);
 });

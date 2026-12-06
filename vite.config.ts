@@ -18,6 +18,7 @@ export default defineConfig({
     target: 'es2020',
     chunkSizeWarningLimit: 850,
     rollupOptions: {
+      input: { main: 'index.html', characterLab: 'character-lab.html' },
       output: {
         manualChunks: {
           three: ['three'],

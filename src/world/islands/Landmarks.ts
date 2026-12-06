@@ -1,6 +1,7 @@
 // Island landmarks: peripheral rock formations, the gateway over the highway, and two signature structures per island.
 import * as THREE from 'three';
 import { Batch } from './Batch';
+import { BASTION } from '../../data/worldLayout';
 import type { BiomeEnv } from './Biomes';
 
 const P = Math.PI;
@@ -40,7 +41,7 @@ const FORMS: [number, number, number, number][] = [
   [84, -46, 10.5, 7.0],
   [-76, 18, 8.8, 5.4],
   [78, 16, 9.2, 5.8],
-  [44, -88, 9.8, 6.8],
+  [44, BASTION.z + 6, 9.8, 6.8],
   [-42, -96, 10.2, 7.2],
 ];
 
@@ -49,10 +50,33 @@ function formation(env: BiomeEnv, rnd: () => number, x: number, z: number, rad: 
   const g = new Batch();
   const pal = env.pal;
   let top = h;
-  switch (env.island) {
+  // The large outcrop beside the north bastion remains a rock on every island.
+  switch (x === 44 && z === BASTION.z + 6 ? 0 : env.island) {
     case 0:
-      s.cyl(rad * 0.72, rad, h, 18, pal.rockColor, 0, h * 0.45, 0);
-      s.cyl(rad * 0.7, rad * 0.74, 0.45, 18, pal.hillColor, 0, h * 0.9, 0);
+      // Weathered outcrop rather than a flat-topped cylinder: overlapping, irregular
+      // boulders with chipped faces, shadowed seams and smaller fallen stones.
+      for (let k = 0; k < 8; k++) {
+        const angle = k * Math.PI * 2 / 7;
+        const dist = k === 0 ? 0 : rad * (.39 + rnd() * .16);
+        const geo = new THREE.IcosahedronGeometry(1, 2);
+        const pos = geo.getAttribute('position');
+        for (let i = 0; i < pos.count; i++) {
+          const px = pos.getX(i), py = pos.getY(i), pz = pos.getZ(i);
+          const rough = 1 + .12 * Math.sin(px * 9 + py * 13 + pz * 7) + .06 * Math.cos(px * 21 - pz * 17);
+          pos.setXYZ(i, px * rough, Math.max(-.7, py * rough), pz * rough);
+        }
+        geo.computeVertexNormals();
+        const scale = k === 0 ? rad * .72 : rad * (.34 + rnd() * .15);
+        s.geo(geo, new THREE.Color(pal.rockColor).multiplyScalar(.79 + rnd() * .36).getHex(), Math.cos(angle)*dist, h * (k === 0 ? .45 : .25), Math.sin(angle)*dist,
+          { sx: scale, sy: scale * (.65 + rnd() * .2), sz: scale * (.85 + rnd() * .2), ry: rnd() * 6 });
+        geo.dispose();
+      }
+      for (let k = 0; k < 8; k++) {
+        const a = rnd() * 6.28, d = rad * (.75 + rnd() * .35);
+        const pebble = new THREE.IcosahedronGeometry(.4 + rnd() * .8, 1);
+        s.geo(pebble, pal.rockColor, Math.cos(a)*d, .35, Math.sin(a)*d, {sy:.65});
+        pebble.dispose();
+      }
       break;
     case 1: {
       const cols = [0xd9a366, 0xc4864a, 0xe2b57a, 0xb97a40, 0xd9a366];
@@ -791,7 +815,7 @@ function landmarkList(env: BiomeEnv, rnd: () => number): LM[] {
 // ====================================================================================================================
 function arenaDressing(env: BiomeEnv, rnd: () => number): void {
   const cx = 0;
-  const cz = -94;
+  const cz = BASTION.z - 2;
   const angles: number[] = [P * 0.14, P * 0.86];
   for (let k = 0; k <= 9; k++) {
     const a = P + (k / 9) * P;

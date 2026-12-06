@@ -1,3 +1,4 @@
+import { WAYGATES } from '../data/worldLayout';
 import * as THREE from 'three';
 import {
   CombatAction,
@@ -15,7 +16,7 @@ import { CLASS_ORDER, GLOW_SWATCHES, HERO_CLASSES, classDef } from '../data/clas
 import { COMPANIONS_DB } from '../data/companions';
 import { ENCHANTMENTS_DB, GEAR_ENCHANTMENT_IDS, WEAPON_ENCHANTMENT_IDS } from '../data/enchantments';
 import { ISLANDS_DB } from '../data/islands';
-import { WORLD_BOUND, DEN_X, DEN_Z, LAIR_PATH } from '../data/worldLayout';
+import { WORLD_BOUND, DEN_X, DEN_Z, LAIR_PATH, BASTION, BASTION_GUARDIANS, BASTION_ROUTES } from '../data/worldLayout';
 import { ITEMS_DB } from '../data/items';
 import { getEffectiveWeaponCrit, getEffectiveWeaponDamage, RARITY_CONFIG, RARITY_ORDER, WEAPONS_DB } from '../data/weapons';
 import { weaponIconFilter, weaponIconUrl } from '../world/ronin/weaponIcons';
@@ -957,7 +958,7 @@ export class UIManager {
     const it = Object.values(ITEMS_DB).find((i) => i.name === name);
     if (it) return iconImg(itemIcon(it.id), 'ic');
     const w = Object.values(WEAPONS_DB).find((x) => x.name === name);
-    if (w) return iconImg(weaponIcon(w), 'ic');
+    if (w) return iconImg(weaponIcon(w, this.stats.heroClass), 'ic');
     const a = Object.values(ARMORS_DB).find((x) => x.name === name);
     if (a) return iconImg(gearIcon(a), 'ic');
     const c = Object.values(COMPANIONS_DB).find((x) => x.name === name);
@@ -982,7 +983,7 @@ export class UIManager {
         let rar: LootRarity = 'Mythic';
         if (e.kind === 'weapon') {
           const w = WEAPONS_DB[e.id];
-          ic = iconImg(weaponIcon(w), 'ic big');
+          ic = iconImg(weaponIcon(w, this.stats.heroClass), 'ic big');
           name = w.name;
         } else if (e.kind === 'armor') {
           const a = ARMORS_DB[e.id];
@@ -1168,11 +1169,11 @@ export class UIManager {
 
     // equipped weapon picture
     const w = this.weapons.equippedWeapon;
-    const wSig = `${w.id}|${w.rarity}|${w.visualStyle.primaryColor}|${w.upgradeLevel}`;
+    const wSig = `${this.stats.heroClass}|${w.id}|${w.rarity}|${w.visualStyle.primaryColor}|${w.visualStyle.accentColor}|${w.upgradeLevel}`;
     if (this.hudWeaponText.dataset.sig !== wSig) {
       this.hudWeaponText.dataset.sig = wSig;
       this.hudWeaponText.style.setProperty('--rc', RARITY_CONFIG[w.rarity]?.cssColor ?? '#94a3b8');
-      this.hudWeaponText.innerHTML = `${iconImg(weaponIcon(w), 'ic')}${w.upgradeLevel > 0 ? `<u>+${w.upgradeLevel}</u>` : ''}<kbd>R</kbd>`;
+      this.hudWeaponText.innerHTML = `${iconImg(weaponIcon(w, this.stats.heroClass), 'ic')}${w.upgradeLevel > 0 ? `<u>+${w.upgradeLevel}</u>` : ''}<kbd>R</kbd>`;
     }
 
     // Active companion: a round portrait with a health ring, nothing else
@@ -1214,7 +1215,7 @@ export class UIManager {
     const curDir = dirs[idx8];
     const nextDir = dirs[(idx8 + 1) % 8];
     // the compass points at the next step of the story: Sovereign -> the seal -> the monster -> the hoard
-    const ob = objective ?? { icon: 'skull', x: 0, z: -92 };
+    const ob = objective ?? { icon: 'skull', x: BASTION.x, z: BASTION.z };
     const distCitadel = Math.round(Math.hypot(playerPos.x - ob.x, playerPos.z - ob.z));
     const compassHtml = `<span class="dim">${prevDir}</span><b>${curDir}</b><span class="dim">${nextDir}</span><i></i><span class="bastion">${glyph(ob.icon, 13)}${distCitadel}m</span>`;
     if (this.hudCompassEl.dataset.sig !== compassHtml) {
@@ -1273,12 +1274,17 @@ export class UIManager {
     ctx.strokeStyle = '#52716b'; ctx.lineWidth = 2; ctx.strokeRect(tl.x,tl.y,br.x-tl.x,br.y-tl.y);
     ctx.beginPath(); LAIR_PATH.forEach(([x,z],i) => { const p=point(x,z); if(i===0) ctx.moveTo(p.x,p.y); else ctx.lineTo(p.x,p.y); });
     ctx.strokeStyle = 'rgba(216,200,151,.45)'; ctx.lineWidth = 3; ctx.setLineDash([8,7]); ctx.stroke(); ctx.setLineDash([]);
+    ctx.strokeStyle = 'rgba(225,154,103,.65)'; ctx.lineWidth = 2; ctx.setLineDash([5,5]);
+    for (const route of BASTION_ROUTES) {
+      ctx.beginPath(); route.forEach(([x,z],i) => { const p=point(x,z); if(i===0) ctx.moveTo(p.x,p.y); else ctx.lineTo(p.x,p.y); }); ctx.stroke();
+    }
+    ctx.setLineDash([]);
     const label = (x:number,z:number,text:string,color:string):void => {
       const p=point(x,z); if(p.x<12||p.x>size-12||p.y<12||p.y>size-12)return;
       ctx.fillStyle=color; ctx.beginPath(); ctx.arc(p.x,p.y,6,0,Math.PI*2); ctx.fill();
       ctx.font='600 15px sans-serif'; ctx.textAlign='center'; ctx.fillStyle='#ecf1eb'; ctx.fillText(text,p.x,p.y-13);
     };
-    label(0,6,'Haven','#8ad8ea'); label(0,-92,'Bastion','#ed9c80'); label(DEN_X,DEN_Z,'Lair','#e8bc89');
+    label(0,6,'Haven','#8ad8ea'); label(BASTION.x,BASTION.z,'Bastion','#ed9c80'); for (const g of BASTION_GUARDIANS) label(g.x,g.z,g.name,'#e2b66d'); label(DEN_X,DEN_Z,'Lair','#e8bc89');
     for(const inter of interactables) if(inter.type==='waygate'&&!inter.used&&!inter.done) {
       const p=point(inter.position.x,inter.position.z); if(p.x<0||p.x>size||p.y<0||p.y>size)continue;
       ctx.strokeStyle='#7fd8ee'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(p.x,p.y,6,0,Math.PI*2); ctx.stroke();
@@ -1353,7 +1359,7 @@ export class UIManager {
     ctx.arc(townPt.x, townPt.y, 19 * scale, 0, Math.PI * 2);
     ctx.stroke();
 
-    const bossPt = toMini(0, -92);
+    const bossPt = toMini(BASTION.x, BASTION.z);
     ctx.strokeStyle = 'rgba(239, 68, 68, 0.45)';
     ctx.beginPath();
     ctx.arc(bossPt.x, bossPt.y, 18 * scale, 0, Math.PI * 2);
@@ -1903,7 +1909,7 @@ export class UIManager {
           ${state.canQuickSwapStrike ? `<button id="cmd-swap-strike" class="spec swp" type="button">${glyph('swap', 18)}<span>${this.weapons.cls === 'mage' ? (w.category === 'firearm' ? 'Fist' : 'Staff') : w.category === 'firearm' ? 'Blade' : 'Gun'} combo</span><kbd>Z</kbd></button>` : ''}
         </div>` : ''}
         <div class="deck-grid">
-          ${this.deckTile({ id: 'cmd-attack', icon: w.category === 'firearm' ? 'target' : 'sword', img: iconImg(weaponIcon(w), 'ic'), label: 'Attack', key: '1', cls: 'atk', tip: wTip })}
+          ${this.deckTile({ id: 'cmd-attack', icon: w.category === 'firearm' ? 'target' : 'sword', img: iconImg(weaponIcon(w, this.stats.heroClass), 'ic'), label: 'Attack', key: '1', cls: 'atk', tip: wTip })}
           ${this.deckTile({ id: 'cmd-skill', icon: 'flash', label: 'Arts', key: '2', cls: 'art' })}
           ${this.deckTile({ id: 'cmd-companion', img: petImg ?? undefined, icon: petImg ? undefined : 'paw', label: 'Beast', key: '3', cls: 'pet', disabled: !hasCompanion, tip: petTip })}
           ${this.deckTile({ id: 'cmd-item', img: iconImg(itemIcon('health_potion'), 'ic'), label: 'Items', key: '4', chips: healCount > 0 ? String(healCount) : '' })}
@@ -2205,12 +2211,6 @@ export class UIManager {
   }
 
   private waygateList(): { name: string; x: number; z: number }[] {
-    return [
-      { name: 'Haven', x: -5.5, z: 10.5 },
-      { name: 'Crossroads', x: 5.5, z: -33.5 },
-      { name: 'Woods', x: -48, z: -22 },
-      { name: 'Stockade', x: 41.5, z: -24 },
-      { name: 'Citadel', x: 0, z: -69.5 },
-    ];
+    return WAYGATES.map(g => ({ name: g.name, x: g.spawnX, z: g.spawnZ }));
   }
 }

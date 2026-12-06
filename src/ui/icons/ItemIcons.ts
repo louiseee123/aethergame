@@ -5,10 +5,11 @@
 //  - beasts / NPC busts: the same photo booth, framed on the head
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import type { ArmorDefinition, CompanionDefinition, WeaponDefinition } from '../../core/types';
+import type { ArmorDefinition, CompanionDefinition, HeroClassId, WeaponDefinition } from '../../core/types';
 import { weaponIconFilter, weaponIconUrl } from '../../world/ronin/weaponIcons';
 import { AnimalRig } from '../../world/AnimalRig';
 import { CharacterRig } from '../../world/CharacterRig';
+import { boxingGlove } from '../../world/ronin/ClassWeapons';
 import { BODY_GLYPHS, drawRune, fallbackGlyph, HEAD_GLYPHS, INK, ITEM_GLYPHS } from './draw';
 
 export interface IconSpec {
@@ -111,7 +112,9 @@ function getBooth(): PhotoBooth | null {
 }
 
 let iconRig: CharacterRig | null = null;
-function weaponGroup(w: WeaponDefinition): THREE.Group | null {
+function weaponGroup(w: WeaponDefinition, heroClass?: HeroClassId): THREE.Group | null {
+  // Boxer and mage interpret the same item differently; photograph the worn model, not the mage's fist.
+  if (w.subType === 'Gauntlet' && (heroClass === 'boxer' || (!heroClass && w.id === 'ring_gloves'))) return boxingGlove(w);
   if (!iconRig) {
     iconRig = new CharacterRig({
       coatColor: 0x444444,
@@ -127,10 +130,10 @@ function weaponGroup(w: WeaponDefinition): THREE.Group | null {
   return g;
 }
 
-function photographWeapon(w: WeaponDefinition): HTMLCanvasElement | null {
+function photographWeapon(w: WeaponDefinition, heroClass?: HeroClassId): HTMLCanvasElement | null {
   const b = getBooth();
   if (!b) return null;
-  const model = weaponGroup(w);
+  const model = weaponGroup(w, heroClass);
   if (!model) return null;
 
   model.position.set(0, 0, 0);
@@ -270,7 +273,7 @@ export function gearIcon(a: ArmorDefinition): IconSpec {
   return hit;
 }
 
-export function weaponIcon(w: WeaponDefinition): IconSpec {
+export function weaponIcon(w: WeaponDefinition, heroClass?: HeroClassId): IconSpec {
   const art = weaponIconUrl(w);
   if (art) {
     const f = weaponIconFilter(w);
@@ -280,10 +283,11 @@ export function weaponIcon(w: WeaponDefinition): IconSpec {
       transform: w.subType === 'Heavy Blade' ? 'rotate(38deg) scale(1.28)' : undefined,
     };
   }
-  const key = `weapon:${w.id}:${w.visualStyle.primaryColor}:${w.visualStyle.accentColor}`;
+  const gloveVariant = w.subType === 'Gauntlet' && (heroClass === 'boxer' || (!heroClass && w.id === 'ring_gloves')) ? 'boxer' : 'standard';
+  const key = `weapon:${w.id}:${w.visualStyle.primaryColor}:${w.visualStyle.accentColor}:${gloveVariant}`;
   let hit = cache.get(key);
   if (hit) return hit;
-  const shot = photographWeapon(w);
+  const shot = photographWeapon(w, heroClass);
   const url = shot
     ? sticker(shot, 5, true).toDataURL('image/png')
     : bake((ctx) => fallbackGlyph(ctx, 'item', { c1: w.visualStyle.primaryColor, c2: w.visualStyle.accentColor }));
@@ -301,7 +305,8 @@ export function beastIcon(def: CompanionDefinition): IconSpec {
   if (hit) return hit;
   let rig = beastRigs.get(key);
   if (!rig) {
-    rig = new AnimalRig(def);
+    // Portraits are captured synchronously; use the complete procedural bust, not a pending async load.
+    rig = new AnimalRig(def, { imported: false });
     beastRigs.set(key, rig);
   }
   const wrap = new THREE.Group();
@@ -346,5 +351,6 @@ export function releasePhotoBooth(): void {
   booth.renderer.dispose();
   booth = null;
   iconRig = null;
+  for (const rig of beastRigs.values()) rig.dispose();
   beastRigs = new Map();
 }

@@ -9,6 +9,9 @@ import { CLASS_SCALE, createHeroSkin } from './chunky/ClassHero';
 import { DEFAULT_LOOK, HEIGHT_SCALE, sanitizeLook } from '../data/heroLook';
 import type { HeroLook } from '../data/heroLook';
 import type { HeroSkin } from './chunky/HeroSkin';
+import { loadImportedHero } from './chunky/ImportedHeroAssets';
+import { FullImportedHero } from './chunky/FullImportedHero';
+import { attachImportedWeapon, disposeImportedWeapon } from './ronin/ImportedWeapon';
 import { buildClassWeapon, buildWraithBlade, gauntletCap, boxingGlove, buildBoxingGlove } from './ronin/ClassWeapons';
 import { createCreatureSkin } from './chunky';
 import { buildGreatsword, buildRevolver, buildScythe } from './ronin/WeaponModels';
@@ -67,8 +70,15 @@ export class CharacterRig {
   private gearEnchantHalo: THREE.Mesh | null = null;
 
   private currentWeaponMesh: THREE.Group | null = null;
+  private weaponRevision = 0;
+  private weaponRequestedVisible = true;
+  private weaponTemporaryHides = 0;
   /** Non-null for the bespoke ronin hero: replaces the duelist mesh set + FK animation (see ./ronin). */
   private ronin: HeroSkin | null = null;
+  private importedHero: FullImportedHero | null = null;
+  private importedRevision = 0;
+  /** Static inventory previews can repaint when the asynchronous model arrives. */
+  public onImportedHeroReady: (() => void) | null = null;
   /** the hero class whose body is worn (samurai until chosen) */
   public heroClass: HeroClassId = 'samurai';
   private baseScale = 1;
@@ -495,6 +505,7 @@ export class CharacterRig {
     this.ronin = createHeroSkin(this.heroClass, this, { coatColor: opts.coatColor, hairColor: opts.hairOrHatColor ?? this.lastHair });
     this.skin = this.ronin;
     this.roninAnim = new RoninAnimator(this, this.ronin, 'ronin', true);
+    this.requestImportedHero();
     if (opts.hatType && opts.hatType !== 'none') this.buildHeadgearStyle(opts.hatType, 0x241c18, opts.trimColor);
     this.ronin.setHeadgearEquipped(!!opts.hatType && opts.hatType !== 'none');
   }
@@ -539,6 +550,8 @@ export class CharacterRig {
     if (!rebuild) {
       this.ronin.setCustomization(this.lastCoat, this.lastHair);
       this.ronin.applyLook(this.lastLook);
+      this.importedHero?.setAppearance(this.lastCoat, this.lastLook);
+      this.importedHero?.suppressOldBody();
       this.applyBodyScale();
       return;
     }
@@ -557,12 +570,15 @@ export class CharacterRig {
     this.equipHeadgearDefinition(this.lastHat);
     this.equipArmorDefinition(this.lastArmor);
     if (this.lastWeapon) this.equipWeaponModel(this.lastWeapon);
+    this.requestImportedHero();
   }
 
   /** the hero's cosmetic look: plate tone, eye colour, helm style, cloak and build */
   public setLook(look: HeroLook): void {
     this.lastLook = sanitizeLook(look);
     this.ronin?.applyLook(this.lastLook);
+    this.importedHero?.setAppearance(this.lastCoat, this.lastLook);
+    this.importedHero?.suppressOldBody();
     this.applyBodyScale();
   }
 
@@ -575,8 +591,31 @@ export class CharacterRig {
     this.root.scale.setScalar(this.baseScale * CLASS_SCALE[this.heroClass] * HEIGHT_SCALE[this.lastLook.height]);
   }
 
+  private requestImportedHero(): void {
+    const skin = this.ronin, cls = this.heroClass, revision = ++this.importedRevision;
+    // Non-browser tools keep the existing gameplay rig as a complete fallback.
+    if (!skin || typeof window === 'undefined' || typeof window.fetch !== 'function') return;
+    void loadImportedHero(cls).then(template => {
+      if (revision !== this.importedRevision || this.ronin !== skin || this.heroClass !== cls) return;
+      this.importedHero?.dispose(); this.importedHero = null;
+      const replacement = new FullImportedHero(template, this, skin, cls);
+      this.importedHero = replacement;
+      replacement.setAppearance(this.lastCoat, this.lastLook); replacement.setEyeGlow(this.eyeGlowK);
+      replacement.setWeaponVisible(this.weaponRequestedVisible && this.weaponTemporaryHides === 0);
+      this.onImportedHeroReady?.();
+    }).catch(error => console.warn(`Could not load ${cls} imported character; keeping the original rig.`, error));
+  }
+
+  /** Release owned model copies and invalidate in-flight loads (e.g. when a preview closes). */
+  public disposeImportedHero(): void {
+    this.weaponRevision++;
+    this.importedRevision++; this.importedHero?.dispose(); this.importedHero = null;
+    this.onImportedHeroReady = null;
+  }
+
   /** empties the legacy FK duelist body (joint groups survive and are re-parented into the new skeleton) */
   private stripDuelistBody(): void {
+    this.importedRevision++; this.importedHero?.dispose(); this.importedHero = null;
     // Class switching removes the old joint children. Free the rig-owned Blender
     // copies and the dynamic cape before detaching them; source templates remain intact.
     this.bodyPivot.traverse((node) => {
@@ -613,12 +652,12 @@ export class CharacterRig {
 
   public equipHeadgearDefinition(hat: ArmorDefinition | null): void {
     this.lastHat = hat;
-    if (!this.gearOverlay) {
+    // Head equipment still applies its stats, but heroes no longer display hats or helms.
+    if (!this.gearOverlay || this.ronin) {
       this.headgearSocket.clear();
       this.ronin?.setHeadgearEquipped(false);
       return;
     }
-    this.ronin?.setHeadgearEquipped(!!hat && !!hat.visual.headStyle && hat.visual.headStyle !== 'none');
     if (!hat) {
       this.buildHeadgearStyle('none', 0, 0);
       return;
@@ -936,13 +975,18 @@ export class CharacterRig {
     this.coatMat.color.setHex(coatColor);
     this.hairMat.color.setHex(hairColor);
     this.ronin?.setCustomization(coatColor, hairColor);
+    this.importedHero?.setAppearance(this.lastCoat, this.lastLook);
+    this.importedHero?.suppressOldBody();
   }
 
   public equipWeaponModel(weapon: WeaponDefinition): void {
+    const weaponRevision = ++this.weaponRevision;
     this.lastWeapon = weapon;
     if (this.currentWeaponMesh) {
+      disposeImportedWeapon(this.currentWeaponMesh);
       this.weaponSocket.remove(this.currentWeaponMesh);
     }
+    if (this.leftExtra) disposeImportedWeapon(this.leftExtra);
     this.leftExtra?.removeFromParent();
     this.leftExtra = null;
     this.offhandMuzzlePoint = this.offhandTrailBase = null;
@@ -1185,6 +1229,9 @@ export class CharacterRig {
       group.add(this.muzzlePoint);
     }
 
+    // Capture only the physical surface, before rarity rings and rune effects are added.
+    const importedFallback = [...group.children];
+
     // Paired assassin blades belong in separate hands, not both in the right-hand socket.
     if (this.ronin && this.heroClass === 'assassin' && this.skin?.leftHand && (weapon.subType === 'Wraith Blades' || weapon.subType === 'Dual Blades')) {
       const offhand = new THREE.Group();
@@ -1252,6 +1299,12 @@ export class CharacterRig {
 
     this.currentWeaponMesh = group;
     this.weaponSocket.add(group);
+    attachImportedWeapon(weapon, group, importedFallback, () => this.weaponRevision === weaponRevision && this.currentWeaponMesh === group && group.parent === this.weaponSocket, () => this.onImportedHeroReady?.());
+    if (this.leftExtra && weapon.id === 'kaykit_twin_daggers') {
+      const offhand = this.leftExtra;
+      const inner = offhand.children[0] as THREE.Group;
+      attachImportedWeapon(weapon, inner, [...inner.children], () => this.weaponRevision === weaponRevision && this.leftExtra === offhand && !!offhand.parent, () => this.onImportedHeroReady?.());
+    }
     // the rune's own aura: sparks, coils, lightning, a sigil (foes' bespoke weapons carry none)
     // (the staff's grip sits 0.55 m up the shaft, the bow is a round shape: the aura follows the business end)
     const auraLen = weapon.subType === 'Staff' ? len - 0.5 : weapon.subType === 'Bow' ? len * 0.7 : weapon.subType === 'Spear' ? len + 0.2 : len;
@@ -1259,12 +1312,39 @@ export class CharacterRig {
     if (this.roninAnim) this.roninAnim.setWeapon(weapon, bladeExtent);
     const bigArm = weapon.subType === 'Heavy Blade' || weapon.subType === 'Aether Scythe' || weapon.subType === 'Halberd' || weapon.subType === 'Twinblade';
     this.skin?.setScabbardVisible(weapon.category === 'melee' && !bigArm);
+    this.importedHero?.suppressOldBody();
   }
 
   /** hides / shows the weapon in hand (ultimates sheathe and holster it for a beat) */
   public setWeaponVisible(on: boolean): void {
-    if (this.currentWeaponMesh) this.currentWeaponMesh.visible = on;
-    if (this.leftExtra) this.leftExtra.visible = on;
+    this.weaponRequestedVisible = on;
+    const visible = on && this.weaponTemporaryHides === 0;
+    if (this.importedHero) { this.importedHero.setWeaponVisible(visible);
+      if (this.currentWeaponMesh) this.currentWeaponMesh.visible = false;
+      if (this.leftExtra) this.leftExtra.visible = false; return; }
+    if (this.currentWeaponMesh) this.currentWeaponMesh.visible = visible;
+    if (this.leftExtra) this.leftExtra.visible = visible;
+  }
+
+  /** Hide both kinds of weapon even if the asynchronous full model arrives mid-action. */
+  public hideWeaponTemporarily(): () => void {
+    const weapon = this.currentWeaponMesh, extra = this.leftExtra;
+    const w = weapon?.visible, e = extra?.visible;
+    this.weaponTemporaryHides++;
+    this.importedHero?.setWeaponVisible(false);
+    if (weapon) weapon.visible = false;
+    if (extra) extra.visible = false;
+    let restored = false;
+    return () => {
+      if (restored) return; restored = true;
+      this.weaponTemporaryHides = Math.max(0, this.weaponTemporaryHides - 1);
+      if (this.weaponTemporaryHides) return;
+      if (this.importedHero) this.importedHero.setWeaponVisible(this.weaponRequestedVisible);
+      else {
+        if (weapon && w !== undefined) weapon.visible = w && this.weaponRequestedVisible;
+        if (extra && e !== undefined) extra.visible = e && this.weaponRequestedVisible;
+      }
+    };
   }
 
   /** aether glow over the hero's eyes (0 = off) */
@@ -1274,6 +1354,7 @@ export class CharacterRig {
   public setEyeGlow(k: number, color = 0xfbbf24): void {
     this.eyeGlowK = k;
     this.ronin?.setEyeGlow(k, color);
+    this.importedHero?.setEyeGlow(k,color);
   }
 
   /** how much bigger than a human face the hero's is (the ultimate cameras scale their eye framing by it) */
@@ -1283,17 +1364,26 @@ export class CharacterRig {
 
   /** world position between the eyes + the way the face looks */
   public eyeWorld(out: THREE.Vector3, dir?: THREE.Vector3): THREE.Vector3 {
-    return this.ronin ? this.ronin.eyeWorld(out, dir) : out.set(0, 1.8, 0);
+    return this.importedHero ? this.importedHero.eyeWorld(out,dir) : this.ronin ? this.ronin.eyeWorld(out, dir) : out.set(0, 1.8, 0);
+  }
+
+  /** Cinematic punchlines turn the actual rendered head, not just the invisible proxy. */
+  public lookAtCamera(target: THREE.Vector3): void {
+    this.headGroup.updateWorldMatrix(true,false); this.headGroup.lookAt(target);
+    this.importedHero?.lookAtCamera(target);
   }
 
   /** Off-hand model, including any class-specific gauntlet. */
+  /** Equipped off-hand item; visual retargeting must not hide it with the old hand. */
+  public get offhandWeaponModel(): THREE.Object3D | null { return this.leftExtra; }
+
   public get leftHandModel(): THREE.Group | null {
     return this.skin?.leftHand ?? null;
   }
 
   /** Animated hand positions for first-person cinematic framing. */
   public handWorld(out: THREE.Vector3, side: 'left' | 'right'): THREE.Vector3 {
-    const hand = side === 'left' ? this.skin?.leftHand : this.weaponSocket;
+    const hand = this.importedHero ? (side === 'left' ? this.importedHero.model.getObjectByName('FistL') : this.importedHero.hand) : side === 'left' ? this.skin?.leftHand : this.weaponSocket;
     return hand ? hand.getWorldPosition(out) : out.copy(this.root.position).add(new THREE.Vector3(0, 1, 0));
   }
 
@@ -1303,6 +1393,24 @@ export class CharacterRig {
     this.ronin.scabbardWorld(mouth, axis);
     return true;
   }
+
+  /** Restore the hidden proxy only on a detached first-person copy, not on the live character. */
+  public restoreArrivalCopy(source: THREE.Object3D, copy: THREE.Object3D): void {
+    this.importedHero?.restoreProxyCopyVisibility(source,copy);
+    if (this.importedHero && (source === this.currentWeaponMesh || source === this.leftExtra)) copy.visible = false;
+  }
+  public get usesFullImportedHero(): boolean { return this.importedHero !== null; }
+
+  /** Live visual anchors use the imported hand and weapon; gameplay retains its original socket. */
+  public get actionHandSocket(): THREE.Object3D { return this.importedHero?.actionSocket ?? this.weaponSocket; }
+  public get effectTip(): THREE.Object3D { return this.importedHero?.tip ?? this.muzzlePoint; }
+  public get visualRangedKind(): 'bow' | 'staff' | null {
+    if (this.importedHero && this.heroClass === 'marksman') return 'bow';
+    if (this.importedHero && (this.heroClass === 'mage' || this.heroClass === 'celestial')) return 'staff';
+    return this.rangedKind;
+  }
+  public get effectBase(): THREE.Object3D { return this.importedHero?.hand ?? this.trailBase ?? this.weaponSocket; }
+  public get visibleWeaponModel(): THREE.Object3D | null { return this.importedHero ? this.importedHero.weapon : this.currentWeaponMesh; }
 
   /** the weapon model currently in hand (used by the icon baker to photograph it) */
   public get weaponModel(): THREE.Group | null {
@@ -1316,6 +1424,7 @@ export class CharacterRig {
 
   public playActionAnimation(type: Exclude<RoninAction, 'none'>, duration = 0.45): void {
     this.actionPoseType = type;
+    this.importedHero?.restartAction();
     this.actionPoseDuration = Math.max(0.15, duration);
     this.actionPoseTimer = duration;
     this.actionSide = Math.random() < 0.5 ? -1 : 1;
@@ -1422,6 +1531,9 @@ export class CharacterRig {
         actionSide: this.actionSide,
         capeMesh: this.capeMesh,
       });
+      this.importedHero?.suppressOldBody();
+      this.importedHero?.setFlash(this.hitFlashTimer > 0);
+      this.importedHero?.update(dt, moveSpeedRatio, isCombatIdle, isMounted, action === 'none' && this.roninAnim.isDead ? 'death' : action === 'none' && this.flinchTimer > 0 ? 'hit' : action, action === 'none' && this.flinchTimer > 0 ? .32 : this.actionPoseDuration, isCrouching);
       return;
     }
 
@@ -1480,6 +1592,16 @@ export class CharacterRig {
         this.leftForearm.rotation.x = -0.68 * brace;
         this.leftLeg.rotation.x = -0.25 * brace;
         this.rightLeg.rotation.x = 0.28 * brace;
+      } else if (this.actionPoseType === 'fish') {
+        const t = u * 8.25;
+        const back = THREE.MathUtils.smoothstep(t, .05, .35) * (1 - THREE.MathUtils.smoothstep(t, .36, .85));
+        const yank = THREE.MathUtils.smoothstep(t, 6, 6.22) * (1 - THREE.MathUtils.smoothstep(t, 7.3, 7.9));
+        const reel = t > 6.25 ? Math.sin(t * 13) * yank : 0;
+        this.chestGroup.rotation.x = -.18 * back - .28 * yank;
+        this.rightArm.rotation.x = -1.2 - .8 * back - .7 * yank;
+        this.rightForearm.rotation.x = -.55 - .3 * yank;
+        this.leftArm.rotation.x = -1.1 - .3 * yank + .12 * reel;
+        this.leftForearm.rotation.x = -.65 + .25 * reel;
       } else if (this.actionPoseType === 'cast') {
         const lift = Math.sin(u * Math.PI);
         this.bodyPivot.position.y = 0.12 * lift;

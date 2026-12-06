@@ -1269,10 +1269,19 @@ function aegis(ctx: Ctx, p: GlyphPalette): void {
 // =====================================================================================================
 export type GlyphFn = (ctx: Ctx, p: GlyphPalette) => void;
 
+function pondFish(ctx: Ctx): void {
+  ctx.beginPath(); ctx.moveTo(38, 64); ctx.lineTo(14, 42); ctx.lineTo(17, 86); ctx.closePath(); fillStroke(ctx, '#478c9b');
+  ctx.beginPath(); ctx.ellipse(69, 64, 38, 23, 0, 0, Math.PI * 2); fillStroke(ctx, body(ctx, 0x78c3ca), 3);
+  ctx.beginPath(); ctx.moveTo(56, 43); ctx.lineTo(67, 31); ctx.lineTo(78, 43); ctx.closePath(); fillStroke(ctx, '#478c9b');
+  ctx.beginPath(); ctx.arc(78, 64, 15, -.9, .9); ctx.strokeStyle = '#376a78'; ctx.lineWidth = 2; ctx.stroke();
+  dot(ctx, 93, 58, 3.5, '#1a2732', false);
+}
+
 export const ITEM_GLYPHS: Record<string, GlyphFn> = {
   health_potion: (c) => flask(c, 0xe0303f, 'cross'),
   medkit: (c) => medkit(c),
   beast_treat: (c) => jerky(c),
+  pond_fish: (c) => pondFish(c),
   adrenaline: (c) => syringe(c),
   accuracy_booster: (c) => flask(c, 0x2fa9ff, 'eye'),
   smoke_bomb: (c) => smokeBomb(c),

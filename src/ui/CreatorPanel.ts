@@ -2,7 +2,7 @@
 // the hero you will play stands on a lit dais and can be turned, zoomed and made to pose. Everything is a picture or a swatch; the
 // live 3D hero (through `preview`) answers every tap. The card also picks up the hero's glow colour.
 import { CLASS_ORDER, GLOW_SWATCHES, HERO_CLASSES, classDef } from '../data/classes';
-import { ARMOR_TONES, CAPE_STYLES, CAPE_TONES, DEFAULT_LOOK, EYE_TONES, HELM_NAMES, HERO_NAMES, SKIN_TONES, TRIM_TONES, glowSafe, randomLook, sanitizeLook } from '../data/heroLook';
+import { ARMOR_TONES, CAPE_STYLES, CAPE_TONES, DEFAULT_LOOK, EYE_TONES, HERO_NAMES, SKIN_TONES, TRIM_TONES, glowSafe, randomLook, sanitizeLook } from '../data/heroLook';
 import type { HeroLook } from '../data/heroLook';
 import { cloneWeapon } from '../data/weapons';
 import type { HeroClassId } from '../core/types';
@@ -176,7 +176,6 @@ export class CreatorPanel {
             <div class="cr-row"><label>${glyph('cloak', 13)}Cloak dye</label><div class="cr-sws" id="cape-swatches"></div></div>
           </section>
           <section class="cr-pane" data-pane="style">
-            <div class="cr-row"><label>${glyph('hat', 13)}Helm</label><div class="cr-opts" id="helm-opts"></div></div>
             <div class="cr-grid2">
               <div class="cr-row"><label>${glyph('person', 13)}Build</label><div class="cr-opts" id="height-opts"></div></div>
               <div class="cr-row"><label>${glyph('sound', 13)}Voice</label><div class="cr-opts" id="voice-opts"></div></div>
@@ -263,7 +262,7 @@ export class CreatorPanel {
     box.innerHTML = d.starters
       .map((id) => {
         const w = cloneWeapon(id, 0);
-        return `<button type="button" class="wf${id === this.state.weapon ? ' on' : ''}" data-w="${id}" title="${w.name}">${iconImg(weaponIcon(w), 'wi')}</button>`;
+        return `<button type="button" class="wf${id === this.state.weapon ? ' on' : ''}" data-w="${id}" title="${w.name}">${iconImg(weaponIcon(w, this.state.cls), 'wi')}</button>`;
       })
       .join('');
   }
@@ -293,10 +292,8 @@ export class CreatorPanel {
 
   private paintStyle(): void {
     const s = this.state;
-    const names = HELM_NAMES[s.cls];
     const opt = (k: string, i: number, g: string, label: string, on: boolean, size = 26): string =>
       `<button type="button" class="cr-opt${on ? ' on' : ''}" data-k="${k}" data-i="${i}" title="${label}">${glyph(g, size)}<b>${label}</b></button>`;
-    this.q('#helm-opts').innerHTML = ['style_full', 'style_alt', 'style_bare'].map((g, i) => opt('helm', i, g, names[i], i === s.look.helm)).join('');
     this.q('#height-opts').innerHTML = [['S', 18], ['M', 22], ['L', 27]].map(([l, z], i) => opt('height', i, 'person', String(l), i === s.look.height, Number(z))).join('');
     this.q('#voice-opts').innerHTML = [['Low', 18], ['Mid', 22], ['High', 27]].map(([l, z], i) => opt('voice', i, 'sound', String(l), i === s.look.voice, Number(z))).join('');
     this.q('#cape-style-opts').innerHTML = CAPE_STYLES.map((label,i) => opt('capeStyle',i,'cloak',label,i===s.look.capeStyle,22)).join('');
@@ -310,7 +307,7 @@ export class CreatorPanel {
     const d = classDef(s.cls);
     this.q('#hero-plate .hp-name').textContent = s.name.trim() || HERO_NAMES[0];
     const w = cloneWeapon(s.weapon, 0);
-    this.q('#hero-plate .hp-meta').innerHTML = `<span class="hp-chip">${glyph('cls_' + s.cls, 18)}${d.name}</span><span class="hp-chip">${iconImg(weaponIcon(w), 'wi')}${w.name}</span>`;
+    this.q('#hero-plate .hp-meta').innerHTML = `<span class="hp-chip">${glyph('cls_' + s.cls, 18)}${d.name}</span><span class="hp-chip">${iconImg(weaponIcon(w, this.state.cls), 'wi')}${w.name}</span>`;
   }
 
   /** the swatch under a custom-colour popover: hue + brightness */
@@ -435,7 +432,6 @@ export class CreatorPanel {
       const n = Number(i);
       if (k === 'armor') s.look.armor = n;
       else if (k === 'eyes') s.look.eyes = n;
-      else if (k === 'helm') s.look.helm = n;
       else if (k === 'trim') s.look.trim = n;
       else if (k === 'skin') s.look.skin = n;
       else if (k === 'capeColor') s.look.capeColor = n;

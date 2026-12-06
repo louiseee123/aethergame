@@ -179,7 +179,7 @@ export class DuelInitiationSystem {
         this.stateManager.transitionTo(GameState.Exploration);
       }
 
-      if (ev.reachedDuelDistance && this.activeApproachingEnemy === enemy) {
+      if (ev.reachedDuelDistance && this.activeApproachingEnemy === enemy && this.canEngage(enemy)) {
         this.beginDuelChallengeSequence(enemy, enemies);
         return;
       }
@@ -319,6 +319,12 @@ export class DuelInitiationSystem {
     this.cameraCtrl.endCinematic();
   }
 
+  /** Recheck cover at the moment of engagement; the player may have stepped behind a wall during pursuit. */
+  private canEngage(enemy: EnemyAIController): boolean {
+    return this.detectionSystem.hasClearSight(enemy.position, this.player.position, this.player.isCrouching,
+      enemy.isMonster ? Math.min(4, enemy.bodyHeight * .7) : undefined);
+  }
+
   public findStealthAmbushTarget(enemies: EnemyAIController[]): EnemyAIController | null {
     const gs = this.stateManager.state;
     if (
@@ -334,7 +340,7 @@ export class DuelInitiationSystem {
     for (const e of enemies) {
       if (e.state === 'defeated' || e.state === 'approaching' || e.state === 'in_combat' || e.isMonster) continue; // nobody sneaks up on a colossus
       const d = this.player.position.distanceTo(e.position);
-      if (d <= bestDist) {
+      if (d <= bestDist && this.canEngage(e)) {
         best = e;
         bestDist = d;
       }
@@ -343,6 +349,7 @@ export class DuelInitiationSystem {
   }
 
   public triggerStealthAmbush(enemy: EnemyAIController, allEnemies: EnemyAIController[]): void {
+    if (!this.canEngage(enemy)) return;
     this.beginDuelChallengeSequence(enemy, allEnemies, true);
   }
 

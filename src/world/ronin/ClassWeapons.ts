@@ -314,42 +314,91 @@ export function buildStaff(weapon: WeaponDefinition, muzzle: THREE.Object3D, glo
   return g;
 }
 
-// Soft, rounded boxing gloves for the Bisaya Boxer, not the Mage's spiked plates.
+// Each Boxer weapon is a readable boxing glove first, with its own colourway and silhouette.
+// Weapon ID, not rolled rarity, selects the design: tempering and ascending do not change its identity.
+type GloveStyle = 'ring' | 'spark' | 'iron' | 'rift' | 'phantom' | 'eclipse' | 'astral';
+interface GloveLook { style: GloveStyle; leather: number; cuff: number; trim: number; plate: number; light: number }
+const BOXING_LOOKS: Record<string, GloveLook> = {
+  ring_gloves:        { style: 'ring',    leather: 0xb91f35, cuff: 0xf1eee6, trim: 0xd4a844, plate: 0x741a2b, light: 0xffe4a2 },
+  spark_gauntlets:    { style: 'spark',   leather: 0x55466e, cuff: 0x262136, trim: 0xd4bd74, plate: 0x8272a5, light: 0xffd47d },
+  ironsoul_knuckles:  { style: 'iron',    leather: 0x302b3e, cuff: 0x554a6c, trim: 0xc5b8df, plate: 0x817b91, light: 0xc2b1ee },
+  riftbound_gauntlets:{ style: 'rift',    leather: 0x554083, cuff: 0x231638, trim: 0xb59afb, plate: 0x342448, light: 0xcbb3ff },
+  phantom_fists:      { style: 'phantom', leather: 0x373457, cuff: 0x1a1832, trim: 0xb9a2e8, plate: 0x615b99, light: 0xd9c9ff },
+  eclipse_gauntlets:  { style: 'eclipse', leather: 0x181522, cuff: 0x312445, trim: 0xc7a5ef, plate: 0x403052, light: 0xc68dff },
+  lair_astral_fists:  { style: 'astral',  leather: 0x191a35, cuff: 0x302c4b, trim: 0xf0d79a, plate: 0x777292, light: 0xf2dcff },
+};
+
 export function boxingGlove(weapon: WeaponDefinition, glowHex?: number): THREE.Group {
+  const look = BOXING_LOOKS[weapon.id] ?? { style: 'spark' as const, leather: weapon.visualStyle.primaryColor, cuff: weapon.visualStyle.accentColor, trim: 0xddd2b6, plate: weapon.visualStyle.accentColor, light: weapon.visualStyle.primaryColor };
   const group = new THREE.Group(); group.name = 'boxer-glove';
-  const leather = std(0xb91f35, .42, .02, glowHex ?? 0, glowHex ? .12 : 0);
-  const leatherDark = std(0x741a2b, .6, .01);
-  const cuff = std(0xf1eee6, .72, .01);
-  const seam = std(0xe8d8c0, .8, .01);
-  const gold = std(0xe6b941, .55, .05);
-  // A rounded, closed glove profile: wider over the knuckles, narrowing into
-  // the wrist. The lathe is laid on the fist's +Z axis.
+  group.userData.weaponId = weapon.id; group.userData.gloveStyle = look.style;
+  const leather = std(look.leather, .5, .04, glowHex ?? 0, glowHex ? .10 : 0);
+  const leatherDark = std(look.plate, .62, .12);
+  const cuff = std(look.cuff, .72, .02);
+  const seam = std(look.trim, .67, .22);
+  const metal = std(look.plate, .34, .68, glowHex ?? 0, glowHex ? .18 : 0);
+  const energy = basic(glowHex ?? look.light);
   const profile: [number, number][] = [[.002,-.15],[.085,-.15],[.105,-.10],[.122,-.04],[.139,.025],[.14,.095],[.115,.145],[.06,.175],[.002,.18]];
   const geo = new THREE.LatheGeometry(profile.map(([r,z]) => new THREE.Vector2(r,z)), 32);
   geo.rotateX(Math.PI / 2);
-  // Rotate X maps +Y to +Z; this keeps the actual knuckles at +Z.
   const glove = put(group,new THREE.Mesh(geo,leather),-.025,.015,0);
   glove.scale.y = .88; glove.castShadow = true; glove.name='boxer-glove-body';
   const thumb = put(group,new THREE.Mesh(new THREE.SphereGeometry(1,24,16),leather),.075,-.035,-.015);
   thumb.scale.set(.05,.06,.085); thumb.rotation.y=-.30; thumb.castShadow=true; thumb.name='boxer-glove-thumb';
   const band = put(group,rod(.10,.103,-.19,-.105,cuff,24),-.025,.015); band.name='boxer-glove-cuff';
   put(group,rod(.103,.103,-.19,-.18,leatherDark,24),-.025,.015);
-  // A shallow cuff patch and stitching, kept close to the surface.
-  const patch = put(group,new THREE.Mesh(new THREE.BoxGeometry(.08,.012,.06),gold),-.025,.118,-.145);
+  const patch = put(group,new THREE.Mesh(new THREE.BoxGeometry(.08,.012,.06),seam),-.025,.118,-.145);
   patch.name='boxer-glove-patch';
-  // Curved piping sits on the leather surface rather than floating above it.
   const seamCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-.135,.090,.083),new THREE.Vector3(-.100,.121,.09),
-    new THREE.Vector3(-.025,.140,.095),new THREE.Vector3(.050,.121,.09),new THREE.Vector3(.085,.090,.083),
+    new THREE.Vector3(-.135,.078,.083),new THREE.Vector3(-.100,.106,.09),
+    new THREE.Vector3(-.025,.137,.095),new THREE.Vector3(.050,.106,.09),new THREE.Vector3(.085,.078,.083),
   ]);
-  const piping = put(group,new THREE.Mesh(new THREE.TubeGeometry(seamCurve,24,.0025,6,false),seam));
+  const piping = put(group,new THREE.Mesh(new THREE.TubeGeometry(seamCurve,24,.003,6,false),seam));
   piping.name='boxer-glove-stitching';
-  // An understated stitched badge follows the top of the glove.
-  const badge = put(group,new THREE.Mesh(new THREE.SphereGeometry(1,20,12),cuff),-.025,.132,.005);
-  badge.scale.set(.032,.004,.025); badge.name='boxer-glove-badge';
-  const badgeMark = put(group,new THREE.Mesh(new THREE.SphereGeometry(1,16,10),gold),-.025,.136,.005);
-  badgeMark.scale.set(.012,.002,.01);
-  void weapon;
+  // Wrist laces and a padded palm inset remain recognisable even on the starter pair.
+  for (let i=0; i<3; i++) {
+    const lace=put(group,new THREE.Mesh(new THREE.BoxGeometry(.055,.006,.006),seam),-.025,.121,-.17+i*.019);
+    lace.name='boxer-glove-lace';
+  }
+  const palm=put(group,new THREE.Mesh(new THREE.SphereGeometry(1,20,12),leatherDark),-.026,-.09,.02);
+  palm.scale.set(.08,.012,.092); palm.name='boxer-glove-palm';
+  const badge = put(group,new THREE.Mesh(new THREE.SphereGeometry(1,20,12),cuff),-.025,.137,.005);
+  badge.scale.set(.032,.005,.025); badge.name='boxer-glove-badge';
+  const badgeMark = put(group,new THREE.Mesh(new THREE.SphereGeometry(1,16,10),seam),-.025,.143,.005);
+  badgeMark.scale.set(.012,.003,.01);
+
+  if (look.style !== 'ring') {
+    // Segmented knuckle guards follow the curve of the padding rather than hiding the fist.
+    const count = look.style === 'spark' ? 2 : 4;
+    for (let i=0; i<count; i++) {
+      const x = -.025 + (i-(count-1)/2) * (count === 2 ? .075 : .048);
+      const piece=put(group,new THREE.Mesh(new THREE.SphereGeometry(1,16,10),metal),x,.100,.125);
+      piece.scale.set(count === 2 ? .033 : .021,.023,.042);
+      piece.name='boxer-knuckle-guard'; piece.castShadow=true;
+    }
+    const plate=put(group,new THREE.Mesh(new THREE.SphereGeometry(1,24,16),metal),-.025,.125,-.006);
+    plate.scale.set(.078,.021,.075); plate.name='boxer-back-plate'; plate.castShadow=true;
+    const core=put(group,new THREE.Mesh(new THREE.OctahedronGeometry(.027,0),energy),-.025,.149,-.005);
+    core.scale.set(1,.45,1.18); core.name='boxer-gauntlet-core';
+    // The fine glowing inlay is readable without drowning the glove in a billboard aura.
+    for (const side of [-1,1]) {
+      const line=put(group,new THREE.Mesh(new THREE.BoxGeometry(.008,.006,.092),energy),-.025+side*.058,.128,-.005);
+      line.name='boxer-gauntlet-inlay';
+    }
+  }
+  if (look.style === 'iron') {
+    for (let i=0;i<4;i++) { const stud=put(group,new THREE.Mesh(new THREE.SphereGeometry(.014,10,8),seam),-.097+i*.048,.122,.135);stud.name='boxer-iron-stud'; }
+  } else if (look.style === 'rift') {
+    for (const side of [-1,1]) { const slash=put(group,new THREE.Mesh(new THREE.BoxGeometry(.01,.009,.11),energy),-.025+side*.042,.15,-.007);slash.rotation.y=side*.48;slash.name='boxer-rift-mark'; }
+  } else if (look.style === 'phantom') {
+    for (const side of [-1,1]) { const wing=put(group,new THREE.Mesh(new THREE.SphereGeometry(1,16,10),seam),-.025+side*.10,.09,.025);wing.scale.set(.025,.014,.085);wing.rotation.y=side*.25;wing.name='boxer-phantom-fin'; }
+  } else if (look.style === 'eclipse') {
+    const eclipse=put(group,new THREE.Mesh(new THREE.TorusGeometry(.043,.007,8,24),energy),-.025,.153,-.005);eclipse.rotation.x=Math.PI/2;eclipse.name='boxer-eclipse-ring';
+    for (const side of [-1,1]) {const fin=put(group,new THREE.Mesh(new THREE.ConeGeometry(.025,.10,4),metal),-.025+side*.10,.125,.02);fin.rotation.z=-side*.55;fin.name='boxer-eclipse-fin';}
+  } else if (look.style === 'astral') {
+    for (let i=0;i<4;i++) {const ray=put(group,new THREE.Mesh(new THREE.BoxGeometry(.009,.008,.10),seam),-.025,.151,-.005);ray.rotation.y=i*Math.PI/4;ray.name='boxer-astral-ray';}
+    for (const side of [-1,1]) {const wing=put(group,new THREE.Mesh(new THREE.SphereGeometry(1,16,10),seam),-.025+side*.1,.1,-.03);wing.scale.set(.026,.014,.075);wing.rotation.y=side*.4;wing.name='boxer-astral-wing';}
+  }
   return group;
 }
 
@@ -364,6 +413,7 @@ export function buildBoxingGlove(weapon: WeaponDefinition, muzzle: THREE.Object3
 // ---------------------------------------------------------------------------------------------------------------------
 export function gauntletCap(weapon: WeaponDefinition, glowHex?: number): THREE.Group {
   const g = new THREE.Group();
+  g.name = 'mage-gauntlet'; g.userData.weaponId = weapon.id;
   const v = weapon.visualStyle;
   const glow = glowHex ?? v.primaryColor;
   const plate1 = std(v.accentColor, 0.32, 0.75, glow, 0.14);
@@ -374,6 +424,14 @@ export function gauntletCap(weapon: WeaponDefinition, glowHex?: number): THREE.G
   const back = put(g, new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.045, 0.16), trim), -0.03, 0.1, -0.05);
   back.castShadow = true;
   put(g, new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.05, 0.05), trim), -0.03, 0.01, 0.075);
+  // Articulated finger plates and rivets give the worn fist a more substantial silhouette.
+  for (let i=0;i<4;i++) {
+    const finger=put(g,new THREE.Mesh(new THREE.BoxGeometry(.039,.045,.115),plate1),-.103+i*.048,.075,.045);
+    finger.name='mage-gauntlet-finger'; finger.rotation.x=-.12;
+    const rivet=put(g,new THREE.Mesh(new THREE.SphereGeometry(.008,8,6),trim),-.103+i*.048,.103,.075);
+    rivet.name='mage-gauntlet-rivet';
+  }
+  const rim=put(g,ring(.105,.009,-.17,trim,20),-.03,.01);rim.name='mage-gauntlet-cuff-rim';
   // three knuckle spikes on the front face
   for (let i = -1; i <= 1; i++) {
     const sp = put(g, new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.1, 5), trim), -0.03 + i * 0.05, 0.01, 0.14);
@@ -386,6 +444,15 @@ export function gauntletCap(weapon: WeaponDefinition, glowHex?: number): THREE.G
   pulse(gem, 0.2, 3.2);
   for (const sx of [-1, 1]) put(g, new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.12, 0.17), basic(glow, 0.85)), -0.03 + sx * 0.101, 0.01, -0.035);
   put(g, glowSprite(glow, 0.3, 0.5), -0.03, 0.12, -0.04);
+  if (weapon.id === 'ironsoul_knuckles') {
+    for(let i=0;i<4;i++) {const stud=put(g,new THREE.Mesh(new THREE.SphereGeometry(.017,10,8),trim),-.103+i*.048,.13,.075);stud.name='mage-iron-stud';}
+  } else if (weapon.id === 'riftbound_gauntlets' || weapon.id === 'phantom_fists') {
+    for(const side of [-1,1]) {const fin=put(g,new THREE.Mesh(new THREE.ConeGeometry(.028,.14,4),trim),-.03+side*.11,.13,-.04);fin.rotation.z=-side*.6;fin.name='mage-rift-fin';}
+  } else if (weapon.id === 'eclipse_gauntlets' || weapon.id === 'lair_astral_fists') {
+    const halo=put(g,new THREE.Mesh(new THREE.TorusGeometry(.07,.009,8,24),basic(glow)), -.03,.145,-.04);
+    halo.rotation.x=Math.PI/2;halo.name='mage-gauntlet-halo';
+    for(const side of [-1,1]) {const crest=put(g,new THREE.Mesh(new THREE.ConeGeometry(.025,.14,4),trim),-.03+side*.1,.13,-.035);crest.rotation.z=-side*.55;crest.name='mage-gauntlet-crest';}
+  }
   // flame wisps flaring up from the knuckles, as in the mage art
   const fl = flameWisp(glow, 0.3, 3, 1.3);
   fl.position.set(-0.03, 0.11, 0.04);

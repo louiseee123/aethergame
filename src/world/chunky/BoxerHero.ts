@@ -6,14 +6,18 @@ import type { CharacterRig } from '../CharacterRig';
 import { RN } from '../ronin/RoninModel';
 import { FighterHero } from './FighterHero';
 import { G, lathe, mesh, tint } from './ChunkySkin';
-import { DEFAULT_LOOK, SKIN_TONES } from '../../data/heroLook';
+import { CAPE_TONES, DEFAULT_LOOK, SKIN_TONES } from '../../data/heroLook';
 import type { HeroLook } from '../../data/heroLook';
 import type { HeroSkin } from './HeroSkin';
+import { FlowingCape } from './FlowingCape';
 
 export class BoxerHero extends FighterHero implements HeroSkin {
   private readonly trunks: THREE.MeshStandardMaterial;
   private readonly trunksLight: THREE.MeshStandardMaterial;
   private readonly hairCap: THREE.Mesh;
+  private readonly cape: FlowingCape;
+  private readonly capeGroup: THREE.Group;
+  private readonly capeMaterial: THREE.MeshStandardMaterial;
 
   constructor(rig: CharacterRig, opts: { shorts: number; look?: HeroLook }) {
     super(rig, { coatColor: opts.shorts, hairOrHatColor: 0x171319 });
@@ -86,6 +90,10 @@ export class BoxerHero extends FighterHero implements HeroSkin {
     this.hairCap = mesh(head,new THREE.SphereGeometry(1,32,18,0,Math.PI*2,0,1.05),ink,[0,.012,0],[.147,.192,.147]);
     this.hairCap.name='boxer-short-hair'; this.hairCap.userData.rigOwnedGeometry = true;
     this.eyeGlow.position.z = -.037;
+    this.capeMaterial = this.M.make(opts.shorts, { rough: .9, side: THREE.DoubleSide });
+    this.cape = new FlowingCape(this.capeMaterial, { width:.53, length:.86, split:.06 });
+    this.capeGroup = new THREE.Group(); this.capeGroup.name = 'boxer-back-cloth';
+    this.capeGroup.position.set(0,.70,-.205); this.capeGroup.add(this.cape.mesh); rig.chestGroup.add(this.capeGroup);
     this.applyLook(opts.look ?? DEFAULT_LOOK);
   }
 
@@ -100,7 +108,13 @@ export class BoxerHero extends FighterHero implements HeroSkin {
     this.M.recolor(this.p.skinDark,tint(skin,-.075));
     this.M.recolor(this.p.hair,0x171319);this.M.recolor(this.p.hairLight,0x242026);
     this.hairCap.scale.y = [.192, .188, .198][look.helm] ?? .192;
+    if (this.capeGroup) {
+      this.capeGroup.visible = look.cloak;
+      this.capeGroup.scale.y = [1,.72,.46][look.capeStyle] ?? 1;
+      this.M.recolor(this.capeMaterial, CAPE_TONES[look.capeColor]?.color ?? this.trunks.color.getHex());
+    }
   }
+  public animateCloth(dt: number, speed: number, turn: number): void { this.cape.update(dt,speed,turn); }
   override eyeWorld(out: THREE.Vector3, dir?: THREE.Vector3): THREE.Vector3 {
     const head = this.rig.headGroup;
     head.updateWorldMatrix(true, false);

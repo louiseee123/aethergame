@@ -2,6 +2,16 @@ import { ItemDefinition } from '../core/types';
 import { lairKeyItems } from './lairKeys';
 
 export const ITEMS_DB: Record<string, ItemDefinition> = {
+  fishing_rod: {
+    id: 'fishing_rod', name: 'Reedwater Fishing Rod', category: 'quest', rarity: 'Common',
+    description: 'A reusable rod from the village fisherman. Use it at the fishing dock.',
+    usableInCombat: false, usableInWorld: false, value: 0,
+  },
+  pond_fish: {
+    id: 'pond_fish', name: 'Fresh Pond Fish', category: 'healing', rarity: 'Common',
+    description: 'Restores 25 HP, or feed it to a beast from the Beasts menu for XP, bond and healing.',
+    usableInCombat: true, usableInWorld: true, healAmount: 25, value: 8,
+  },
   // === HEALING & CONSUMABLES ===
   health_potion: {
     id: 'health_potion',

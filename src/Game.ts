@@ -1,5 +1,5 @@
 import { TimeScale } from './core/TimeScale';
-import { COLOSSEUM } from './data/worldLayout';
+import { COLOSSEUM, BASTION, BASTION_GUARDIANS, BASTION_PATROLS, bastionProgress } from './data/worldLayout';
 import { TitleAttract } from './world/TitleAttract';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -14,7 +14,7 @@ import { VoiceBank } from './core/VoiceBank';
 import { MusicEngine } from './core/MusicEngine';
 import { TutorialOverlay } from './ui/TutorialOverlay';
 import { ENEMIES_DB } from './data/enemies';
-import { BACKYARD_SPAWNS, islandBeastSpawns } from './data/backyard';
+import { BACKYARD_SPAWNS, VILLAGE_ROAD_PATROL, islandBeastSpawns } from './data/backyard';
 import { ISLANDS_DB, IslandDefinition } from './data/islands';
 import { BOSSES } from './data/bosses';
 import { MONSTER_BY_ISLAND, monsterEnemyDef } from './data/monsters';
@@ -30,6 +30,7 @@ import { CharacterStats } from './systems/CharacterStats';
 import { CombatManager } from './systems/CombatManager';
 import { BoxerWalkingChatter } from './systems/BoxerWalkingChatter';
 import { CompanionManager } from './systems/CompanionManager';
+import { FishingSequence } from './systems/FishingSequence';
 import { DuelInitiationSystem } from './systems/DuelInitiationSystem';
 import { EnemyAIController, EnemySpawnConfig } from './systems/EnemyAIController';
 import { EnemyDetectionSystem } from './systems/EnemyDetectionSystem';
@@ -62,7 +63,7 @@ import { VOICE_RATE, sanitizeLook } from './data/heroLook';
 import { ULT, ultFor } from './world/ronin/ultBeats';
 import type { RoninAction } from './world/ronin/RoninAnimator';
 import { npcPortrait } from './world/NpcActor';
-import { buildNpcDialogue } from './data/npcs';
+import { buildNpcDialogue, fisherDialogue } from './data/npcs';
 import type { DlgAct, DlgScript } from './data/npcs';
 
 export class Game {
@@ -143,6 +144,8 @@ export class Game {
   private unlockedIslandIndex: number = 0;
   private pendingBossAscension: boolean = false;
   private globalDefeatedEnemyIds: Set<string> = new Set();
+  private bastionHintAt = 0;
+  private fishing: FishingSequence | null = null;
   private globalUsedInteractableIds: Set<string> = new Set();
   /** islands whose monster has been felled (their towns are safe for good) */
   private monstersSlain = new Set<number>();
@@ -246,6 +249,9 @@ export class Game {
     this.player = new PlayerController(this.scene, this.world, this.sound, this.vfx);
     this.player.setControlsEnabled(false);
     this.companions = new CompanionManager(this.scene, this.world);
+    this.stateManager.onChange(() => {
+      if (this.fishing && !this.stateManager.isExplorationAllowed()) this.cancelFishing(false);
+    });
     this.cameraCtrl = new ThirdPersonCameraController(this.camera, canvas, this.world);
     // the skyfall arrival ends with a shockwave on the village road; the primer waits for the touchdown
     this.player.onSkyfallLanded = (pos) => {
@@ -464,6 +470,7 @@ export class Game {
         this.stateManager.transitionTo(GameState.Exploration);
       },
       onModalVisibilityChange: (open) => {
+        if (open && this.fishing) this.cancelFishing(false);
         if (open) this.ui.clearTouchInput();
         if (this.stateManager.isExplorationAllowed()) {
           this.player.setControlsEnabled(!open);
@@ -530,10 +537,12 @@ export class Game {
           return this.player.toggleMobileSprint();
         },
         onTouchSwapWeapon: () => {
+          if (this.fishing) return;
           const nextW = this.weapons.quickSwapCategory();
           this.ui.showToast(nextW.name, 1500, 'swap');
         },
         onTouchPrimaryInteractOrAmbush: () => {
+          if (this.fishing) { this.cancelFishing(true); this.ui.showToast('Fishing cancelled', 1200, 'fish'); return; }
           if (this.ui.isModalOpen()) return;
           const ambushTarget = this.duelSystem.findStealthAmbushTarget(this.enemies);
           if (ambushTarget) {
@@ -610,10 +619,16 @@ export class Game {
         onPromptReactionDefense: (atkName, winMs) =>
           this.ui.promptReactionDefense(atkName, winMs),
         onVictory: (summary) => {
+          const beforeWard = bastionProgress(this.currentIslandIndex, this.stats.level, this.globalDefeatedEnemyIds);
           for (const e of this.enemies) {
             if (e.state === 'defeated') {
               this.globalDefeatedEnemyIds.add(e.instanceId);
             }
+          }
+          this.syncBastionGate();
+          const afterWard = bastionProgress(this.currentIslandIndex, this.stats.level, this.globalDefeatedEnemyIds);
+          if (afterWard.remaining.length < beforeWard.remaining.length) {
+            this.ui.showToast(afterWard.open ? 'Both wards broken — the Bastion is open' : afterWard.remaining.length ? `Ward broken — ${afterWard.remaining.length} wardkeeper remaining` : `Wards broken — reach level ${afterWard.requiredLevel} to enter`, 3800, 'lock');
           }
           this.recordBattleQuestProgress(summary.enemyArchetype, Boolean(summary.capturedBeastName), !!summary.enemyIsMonster);
           if (summary.enemyArchetype === 'Boss' && !summary.enemyIsMonster && !summary.capturedBeastName) this.onSovereignFelled();
@@ -778,6 +793,7 @@ export class Game {
     this.applyIslandAtmosphere(island);
     this.initQuests();
     this.spawnWorldEnemies();
+    this.syncBastionGate();
 
     // Restore any previously used chests on this island (leave bosses/duelists fresh if revisiting unless already defeated)
     for (const inter of this.world.interactables) {
@@ -790,6 +806,8 @@ export class Game {
           if (beacon) beacon.visible = false;
           const gem = inter.meshGroup.getObjectByName('chest_gem');
           if (gem) gem.visible = false;
+        } else if (inter.type === 'crate') {
+          inter.meshGroup.visible = false;
         }
       }
     }
@@ -936,7 +954,7 @@ export class Game {
   }
 
   private sovereignQuestText(isl: IslandDefinition): string {
-    return `Defeat ${isl.bossOverride.name} at the Northern Bastion and take the Lair Key.`;
+    return `Defeat the Western and Eastern Wardkeepers, reach level 3, then enter the Northern Bastion and take ${isl.bossOverride.name}'s Lair Key.`;
   }
 
   /** the story is a line: the Sovereign (key) first, then the monster behind the seal, then the side tasks */
@@ -1011,16 +1029,7 @@ export class Game {
       },
 
       // === HUMAN DUELISTS (Amber Sight Cones) ===
-      {
-        instanceId: 'enemy_road_1',
-        definitionId: 'highway_scavenger',
-        waypoints: [
-          [-3, -24],
-          [5, -27],
-        ],
-        detectionRadius: 12.5,
-        fovDegrees: 84,
-      },
+      VILLAGE_ROAD_PATROL,
       {
         instanceId: 'enemy_road_2',
         definitionId: 'highway_scavenger',
@@ -1062,8 +1071,8 @@ export class Game {
         instanceId: 'enemy_woods_ronin',
         definitionId: 'ronin_duelist',
         waypoints: [
-          [-68, -26],
-          [-70, -37],
+          [-64, -28],
+          [-64, -37],
         ],
         detectionRadius: 13.5,
       },
@@ -1080,8 +1089,8 @@ export class Game {
         instanceId: 'enemy_citadel_elite',
         definitionId: 'crimson_enforcer',
         waypoints: [
-          [-5, -72],
-          [5, -72],
+          [-5, BASTION.z + 20],
+          [5, BASTION.z + 20],
         ],
         detectionRadius: 13.5,
       },
@@ -1089,14 +1098,25 @@ export class Game {
         instanceId: 'enemy_boss_vane',
         definitionId: 'lord_vane_boss',
         waypoints: [
-          [0, -94],
-          [0, -91],
+          [0, BASTION.z - 2],
+          [0, BASTION.z + 1],
         ],
         detectionRadius: 15.5,
         fovDegrees: 100,
         initialYaw: 0,
       },
     ];
+
+    for (const guardian of BASTION_GUARDIANS) spawns.push({
+      instanceId: guardian.id, definitionId: guardian.definitionId,
+      waypoints: [[guardian.x, guardian.z], [guardian.x + 3, guardian.z + 2]],
+      detectionRadius: 13.5, fovDegrees: 110,
+    });
+
+    for (const patrol of BASTION_PATROLS) spawns.push({
+      instanceId: patrol.id, definitionId: patrol.definitionId,
+      waypoints: [[patrol.x, patrol.z], [patrol.x + 3, patrol.z + 1]], detectionRadius: 10.5,
+    });
 
     const isl = ISLANDS_DB[this.currentIslandIndex] || ISLANDS_DB[0];
     const mult = isl.statMultiplier;
@@ -1128,6 +1148,12 @@ export class Game {
         goldReward: Math.round(baseDef.goldReward * mult),
       };
 
+      const guardian = BASTION_GUARDIANS.find(g => g.id === cfg.instanceId);
+      if (guardian) {
+        scaledDef.name = guardian.name;
+        scaledDef.title = 'Bastion Wardkeeper';
+        scaledDef.challengeQuote = 'The seal will stand while a wardkeeper draws breath!';
+      }
       // Customize the Island's Sovereign Boss with unique outfit, title, dialogue & Mythic/Masterwork Trophy Weapon!
       if (baseDef.isBoss) {
         const b = isl.bossOverride;
@@ -1392,6 +1418,11 @@ export class Game {
         return;
       }
 
+      if (this.fishing) {
+        if (!e.repeat && (e.code === 'Escape' || e.code === 'KeyE')) { e.preventDefault(); this.cancelFishing(true); this.ui.showToast('Fishing cancelled', 1200, 'fish'); }
+        return;
+      }
+
       if (e.code === 'Escape') {
         // Esc toggles the pause / settings panel; with another panel open it closes that one first
         if (this.ui.isPauseOpen()) {
@@ -1526,6 +1557,7 @@ export class Game {
           }
         : undefined,
     });
+    if (obj.id === 'npc_fisher') script = fisherDialogue(this.inventory.getCount('fishing_rod') > 0);
     const sideQuest = this.sideQuestFor(obj.id);
     if (sideQuest) {
       const existing = this.quests.find(q => q.id === sideQuest.id);
@@ -1551,7 +1583,9 @@ export class Game {
       script,
       {
         onAct: (act) => {
-          if (act === 'accept_side_quest' && sideQuest && !this.quests.some(q => q.id === sideQuest.id)) {
+          if (act === 'fishing_rod' && obj.id === 'npc_fisher') {
+            this.grantFishingRod();
+          } else if (act === 'accept_side_quest' && sideQuest && !this.quests.some(q => q.id === sideQuest.id)) {
             this.quests.push(sideQuest);
             const saved = this.saveGameToStorage(true);
             this.ui.showToast(saved ? 'Side quest accepted' : 'Quest accepted, but saving failed', saved ? 1800 : 3500, 'scroll');
@@ -1577,6 +1611,15 @@ export class Game {
       targetKey: scout ? 'human' : 'chest', current: 0, required: 2, completed: false,
       rewardGold: Math.round(130 * island.statMultiplier), rewardXp: Math.round(100 * island.statMultiplier),
     };
+  }
+
+  private grantFishingRod(): void {
+    if (this.inventory.getCount('fishing_rod') > 0) return;
+    this.inventory.addItem('fishing_rod');
+    const saved = this.saveGameToStorage(true);
+    this.ui.pushLootFeed('Reedwater Fishing Rod', 'Gift from Mara the Fisher', 'Common');
+    if (!saved) this.ui.showToast('Rod received, but saving failed', 3500, 'lock');
+    this.sound.playBuff(true);
   }
 
   private onDialogueAct(act: DlgAct): void {
@@ -1648,6 +1691,8 @@ export class Game {
       this.useLairGate(obj);
     } else if (obj.type === 'moon_pond') {
       this.feedMoonPond(obj);
+    } else if (obj.type === 'fishing_spot') {
+      this.fishAtDock(obj);
     } else if (obj.type === 'chest' && obj.lair !== undefined && !obj.used) {
       this.openLairHoard(obj);
     } else if (obj.type === 'shrine' || obj.type === 'campfire') {
@@ -2047,6 +2092,51 @@ export class Game {
     return true;
   }
 
+  /** Start a cast without a cooldown; the reward is only granted after landing it. */
+  private fishAtDock(obj: InteractableObject): void {
+    if (this.fishing) return;
+    if (this.inventory.getCount('fishing_rod') === 0) {
+      this.ui.showToast('Speak to Mara the Fisher for a rod', 2600, 'fish'); return;
+    }
+    if (this.player.isMounted) { this.ui.showToast('Dismount to fish', 1800, 'fish'); return; }
+    if (!this.player.isGrounded || this.player.isDodging) { this.ui.showToast('Stand still to fish', 1600, 'fish'); return; }
+    const lake = this.world.getFishableWaterSites().reduce<(typeof this.world.getFishableWaterSites extends () => ReadonlyArray<infer T> ? T : never) | null>((best, l) =>
+      !best || Math.hypot(l.x - obj.position.x, l.z - obj.position.z) < Math.hypot(best.x - obj.position.x, best.z - obj.position.z) ? l : best, null);
+    if (!lake || lake.level === undefined) { this.ui.showToast('No fishable water nearby', 1800, 'fish'); return; }
+    // Aim into open water, not onto the dock or the shoreline.
+    const direction = new THREE.Vector2(this.player.position.x - lake.x, this.player.position.z - lake.z);
+    if (direction.lengthSq() < .01) direction.set(0, 1);
+    direction.normalize().multiplyScalar(lake.r * .32);
+    const water = new THREE.Vector3(lake.x + direction.x, lake.level + .04, lake.z + direction.y);
+    this.player.faceTowards(water);
+    this.player.rig.root.rotation.y = this.player.facingYaw;
+    this.player.setControlsEnabled(false);
+    this.ui.clearTouchInput();
+    this.fishing = new FishingSequence(this.scene, this.player.rig, water);
+    this.ui.showToast('Casting… interact again to cancel', 2200, 'fish');
+  }
+
+  private cancelFishing(restoreControls: boolean): void {
+    if (!this.fishing) return;
+    this.fishing.dispose();
+    this.fishing = null;
+    if (restoreControls && this.gameStarted && this.stateManager.isExplorationAllowed() && !this.ui.isModalOpen() && !this.ui.isDialogueOpen()) this.player.setControlsEnabled(true);
+  }
+
+  private updateFishing(dt: number): void {
+    if (!this.fishing) return;
+    if (!this.stateManager.isExplorationAllowed() || this.player.isMounted || this.player.rig.currentAction !== 'fish') {
+      this.cancelFishing(true); return;
+    }
+    if (!this.fishing.update(dt)) return;
+    this.fishing = null;
+    this.inventory.addItem('pond_fish');
+    this.sound.playBuff(true);
+    this.ui.pushLootFeed('Fresh Pond Fish', 'Feed a beast for XP and bond', 'Common');
+    if (!this.saveGameToStorage(true)) this.ui.showToast('Fish caught, but saving failed', 3500, 'lock');
+    if (this.stateManager.isExplorationAllowed() && !this.ui.isModalOpen() && !this.ui.isDialogueOpen()) this.player.setControlsEnabled(true);
+  }
+
   /** one treat per visit, at night: five of them and the Aether Koi comes up out of the moon */
   private feedMoonPond(obj: InteractableObject): void {
     const id = 'aether_koi';
@@ -2095,6 +2185,11 @@ export class Game {
     });
   }
 
+  private syncBastionGate(): void {
+    const progress = bastionProgress(this.currentIslandIndex, this.stats.level, this.globalDefeatedEnemyIds);
+    this.world.setBastionOpen(progress.open);
+  }
+
   /** where the story points the player next: the compass and the minimap follow it */
   private objective(): { icon: string; x: number; z: number } | null {
     const idx = this.currentIslandIndex;
@@ -2103,7 +2198,14 @@ export class Game {
     const hasKey = this.inventory.getCount(keyItemId(idx)) > 0;
     const open = this.isLairOpen(idx);
     const slain = this.monstersSlain.has(idx);
-    if (!open && !hasKey) return { icon: 'skull', x: 0, z: -92 };
+    if (!open && !hasKey) {
+      const progress = bastionProgress(idx, this.stats.level, this.globalDefeatedEnemyIds);
+      if (!progress.open && progress.remaining.length) {
+        const target = [...progress.remaining].sort((a,b) => Math.hypot(a.x-this.player.position.x,a.z-this.player.position.z)-Math.hypot(b.x-this.player.position.x,b.z-this.player.position.z))[0];
+        return { icon: 'sword', x: target.x, z: target.z };
+      }
+      return { icon: 'skull', x: BASTION.x, z: BASTION.z };
+    }
     const gate = this.world.lairGate;
     if (!open && hasKey && gate) {
       const p = gate.frontWorld(1.8);
@@ -2406,7 +2508,11 @@ export class Game {
     this.equipment.deserialize(data.equipment);
     this.inventory.deserialize(data.inventory);
 
-    this.player.position.set(data.playerPos.x, data.playerPos.y, data.playerPos.z);
+    this.syncBastionGate();
+    const locked = !bastionProgress(this.currentIslandIndex, this.stats.level, this.globalDefeatedEnemyIds).open;
+    const inside = Math.abs(data.playerPos.x) < BASTION.halfWidth && data.playerPos.z < BASTION.entranceZ && data.playerPos.z > BASTION.backZ;
+    if (locked && inside) this.player.position.set(0, this.world.getTerrainHeight(0, BASTION.entranceZ + 6), BASTION.entranceZ + 6);
+    else this.player.position.set(data.playerPos.x, data.playerPos.y, data.playerPos.z);
     this.player.rig.root.position.copy(this.player.position);
 
     this.companions.deserialize(data.companions, this.player.position);
@@ -2429,6 +2535,8 @@ export class Game {
           if (beacon) beacon.visible = false;
           const gem = inter.meshGroup.getObjectByName('chest_gem');
           if (gem) gem.visible = false;
+        } else if (inter.type === 'crate') {
+          inter.meshGroup.visible = false;
         } else if (inter.type !== 'lore_obelisk' && inter.type !== 'lair_gate') {
           inter.meshGroup.scale.set(0.25, 0.15, 0.25);
         }
@@ -2461,6 +2569,7 @@ export class Game {
       colosseum_gauntlet: ['sword', 'Arena'],
       aether_ring_trial: ['flash', 'Rings'],
       moon_pond: ['fish', 'Feed'],
+      fishing_spot: ['fish', 'Fish'],
     };
     if (t === 'lair_gate') {
       const k = LAIR_KEY_BY_ISLAND[o.lair ?? 0];
@@ -2603,8 +2712,16 @@ export class Game {
         this.stateManager.state === GameState.DuelInitiation ||
         this.stateManager.state === GameState.Combat;
 
+      this.updateFishing(dt);
       const beforeX = this.player.position.x, beforeZ = this.player.position.z;
       this.player.update(dt, this.cameraCtrl.yaw, inCombatPose);
+      this.syncBastionGate();
+      const ward = bastionProgress(this.currentIslandIndex, this.stats.level, this.globalDefeatedEnemyIds);
+      if (!ward.open && Math.abs(this.player.position.x) < 8 && Math.abs(this.player.position.z - BASTION.entranceZ) < 5 && performance.now() - this.bastionHintAt > 6000) {
+        this.bastionHintAt = performance.now();
+        const missing = ward.remaining.length ? `Defeat ${ward.remaining.map(g => g.name).join(' and ')}` : `Reach level ${ward.requiredLevel}`;
+        this.ui.showToast(`Bastion sealed: ${missing}`, 3800, 'lock');
+      }
       if (this.arrivalFilm.active) {
         this.arrivalFilm.update(dt);
         // The road patrols breathe and move in the distance without running detection during the opening.

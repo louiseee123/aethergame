@@ -6,6 +6,7 @@ import { AnimalRig } from '../world/AnimalRig';
 import { createMonster } from '../world/monster';
 import type { BeastLike, MonsterBase } from '../world/monster';
 import { CharacterRig } from '../world/CharacterRig';
+import { EnemyVisual } from '../world/EnemyVisual';
 import { WorldEnvironment } from '../world/WorldEnvironment';
 import { attachBossGear } from '../world/BossFx';
 import type { BossGear } from '../world/BossFx';
@@ -37,6 +38,7 @@ export class EnemyAIController {
   public weapon: WeaponDefinition;
   public rootObject: THREE.Group;
   public humanRig: CharacterRig | null = null;
+  private humanVisual: EnemyVisual | null = null;
   public animalRig: BeastLike | null = null;
   /** set for island monsters: the colossal rig (also reachable as animalRig) */
   public monster: MonsterBase | null = null;
@@ -142,6 +144,8 @@ export class EnemyAIController {
         },
       });
       this.humanRig.equipWeaponModel(this.weapon);
+      // Keep the creature sovereigns and special bosses' bespoke silhouettes and gear.
+      if (!def.visual.creature && !def.visual.female && !def.isBoss) this.humanVisual = new EnemyVisual(this.humanRig, def.visual.coatColor, this.weapon.category);
       this.rootObject = this.humanRig.root;
       if (def.visual.creature) {
         // a creature Sovereign towers over the duelist: the combat camera and the duel spacing know its size
@@ -220,7 +224,7 @@ export class EnemyAIController {
   }
 
   public triggerHitFlash(): void {
-    if (this.humanRig) this.humanRig.triggerHitFlash();
+    if (this.humanRig) { this.humanRig.triggerHitFlash(); this.humanVisual?.hit(); }
     if (this.animalRig) this.animalRig.triggerHitFlash();
   }
 
@@ -297,6 +301,7 @@ export class EnemyAIController {
     }
     if (this.humanRig) {
       this.humanRig.updateLocomotion(dt, moveSpeedRatio, false, isCombatIdle, this.weapon.category);
+      this.humanVisual?.update(dt, moveSpeedRatio, isCombatIdle, this.weapon.category);
       this.bossGear?.update(performance.now() * 0.001, dt);
     } else if (this.animalRig) {
       this.animalRig.updateAnimation(dt, moveSpeedRatio, isCombatIdle);
@@ -488,7 +493,10 @@ export class EnemyAIController {
       const duelStopDistance = this.monster ? this.duelSpacing - 0.35 : 3.8;
       if (dist <= duelStopDistance) {
         this.updatePose(dt, 0, true);
-        events.reachedDuelDistance = true;
+        // Grace permits pursuit, never a duel through cover, even at point-blank range.
+        events.reachedDuelDistance = chaseSight.hasLineOfSight && detectionSystem.hasClearSight(
+          this.position, playerPos, playerIsCrouching, this.monster ? Math.min(4, this.bodyHeight * .7) : undefined);
+
       } else if (this.monster && this.roarHold > 0) {
         this.roarHold -= dt;
         this.updatePose(dt, 0, false);
@@ -581,10 +589,13 @@ export class EnemyAIController {
   }
 
   public dispose(scene: THREE.Scene): void {
+    this.humanVisual?.dispose();
     scene.remove(this.rootObject);
     scene.remove(this.fovConeMesh);
     scene.remove(this.qMarkMesh);
     scene.remove(this.exMarkMesh);
+    // AnimalRig also cancels pending imported models and owns their mixers.
+    if (this.animalRig instanceof AnimalRig) { this.animalRig.dispose(); return; }
     // free the GPU buffers of this rig (every foe builds its own limbs, cloth and gear)
     this.rootObject.traverse((o) => {
       const m = o as THREE.Mesh;

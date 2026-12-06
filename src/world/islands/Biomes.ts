@@ -1,9 +1,11 @@
-import { WORLD_SIZE, WORLD_BOUND, COLOSSEUM } from '../../data/worldLayout';
+import { WORLD_SIZE, WORLD_BOUND, COLOSSEUM, VILLAGE_FISHING } from '../../data/worldLayout';
 // Biome engine: scatters each island's own flora, rocks and minerals as GPU instances, and builds its ground water /
 // lava / ice, floating things and weather particles. Landmarks live in Landmarks.ts.
 import * as THREE from 'three';
 import { rng, solidMat } from './Batch';
 import * as T from './Props';
+import { replaceNatureVisual } from './NatureAssets';
+import type { NatureKind } from './NatureAssets';
 import type { Tpl } from './Props';
 import { roadDistance } from './Terrain';
 import type { TerrainDef } from './Terrain';
@@ -37,6 +39,7 @@ export interface BiomeMats {
   solid: THREE.MeshStandardMaterial;
   glow: THREE.MeshStandardMaterial;
   sway: (amp: number) => THREE.MeshStandardMaterial;
+  glowSway: (amp: number) => THREE.MeshStandardMaterial;
   kelp: THREE.MeshStandardMaterial;
 }
 
@@ -48,19 +51,23 @@ const P = Math.PI;
 export function makeBiomeMats(timeU: { value: number }, nightU: { value: number }): BiomeMats {
   const solid = solidMat(true);
   const glow = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0, flatShading: true });
-  glow.onBeforeCompile = (sh) => {
+  const glowShader: THREE.Material['onBeforeCompile'] = (sh) => {
     sh.uniforms.uNight = nightU;
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uNight;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * mix(0.32, 1.5, uNight);');
   };
+  glow.onBeforeCompile = glowShader;
   glow.customProgramCacheKey = () => 'biomeGlow';
   const cache = new Map<number, THREE.MeshStandardMaterial>();
-  const sway = (amp: number): THREE.MeshStandardMaterial => {
-    let m = cache.get(amp);
+  const glowCache = new Map<number, THREE.MeshStandardMaterial>();
+  const animated = (amp: number, glowing: boolean): THREE.MeshStandardMaterial => {
+    const selectedCache = glowing ? glowCache : cache;
+    let m = selectedCache.get(amp);
     if (m) return m;
-    m = solidMat(true);
-    m.onBeforeCompile = (sh) => {
+    m = glowing ? glow.clone() : solidMat(true);
+    m.onBeforeCompile = (sh, renderer) => {
+      if (glowing) glowShader(sh, renderer);
       sh.uniforms.uTime = timeU;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace(
         '#include <begin_vertex>',
@@ -75,10 +82,12 @@ export function makeBiomeMats(timeU: { value: number }, nightU: { value: number 
         transformed.z += cos(uTime * 1.3 + ph * 1.3) * kk * 0.05;`
       );
     };
-    m.customProgramCacheKey = () => `sway${amp}`;
-    cache.set(amp, m);
+    m.customProgramCacheKey = () => `${glowing ? 'glowSway' : 'sway'}${amp}`;
+    selectedCache.set(amp, m);
     return m;
   };
+  const sway = (amp: number): THREE.MeshStandardMaterial => animated(amp, false);
+  const glowSway = (amp: number): THREE.MeshStandardMaterial => animated(amp, true);
   const kelp = solidMat(false);
   kelp.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = timeU;
@@ -96,7 +105,7 @@ export function makeBiomeMats(timeU: { value: number }, nightU: { value: number 
     );
   };
   kelp.customProgramCacheKey = () => 'kelp';
-  return { solid, glow, sway, kelp };
+  return { solid, glow, sway, glowSway, kelp };
 }
 
 // ====================================================================================================================
@@ -125,6 +134,9 @@ interface ScatterOpts {
   absY?: number;
   /** Sample the newly opened outer wilds without changing the original scatter. */
   outer?: boolean;
+  /** The newly opened northern/southern reaches beyond the original frontier. */
+  further?: boolean;
+  imported?: NatureKind;
 }
 
 const _o = new THREE.Object3D();
@@ -152,8 +164,10 @@ export function scatter(env: BiomeEnv, rnd: () => number, tpl: Tpl, o: ScatterOp
       x = c.x + Math.cos(a) * d;
       z = c.z + Math.sin(a) * d;
     } else {
-      x = (rnd() - 0.5) * (o.outer ? 480 : 248);
-      z = (rnd() - 0.5) * (o.outer ? 480 : 248);
+      const span = o.further ? (WORLD_BOUND - 12) * 2 : o.outer ? 480 : 248;
+      x = (rnd() - 0.5) * span;
+      z = (rnd() - 0.5) * span;
+      if (o.further && Math.max(Math.abs(x), Math.abs(z)) < 240) continue;
       if (o.outer && Math.max(Math.abs(x), Math.abs(z)) < 126) continue;
     }
     const s = s0 + (s1 - s0) * rnd();
@@ -164,6 +178,8 @@ export function scatter(env: BiomeEnv, rnd: () => number, tpl: Tpl, o: ScatterOp
   }
   const out: THREE.InstancedMesh[] = [];
   if (!pts.length) return out;
+  // Solid and glow are two halves of one prop. Keep their instance transforms identical.
+  const transforms: THREE.Matrix4[] = [];
   const make = (geo: THREE.BufferGeometry, mat: THREE.Material, cast: boolean): void => {
     const im = new THREE.InstancedMesh(geo, mat, pts.length);
     pts.forEach((p, i) => {
@@ -172,7 +188,8 @@ export function scatter(env: BiomeEnv, rnd: () => number, tpl: Tpl, o: ScatterOp
       _o.rotation.set((rnd() - 0.5) * tl * 2, rnd() * P * 2, (rnd() - 0.5) * tl * 2);
       _o.scale.set(p.s, p.s * (o.sy ?? 1), p.s);
       _o.updateMatrix();
-      im.setMatrixAt(i, _o.matrix);
+      if (!transforms[i]) transforms[i] = _o.matrix.clone();
+      im.setMatrixAt(i, transforms[i]);
       if (o.tint && o.tint.length) _c.setHex(o.tint[Math.floor(rnd() * o.tint.length)]);
       else _c.setScalar(0.86 + rnd() * 0.26);
       im.setColorAt(i, _c);
@@ -187,8 +204,11 @@ export function scatter(env: BiomeEnv, rnd: () => number, tpl: Tpl, o: ScatterOp
   };
   const cast = o.cast ?? true;
   const solidMat0 = o.kelp ? env.mats.kelp : o.sway ? env.mats.sway(o.sway) : env.mats.solid;
-  if (tpl.solid) make(tpl.solid, solidMat0, cast);
-  if (tpl.glow) make(tpl.glow, env.mats.glow, false);
+  if (tpl.solid) {
+    make(tpl.solid, solidMat0, cast);
+    if (o.imported) replaceNatureVisual(out[out.length - 1], o.imported, tpl.h);
+  }
+  if (tpl.glow) make(tpl.glow, o.sway ? env.mats.glowSway(o.sway) : env.mats.glow, false);
   if (o.collide) {
     for (const p of pts) {
       const r = tpl.r * p.s * o.collide;
@@ -215,11 +235,11 @@ function flora(env: BiomeEnv, rnd: () => number): void {
       const oaks = [T.oak(21, { trunk: 0x5a4030, a: 0x4a8a3c, b: 0x5a9a44 }), T.oak(22, { trunk: 0x5a4030, a: 0x3f7d3a, b: 0x56a042 })];
       oaks.forEach((t) => S(t, { n: 20, sway: 0.1, collide: 0.5, groups: 6, spread: 14 }));
       S(T.birch(31, { a: 0x9bcf6a, b: 0xb5dc7a }), { n: 30, sway: 0.1, collide: 0.5, groups: 5, spread: 12 });
-      S(T.boulder(41, 0x7a7f86, 0x6a6f76, 0.7, 0x5f8a45), { n: 34, collide: 0.7, s0: 0.7, s1: 1.8, where: flat });
+      S(T.boulder(41, 0x7a7f86, 0x6a6f76, 0.7, 0x5f8a45), { n: 34, collide: 0.7, s0: 0.7, s1: 1.8, where: flat, imported: 'Rock_1' });
       S(T.bush(51, { a: new THREE.Color(pal.foliageColor).getHex(), b: 0x4d8a3f, dots: 0xf43f5e }), { n: 70, sway: 0.4, s0: 0.7, s1: 1.4 });
-      S(T.bush(52, { a: 0x5a9a44, b: 0x3f7d3a }), { n: 60, sway: 0.4, s0: 0.7, s1: 1.3 });
+      S(T.bush(52, { a: 0x5a9a44, b: 0x3f7d3a }), { n: 60, sway: 0.4, s0: 0.7, s1: 1.3, imported: 'Bush_1' });
       S(T.flowers(61, [0xfef08a, 0xf9a8d4, 0xffffff, 0xa5b4fc]), { n: 110, sway: 0.8, groups: 14, spread: 7, s0: 0.9, s1: 1.4 });
-      S(T.grassTuft(71, { a: 0x6aa14e, b: 0x7ab85a }), { n: 220, sway: 0.9, margin: -0.4, cast: false });
+      S(T.grassTuft(71, { a: 0x6aa14e, b: 0x7ab85a }), { n: 220, sway: 0.9, margin: -0.4, cast: false, imported: 'Grass' });
       S(T.fern(81, 0x3f7d3a, 0x4d8f45), { n: 50, sway: 0.5, groups: 8, spread: 8 });
       break;
     }
@@ -476,6 +496,7 @@ function surfaces(env: BiomeEnv, rnd: () => number): void {
       const a = (i / n) * P * 2 + rnd() * 0.3;
       o.position.set(x + Math.cos(a) * (r + 0.2), env.h(x + Math.cos(a) * r, z + Math.sin(a) * r) + 0.15, z + Math.sin(a) * (r + 0.2));
       o.scale.set(0.9 + rnd() * 0.6, 0.55, 0.8 + rnd() * 0.5);
+      if (x === VILLAGE_FISHING.x && z === VILLAGE_FISHING.z && Math.abs(o.position.x - VILLAGE_FISHING.dockX) < 2 && o.position.z > VILLAGE_FISHING.dockZ - 5.5 && o.position.z < VILLAGE_FISHING.dockZ + 1) o.scale.setScalar(0);
       o.rotation.y = rnd() * 3;
       o.updateMatrix();
       im.setMatrixAt(i, o.matrix);
@@ -515,7 +536,8 @@ function surfaces(env: BiomeEnv, rnd: () => number): void {
               const x = l.x + Math.cos(a) * l.r * 0.87, z = l.z + Math.sin(a) * l.r * 0.87;
               o.position.set(x, env.h(x, z), z);
               o.rotation.y = a;
-              o.scale.setScalar(0.7 + (i % 3) * 0.12);
+              const onDock = l.x === VILLAGE_FISHING.x && l.z === VILLAGE_FISHING.z && Math.abs(x - VILLAGE_FISHING.dockX) < 2 && z > VILLAGE_FISHING.dockZ - 5.5 && z < VILLAGE_FISHING.dockZ + 1;
+              o.scale.setScalar(onDock ? 0 : 0.7 + (i % 3) * 0.12);
               o.updateMatrix(); clusters.setMatrixAt(i, o.matrix);
             }
             g.add(clusters);
@@ -837,6 +859,9 @@ function outerWilds(env: BiomeEnv): void {
   scatter(env, rnd, (plants[env.island] ?? plants[0])(), { n: 110, outer: true, collide: 0.5, s0: 0.8, s1: 1.4, where: dry });
   scatter(env, rnd, T.boulder(9020 + env.island, pal.rockColor, pal.hillColor), { n: 75, outer: true, collide: 0.7, s0: 0.8, s1: 1.7, where: dry });
   scatter(env, rnd, T.grassTuft(9040 + env.island, { a: pal.foliageColor, b: pal.hillColor }), { n: 180, outer: true, cast: false, sway: 0.6, where: dry });
+  scatter(env, rnd, (plants[env.island] ?? plants[0])(), { n: 85, further: true, collide: 0.5, s0: 0.8, s1: 1.4, where: dry });
+  scatter(env, rnd, T.boulder(9060 + env.island, pal.rockColor, pal.hillColor), { n: 60, further: true, collide: 0.7, s0: 0.8, s1: 1.7, where: dry });
+  scatter(env, rnd, T.grassTuft(9080 + env.island, { a: pal.foliageColor, b: pal.hillColor }), { n: 140, further: true, cast: false, sway: 0.6, where: dry });
 }
 
 export function makeFree(taken: BiomeEnv['taken'], obstacles: BiomeEnv['obstacles']): BiomeEnv['free'] {
@@ -845,7 +870,6 @@ export function makeFree(taken: BiomeEnv['taken'], obstacles: BiomeEnv['obstacle
     if (Math.hypot(x, z - 6) < 29 + r) return false;
     if (roadDistance(x, z) < 5.5 + r) return false;
     if (Math.hypot(x - COLOSSEUM.x, z - COLOSSEUM.z) < 14 + r) return false;
-    if (Math.hypot(x, z + 92) < 26 + r) return false;
     for (const t of taken) if (Math.hypot(x - t.x, z - t.z) < t.r + r) return false;
     for (const o of obstacles) if (x > o.minX - r && x < o.maxX + r && z > o.minZ - r && z < o.maxZ + r) return false;
     return true;
